@@ -326,13 +326,15 @@ start_daemon_checked() {
 # USB serial -> the daemon's "hid:1cbe:<pid>:<usb path>" form, via sysfs. The
 # daemon rewrites serials into that form, so theme entries match either.
 usb_serial_map() {
-  local d
+  local d ser pid
   {
     for d in /sys/bus/usb/devices/*; do
-      [[ -f $d/idVendor && $(cat "$d/idVendor") == 1cbe && -f $d/serial ]] || continue
-      printf '{"serial":"%s","path":"hid:1cbe:%s:%s"}\n' "$(cat "$d/serial")" "$(cat "$d/idProduct")" "$(basename "$d")"
+      [[ -r $d/idVendor && -r $d/serial && -r $d/idProduct ]] || continue
+      [[ $(<"$d/idVendor") == 1cbe ]] || continue
+      ser=$(<"$d/serial") pid=$(<"$d/idProduct")
+      printf '%s\t%s\t%s\n' "$ser" "$pid" "${d##*/}"
     done
-  } | jq -s 'map({(.serial): .path}) | add // {}' >"$TMP/usbmap.json"
+  } | jq -Rsc 'split("\n") | map(select(length > 0) | split("\t") | {(.[0]): "hid:1cbe:\(.[1]):\(.[2])"}) | add // {}' >"$TMP/usbmap.json"
   echo "$TMP/usbmap.json"
 }
 
@@ -402,7 +404,7 @@ apply_scheme_screens() {
     ($m[0]) as $paths | .screens[] | .serial as $ser | ($paths[$ser] // null) as $hid
     | select([$c[0].lcds[] | select(.serial == $ser or ($hid != null and .serial == $hid))] | length == 0)
     | $ser' "$sf")
-  [[ -z $miss ]] || log "screen(s) not on USB or not in the config, left as they are: $(echo $miss)"
+  [[ -z $miss ]] || log "screen(s) not on USB or not in the config, left as they are: $(tr '\n' ' ' <<<"$miss" | sed 's/ $//')"
   rewrite_config --slurpfile s "$sf" --slurpfile m "$map" --arg root "$root" \
     --arg scr "$(screens_state)" "$brightness_jq"'
     def abs: if . == null or startswith("/") then . else $root + "/" + . end;
@@ -417,7 +419,8 @@ apply_scheme_screens() {
           else . end)'
   local t tf=$TPL_FILE
   [[ -f $tf ]] || echo '{"templates":[]}' >"$tf"
-  for t in $(jq -r '.templates[]?' "$sf"); do
+  while IFS= read -r t; do
+    [[ -n $t ]] || continue
     [[ -f $root/$t ]] || die "theme template $root/$t not found"
     jq --arg root "$root" '
       def abs: if . == null or startswith("/") then . else $root + "/" + . end;
@@ -427,7 +430,7 @@ apply_scheme_screens() {
     jq --slurpfile n "$TMP/newtpl.json" '.templates = ([.templates[] | select(.id != $n[0].id)] + $n)' "$tf" >"$TMP/tpl.json"
     [[ -s $TMP/tpl.json ]] || die "template merge produced an empty file"
     cp "$TMP/tpl.json" "$tf"
-  done
+  done < <(jq -r '.templates[]?' "$sf")
   # Every screen is back on its "path": the clip rotation starts over (after the apply).
   SCREENS_RESET=1
 }

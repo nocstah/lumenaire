@@ -5,15 +5,16 @@ set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$here/../.." && pwd)
 command -v quickshell >/dev/null || { echo "queue-power: quickshell not found; skipped"; exit 0; }
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/root/Lights"
+mkdir -p "$w/root/Lights" "$w/run" "$w/home"
+chmod 700 "$w/run"
 for n in Ui Commons; do ln -s "/usr/share/omarchy/shell/$n" "$w/root/$n"; done
-cp "$repo"/*.qml "$repo"/*.js "$w/root/Lights/"
+cp -r "$repo/js" "$repo/service" "$w/root/Lights/"
 cat >"$w/root/shell.qml" <<'QML'
 import QtQuick
 import Quickshell
-import "Lights" as Lights
+import "Lights/service" as Service
 ShellRoot {
-    Lights.EngineState { id: e }
+    Service.EngineState { id: e }
     function log(m) { console.log("QP " + m) }
     Component.onCompleted: {
         e.status = { busy: { op: "pick", theme: "sakura", since: 0 }, pending: [], daemon_unit: "active" }
@@ -25,7 +26,9 @@ ShellRoot {
     }
 }
 QML
-QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME= QT_QUICK_BACKEND=software \
+env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE \
+  HOME="$w/home" XDG_RUNTIME_DIR="$w/run" XDG_CONFIG_HOME="$w/home/.config" XDG_CACHE_HOME="$w/home/.cache" \
+  QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME= QT_QUICK_BACKEND=software LIBGL_ALWAYS_SOFTWARE=1 \
   timeout 60 quickshell -p "$w/root" --no-color >"$w/out.log" 2>&1 || true
 fails=0
 ck() { if grep -q "QP $1" "$w/out.log"; then echo "ok   $2"; else echo "FAIL $2"; fails=$((fails + 1)); fi; }

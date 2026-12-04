@@ -25,7 +25,7 @@ trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/root/Lights" "$w/home/.cache/pc-lights/desktop" "$w/run"
 chmod 700 "$w/run"
 for n in Ui Commons; do ln -s "/usr/share/omarchy/shell/$n" "$w/root/$n"; done
-cp "$repo"/*.qml "$repo"/*.js "$w/root/Lights/"
+cp -r "$repo/js" "$repo/service" "$w/root/Lights/"
 cp "$here/service-smoke.qml" "$w/root/shell.qml"
 : >"$w/calls.log"
 env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE \

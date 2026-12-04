@@ -18,9 +18,11 @@ function lib(name, deps = {}) {
   const names = [...src.matchAll(/^function (\w+)\(/gm), ...src.matchAll(/^const (\w+) =/gm)].map(m => m[1])
   return new Function(...Object.keys(deps), src + '\nreturn {' + names.join(',') + '}')(...Object.values(deps))
 }
-const LedColor = lib('LedColor.js')
-const Format = lib('Format.js')
-const Palette = lib('Palette.js', { LedColor })
+const LedColor = lib('js/LedColor.js')
+const JsonPatch = lib('js/JsonPatch.js')
+const Icons = lib('js/Icons.js')
+const Format = lib('js/Format.js', { JsonPatch, Icons })
+const Palette = lib('js/Palette.js', { LedColor })
 
 let fails = 0, checks = 0
 const eq = (what, got, want) => {

@@ -113,6 +113,10 @@ SENSORS_JQ='
 # of heuristics (detect_sensors_json in detect.sh), reading the same
 # sysfs/procfs trees as sensors_inventory.
 sensors_detect() {
+  if ! declare -F detect_sensors_json >/dev/null; then
+    # shellcheck source=detect.sh
+    source "$PCL_LIB/detect.sh"
+  fi
   PCL_SYSFS=$SENSORS_SYS PCL_PROCFS=$SENSORS_PROC detect_sensors_json
 }
 

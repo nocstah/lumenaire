@@ -174,8 +174,8 @@ build_preview() {
 previews() {
   local a force= names=() built=0 t0=$EPOCHSECONDS
   # One build at a time; a second request while one runs has nothing to add.
-  exec 6>"$CACHE/previews.lock"
-  flock -n 6 || { echo "pc-lights: previews: another build is running" >&2; exit 0; }
+  exec 11>"$CACHE/previews.lock"
+  flock -n 11 || { echo "pc-lights: previews: another build is running" >&2; exit 0; }
   for a in "$@"; do
     if [[ $a == --force ]]; then force=1; continue; fi
     theme_exists "$a" || die "no theme $THEME_DIR/$a/theme.json"

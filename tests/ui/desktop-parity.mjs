@@ -21,12 +21,14 @@ import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const fixtures = join(root, 'tests', 'fixtures')
-function lib(name) {
+function lib(name, deps = {}) {
   const src = readFileSync(join(root, name), 'utf8').replace(/^\.pragma library\s*$/m, '').replace(/^\.import .*$/mg, '')
   const names = [...src.matchAll(/^function (\w+)\(/gm), ...src.matchAll(/^const (\w+) =/gm)].map(m => m[1])
-  return new Function(src + '\nreturn {' + names.join(',') + '}')()
+  return new Function(...Object.keys(deps), src + '\nreturn {' + names.join(',') + '}')(...Object.values(deps))
 }
-const F = lib('Format.js')
+const JsonPatch = lib('js/JsonPatch.js')
+const Icons = lib('js/Icons.js')
+const F = lib('js/Format.js', { JsonPatch, Icons })
 const read = name => JSON.parse(readFileSync(join(fixtures, name), 'utf8'))
 
 let fails = 0, checks = 0

@@ -107,13 +107,13 @@ pv_edit() {
   (
     # (a name set here: $BASHPID in a redirection would expand in jq's own process)
     t=$PREVIEW_FILE.$BASHPID.tmp
-    flock -w 5 6 || exit 1
+    flock -w 5 10 || exit 1
     [[ -f $PREVIEW_FILE ]] || exit 1
     jq -c --argjson now "$EPOCHSECONDS" "$@" "$PREVIEW_FILE" >"$t" && [[ -s $t ]] && mv -f "$t" "$PREVIEW_FILE"
     rc=$?
     rm -f "$t"
     exit "$rc"
-  ) 6>"$PREVIEW_LOCK"
+  ) 10>"$PREVIEW_LOCK"
 }
 # pv_upd <id> [jq args...] <filter>: pv_edit, only while the session is still
 # <id> and not ended (a late worker write never revives an ended session).
@@ -485,9 +485,9 @@ preview_finish() {
 preview_end_request() {
   local reason=$1 by=${2:-null} revert=${3:-} scr=${4-1} start
   start=$(
-    exec 6>"$PREVIEW_LOCK"
+    exec 10>"$PREVIEW_LOCK"
     t=$PREVIEW_FILE.$BASHPID.tmp
-    flock -w 5 6 || exit 1
+    flock -w 5 10 || exit 1
     [[ -f $PREVIEW_FILE ]] || exit 0
     jq -c --argjson now "$EPOCHSECONDS" --arg reason "$reason" --argjson by "$by" --argjson rv "$([[ -n $revert ]] && echo true || echo false)" \
       --argjson sc "$([[ -n $scr ]] && echo true || echo false)" '
@@ -765,8 +765,8 @@ preview_run() {
     # Caught up? (under preview.lock, so a new request either sees worker
     # false and starts a worker, or its rev is seen here)
     next=$(
-      exec 6>"$PREVIEW_LOCK"
-      flock -w 5 6 || { echo stop; exit 0; }
+      exec 10>"$PREVIEW_LOCK"
+      flock -w 5 10 || { echo stop; exit 0; }
       jq -r --arg id "$id" '
         if .id != $id or .state == "ended" then "stop"
         elif .state == "ending" then "loop"
@@ -814,9 +814,9 @@ preview_request() {
   [[ -n $rev ]] || rev=$( (editor_draft_rev "$name") 2>/dev/null ) || rev=0
   mkdir -p "$PREVIEW_DIR"
   out=$(
-    exec 6>"$PREVIEW_LOCK"
+    exec 10>"$PREVIEW_LOCK"
     t=$PREVIEW_FILE.$BASHPID.tmp n=$PREVIEW_FILE.$BASHPID.new
-    flock -w 5 6 || exit 1
+    flock -w 5 10 || exit 1
     new=false
     if ! jq -e '.state != "ended"' "$PREVIEW_FILE" >/dev/null 2>&1; then
       new=true
@@ -897,7 +897,11 @@ preview_measure() {
   m=$PCL_LIB/tools/preview-measure
   [[ -x $m ]] || m=$(readlink -f "$PCL_LIB/../../tests/preview/measure.sh" 2>/dev/null) || m=
   [[ -n $m && -x $m ]] || die "the hardware check (tools/preview-measure) is not installed beside the engine"
-  exec "$m" --engine "$(readlink -f "$0")" "$@"
+  local eng
+  eng=$(readlink -f "$0")
+  rm -rf "$TMP"
+  trap - EXIT
+  exec "$m" --engine "$eng" "$@"
 }
 
 preview_cmd() {

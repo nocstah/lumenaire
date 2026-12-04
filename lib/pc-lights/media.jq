@@ -298,14 +298,3 @@ def media_list($a; $raw; $idx; $thumbs; $M):
      items: $sorted[$off:$off + $lim]},
     ([($sorted[$off:$off + $lim] + $sorted[:$off] + $sorted[$off + $lim:])[]
       | select(.probe_state == "pending" or .thumb_state == "pending") | .path]);
-
-# ---- jobs ---------------------------------------------------------------------
-# media_status($jobs; $now): status --json's "media" (contract v1.3): the
-# running jobs and the ones that ended in the last hour, newest first.
-def media_final: IN("done", "failed", "cancelled");
-def media_status($jobs; $now):
-  [$jobs[] | objects | select(.id | type == "string")
-   | select((.state | media_final | not) or ($now - (.ended // .updated // 0)) <= 3600)] as $j
-  | {running: ([$j[] | select(.state | media_final | not)] | length),
-     jobs: [$j | sort_by(-(.started // 0), .id)[:20][]
-            | {id, draft, role, state, progress: (.progress.frac // null), error, then, applied}]};

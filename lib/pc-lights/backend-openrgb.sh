@@ -201,9 +201,14 @@ openrgb_py() {
 import json, re, sys
 state, sf, ram_ids, board_name, gpu_name, op, pcl_lib = sys.argv[1:8]
 ram_ids = ram_ids.split()
-th = json.load(open(sf)) if state == 'on' else {}
+if state == 'on':
+    with open(sf) as f:
+        th = json.load(f)
+else:
+    th = {}
 if op:
-    orgb = json.load(open(op))
+    with open(op) as f:
+        orgb = json.load(f)
 else:
     orgb = {'gpu': {'name': gpu_name, 'leds': 30, 'layout': 'aura'}, 'board': {'name': board_name},
             'argb': {'name': board_name, 'zones': [0, 1, 2, 3], 'size': 120},

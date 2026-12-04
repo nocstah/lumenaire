@@ -79,15 +79,25 @@ def th_default_models: {
     TlLcd: {aspect: "square", media: [400, 400], orientation: 0},
     Tlv2Lcd: {aspect: "square", media: [400, 400], orientation: 0},
     SlInfFlexLcd: {aspect: "square", media: [400, 400], orientation: 0},
+    Slv3Lcd: {aspect: "square", media: [400, 400], orientation: 0},
     HydroShift2OledCurveLcd: {aspect: "wide-curve", media: [2288, 1080], orientation: 90, max_fps: 60, transcode_cap_mb: 256},
     UniversalScreen: {aspect: "strip", media: [1920, 480], orientation: 90, templates: true},
+    UniversalScreenDesktop: {aspect: "strip", media: [1920, 480], orientation: 90, templates: true},
+    Vision9p2: {aspect: "strip", media: [1920, 464], orientation: 90},
+    Vision9p2Desktop: {aspect: "strip", media: [1920, 464], orientation: 90},
+    Lancool207: {aspect: "wide", media: [1472, 720], orientation: 0},
+    Lancool207Desktop: {aspect: "wide", media: [1472, 720], orientation: 0},
     HydroShiftLcd: {aspect: "round", media: [480, 480], orientation: 0},
+    HydroShift2Lcd: {aspect: "round", media: [480, 480], orientation: 0},
+    HydroShift2LcdDesktop: {aspect: "round", media: [480, 480], orientation: 0},
     Galahad2Lcd: {aspect: "round", media: [480, 480], orientation: 0}
   },
   class: {
-    Tlv2Led: "tl_fan", TlLed: "tl_fan", Tlv2: "tl_fan",
+    Tlv2Led: "tl_fan", TlFan: "tl_fan", TlLed: "tl_fan", Tlv2: "tl_fan",
+    Slv3Led: "fan", SlInf: "fan", Clv1: "fan", Ene6k77: "fan", EdgeHub: "fan", WirelessV150: "fan",
     WirelessStrimer: "strimer", StrimerPlus: "strimer",
-    HydroShift2OledCurveLed: "ring", HydroShiftLed: "ring", UniversalScreenLighting: "ring",
+    HydroShift2OledCurveLed: "ring", HydroShiftLed: "ring", Galahad2Trinity: "ring",
+    UniversalScreenLighting: "ring", WirelessLed88: "ring", WirelessLc217: "ring",
     Galahad2Led: "ring", WirelessAio: "ring"
   }
 };

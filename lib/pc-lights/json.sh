@@ -203,12 +203,16 @@ DESKTOP_V14_JQ='
        playing: ($c.playing | bool), portrait: ($c.portrait == true), at: (($c.at | numbers) // null)};'
 
 status_json() {
-  local now=$EPOCHSECONDS busy s= e= t=() i best=0 kind=day lb= nb=0 nbs= theme names=() f rot desk='' deskc=''
-  busy=$(raw "$CACHE/busy.json")
+  local now=$EPOCHSECONDS busy='' s= e= t=() i best=0 kind=day lb= nb=0 nbs= theme day lights screens clips names=() f rot=''
+  local pf f_cfg=/dev/null f_sched=/dev/null f_boundary=/dev/null f_clipsj=/dev/null f_lastrun=/dev/null
+  local f_uireq=/dev/null f_map=/dev/null f_requested=/dev/null f_current=/dev/null f_prof=/dev/null f_preview=/dev/null
+  local desk='' deskc=''
+  [[ -r $CACHE/busy.json ]] && { IFS= read -r -d '' busy <"$CACHE/busy.json" || true; }
   if ! [[ $busy =~ \"pid\":([0-9]+) ]] || ! kill -0 "${BASH_REMATCH[1]}" 2>/dev/null; then busy=; fi
   # The last and next day/night boundary, as last_boundary/next_boundary
   # work them out, with one date call for the six candidate times.
-  if [[ -f $SCHED ]]; then
+  if [[ -r $SCHED ]]; then
+    f_sched=$SCHED
     IFS=$'\t' read -r s e < <(jq -r '[.night_start // "00:00", .night_end // "07:00"] | @tsv' "$SCHED" 2>/dev/null) || true
   fi
   if [[ -n $s && -n $e && $s != "$e" ]]; then
@@ -229,29 +233,49 @@ status_json() {
     fi
   fi
   theme=$(active_name)
+  day=''
+  [[ -r $DAY_SCHEME ]] && { IFS= read -r day <"$DAY_SCHEME" || true; }
+  if [[ -z $day || ! -f $THEME_DIR/$day/theme.json ]]; then day=$theme; fi
+  lights=on; [[ -r $STATE_DIR/lights ]] && { IFS= read -r lights <"$STATE_DIR/lights" || true; }
+  screens=on; [[ -r $STATE_DIR/screens ]] && { IFS= read -r screens <"$STATE_DIR/screens" || true; }
+  clips=on; [[ -r $STATE_DIR/clips ]] && { IFS= read -r clips <"$STATE_DIR/clips" || true; }
   for f in "$THEME_DIR"/*/theme.json; do
     if [[ -f $f ]]; then f=${f%/theme.json}; names+=("${f##*/}"); fi
   done
   rot=$(rotating_screens 2>/dev/null || true)
   local pend=()
   for f in "$PENDING"/*.json; do [[ -f $f ]] && pend+=("$f"); done
-  # The desktop wallpaper settings and the last sync (v1.4), read with the
-  # builtin: two more forks would cost status --json a millisecond.
+  pf=${PROFILE:-$STATE_DIR/profile.json}
+  [[ -r $CFG_LIVE ]] && f_cfg=$CFG_LIVE
+  [[ -r $BOUNDARY ]] && f_boundary=$BOUNDARY
+  [[ -r $CLIPS_STATE ]] && f_clipsj=$CLIPS_STATE
+  [[ -r $CACHE/last-run.json ]] && f_lastrun=$CACHE/last-run.json
+  [[ -r $CACHE/ui-requested ]] && f_uireq=$CACHE/ui-requested
+  [[ -r $STATE_DIR/omarchy-map.json ]] && f_map=$STATE_DIR/omarchy-map.json
+  [[ -r $CACHE/omarchy-requested ]] && f_requested=$CACHE/omarchy-requested
+  [[ -r $HOME/.local/state/omarchy/current/theme.name ]] && f_current=$HOME/.local/state/omarchy/current/theme.name
+  [[ -r $pf ]] && f_prof=$pf
+  [[ -r $CACHE/preview.json ]] && f_preview=$CACHE/preview.json
   { IFS= read -r -d '' desk <"$STATE_DIR/desktop.json"; } 2>/dev/null || true
   { IFS= read -r -d '' deskc <"$CACHE/desktop/state.json"; } 2>/dev/null || true
-  jq -n --argjson now "$now" --arg theme "$theme" --arg day "$(day_scheme)" \
-    --arg lights "$(lights_state)" --arg screens "$(screens_state)" --arg clips "$(clips_state)" \
+  local has_drafts='' has_mjobs=''
+  for f in "$STATE_DIR"/drafts/*.json; do [[ -f $f ]] && { has_drafts=1; break; }; done
+  for f in "$CACHE"/media/jobs/j-*.json; do [[ -f $f ]] && { has_mjobs=1; break; }; done
+  local pend_text='' drafts_text='' mjobs_text=''
+  if (( ${#pend[@]} )); then pend_text=$(awk 1 "${pend[@]}" 2>/dev/null || true); fi
+  if [[ -n $has_drafts ]]; then drafts_text=$(draft_files); fi
+  if [[ -n $has_mjobs ]]; then mjobs_text=$(media_job_raw); fi
+  jq -n --argjson now "$now" --arg theme "$theme" --arg day "$day" \
+    --arg lights "$lights" --arg screens "$screens" --arg clips "$clips" \
     --arg busy "$busy" --arg lb "$lb" --arg kind "$kind" --arg nb "$nbs" --arg rot "$rot" \
     --argjson usb "$(usb_screens)" --arg units "$(unit_states)" \
-    --rawfile cfg <(raw "$CFG_LIVE") --rawfile sched <(raw "$SCHED") \
-    --rawfile boundary <(raw "$BOUNDARY") --rawfile clipsj <(raw "$CLIPS_STATE") \
-    --rawfile lastrun <(raw "$CACHE/last-run.json") --rawfile uireq <(raw "$CACHE/ui-requested") \
-    --rawfile map <(raw "$STATE_DIR/omarchy-map.json") --rawfile requested <(raw "$CACHE/omarchy-requested") \
-    --rawfile current <(raw "$HOME/.local/state/omarchy/current/theme.name") \
-    --rawfile prof <(raw "$(profile_file)") \
-    --rawfile pend <(if (( ${#pend[@]} )); then awk 1 "${pend[@]}" 2>/dev/null || true; fi) \
-    --rawfile preview <(raw "$CACHE/preview.json") --rawfile drafts <(draft_files) \
-    --rawfile mjobs <(media_job_raw) --arg desk "$desk" --arg deskc "$deskc" \
+    --rawfile cfg "$f_cfg" --rawfile sched "$f_sched" \
+    --rawfile boundary "$f_boundary" --rawfile clipsj "$f_clipsj" \
+    --rawfile lastrun "$f_lastrun" --rawfile uireq "$f_uireq" \
+    --rawfile map "$f_map" --rawfile requested "$f_requested" \
+    --rawfile current "$f_current" --rawfile prof "$f_prof" \
+    --arg pend "$pend_text" --rawfile preview "$f_preview" --arg drafts "$drafts_text" --arg mjobs "$mjobs_text" \
+    --arg desk "$desk" --arg deskc "$deskc" \
     "$nul_jq$PROFILE_V11_JQ$DRAFTS_JQ$MEDIA_V13_JQ$DESKTOP_V14_JQ"'
     def pj: try fromjson catch null;
     def line: rtrimstr("\n") | split("\n")[0] // "";

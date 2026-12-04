@@ -1,7 +1,7 @@
 import QtQuick
 import Quickshell
-import "Lights" as Lights
-import "Lights/Format.js" as Format
+import "Lights/service" as Service
+import "Lights/js/Format.js" as Format
 
 // tests/ui/service-smoke.sh: the real Service.qml, its screen-editor API
 // (plan §5.4) and its desktop wallpaper API (contract v1.4) driven step by
@@ -14,7 +14,7 @@ ShellRoot {
     property var s: svc
     property var before: null
     property int watchTicks: 0
-    Lights.Service { id: svc }
+    Service.Service { id: svc }
     function log(m) { console.log("SMOKE " + m) }
     Component.onCompleted: { svc.manifest = ({ barWidget: { defaults: {} } }); tick.start() }
     Timer {

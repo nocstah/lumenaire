@@ -1,7 +1,8 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-// render.py stages this file next to the plugin's, so Format.js is a sibling.
-import "Format.js" as Format
-import "LedColor.js" as LedColor
+// render.py stages this file into Lights/service/FakeService.qml alongside js/.
+import "../js/Format.js" as Format
+import "../js/LedColor.js" as LedColor
 
 // Offscreen stand-in for Service.qml: the whole spec §5 API, filled from a
 // tests/fixtures/<state>.json file. `load(fixture, themes, dir)` takes the
@@ -37,15 +38,15 @@ QtObject {
     property int busyElapsed: 0
     property var pending: []
     property var lastRun: null
-    property var ops: ({ theme: null, lights: null, screens: null, clips: null, schedule: null })
+    property var ops: ({ theme: null, lights: null, screens: null, clips: null, schedule: null, detect: null })
     property bool failureUnseen: false
     // Labels, worded the way EngineState words them (Format's op phrases).
     property string busyLabel: busy ? Format.opPhrase(busy.op, busy.target, busy.theme, true) : ""
     property string queuedLabel: {
         const args = { theme: d => ["pick", "", d], lights: d => [d ? "on" : "off", "lights", ""],
                        screens: d => [d ? "on" : "off", "screens", ""], clips: d => ["clips-next", "", ""],
-                       schedule: d => ["schedule-set", d ? "on" : "off", ""] }
-        for (const kind of ["theme", "lights", "screens", "clips", "schedule"]) {
+                       schedule: d => ["schedule-set", d ? "on" : "off", ""], detect: d => ["detect", "", ""] }
+        for (const kind of ["theme", "lights", "screens", "clips", "schedule", "detect"]) {
             const op = ops ? ops[kind] : null
             if (op && (op.phase === "launching" || op.phase === "queued")) {
                 const a = args[kind](op.desired)
@@ -102,7 +103,7 @@ QtObject {
     property int panelOpenCount: 0
     property int previewRev: 0
     property bool previewsBuilding: false
-    property var settings: ({ show: "coolant", coolantWarn: 40, showGpu: true, rightClick: "panel", showDot: true })
+    property var settings: ({ show: "coolant", coolantWarn: 40, showGpu: true, rightClick: "panel", showDot: true, previewIdleMinutes: 10 })
 
     // Theme editor (plan §2.4). A fixture brings `editor` (an editor view,
     // render.py resolves editorFile + editorPatch), `preview` (preview.json),
@@ -131,6 +132,8 @@ QtObject {
     // inlines screensFile, mediaListFile, jobs and frameFile, patched), and
     // `mediaNote` ({role, text}). File paths in them that aren't absolute
     // are relative to the fixtures directory, like theme previews.
+    readonly property bool screensAvailable: !!status && Number(status.v_minor) >= 3
+    readonly property bool screensEditable: screensAvailable && !!editor && !!editor.screens && editor.screens.editable === true
     property var screensView: null
     property string screensState: "closed"
     property string screensError: ""
@@ -183,7 +186,7 @@ QtObject {
             const c = JSON.parse(JSON.stringify(t))
             if (opts.noPreviews) { c.preview = null; c.preview_mtime = null; c.preview_stale = true }
             if (opts.noCoverage) delete c.coverage
-            else if (c.preview && c.preview.charAt(0) !== "/") c.preview = dir + "/" + c.preview
+            if (c.preview && c.preview.charAt(0) !== "/") c.preview = dir + "/" + c.preview
             if (st) { c.active = c.name === st.theme; c.day = c.name === st.day_theme; c.night = !!st.schedule && c.name === st.schedule.night_theme }
             return c
         })
@@ -257,7 +260,7 @@ QtObject {
         if (sv.lights !== undefined) lights = sv.lights
         if (sv.screens !== undefined) screens = sv.screens
         // v1.3: the screen editor.
-        const here = p => typeof p === "string" && p !== "" && p.charAt(0) !== "/" ? dir + "/" + p : p
+        const here = p => typeof p === "string" && p !== "" && p.charAt(0) !== "/" ? Format.normPath(dir + "/" + p) : Format.normPath(p)
         const fix = (o, keys) => { if (o && typeof o === "object") for (const k of keys) if (o[k]) o[k] = here(o[k]); return o }
         const view = fixture.screens && typeof fixture.screens === "object" ? JSON.parse(JSON.stringify(fixture.screens)) : null
         if (view && Array.isArray(view.screens)) for (const s of view.screens) {
@@ -404,7 +407,8 @@ QtObject {
         record("setDesktop", [key, value, theme])
         const k = Format.desktopKey(key)
         const t = String(theme || desktopTheme || desktopHome)
-        const v = Format.desktopValue(k, value)
+        const was = t === desktopTheme && desktop ? desktop : t === desktopHome ? desktopCurrent : null
+        const v = Format.desktopValue(k, value === "toggle" ? !(was && was.settings && was.settings[k] === true) : value)
         if (!k || v === null) return false
         const loc = Object.assign({}, desktopLocal)
         loc[t] = Object.assign({}, loc[t] || {})

@@ -140,9 +140,10 @@ states = sorted(p.stem for p in fixtures.glob('*.json') if is_state(p))
 if only:
     states = [s for s in states if s in only]
 palettes = [palette(n) for n in os.environ.get('LUMENAIRE_PALETTES', 'glass-white,sakura').split(',')]
+widths = [int(w) for w in os.environ.get('LUMENAIRE_WIDTHS', '660,360').split(',') if w.strip()]
 plan = {
     'palettes': palettes,
-    'widths': [468, 360],
+    'widths': widths,
     'radius': int(os.environ.get('LUMENAIRE_RADIUS', rounding())),
     'fixturesDir': str(fixtures),
     'themes': json.loads((fixtures / 'themes.json').read_text()),
@@ -156,8 +157,9 @@ with tempfile.TemporaryDirectory(prefix='lumenaire-render-') as directory:
         (root / name).symlink_to('/usr/share/omarchy/shell/' + name)
     for name in ('Lights', 'runtime', 'config', 'cache'):
         (root / name).mkdir(mode=0o700)
-    for source in list(project.glob('*.qml')) + list(project.glob('*.js')) + [project / 'tests/FakeService.qml']:
-        shutil.copy2(source, root / 'Lights' / source.name)
+    for sub in ('js', 'service', 'ui'):
+        shutil.copytree(project / sub, root / 'Lights' / sub)
+    shutil.copy2(project / 'tests/FakeService.qml', root / 'Lights/service/FakeService.qml')
     shutil.copy2(project / 'tests/render.qml', root / 'shell.qml')
     (root / 'plan.json').write_text(json.dumps(plan))
     env = os.environ | dict(XDG_RUNTIME_DIR=str(root / 'runtime'), XDG_CONFIG_HOME=str(root / 'config'),

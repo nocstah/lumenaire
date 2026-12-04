@@ -469,10 +469,34 @@ theme's own and apply at once, no Save:
 
 ### Bar entry
 
-Unchanged: `Ui.BarIconButton` with the lightbulb (`nf-md-lightbulb`, or
-`_off`), tinted with the case theme's lead colour, and a short readout ("32°",
-"2.5k"). Dimmed while starting, on an engine error, offline or with the lights
-off; accent while a change runs, urgent for an unseen failure.
+`Ui.WidgetButton` hosting an `Ui.OpticalGlyph` lightbulb (`nf-md-lightbulb`, or
+`_off`) tinted with a WCAG-safe (`Look.readable`) case theme lead colour, paired
+with a full-size `Style.font.bodySmall` readout ("33°", "2.5k", "…"). Using
+`WidgetButton` + `OpticalGlyph` directly keeps the bulb optically matched to
+neighbouring Omarchy bar icons without squashing the adjacent readout text.
+Dimmed while starting, on an engine error, offline or with the lights off;
+accent while a change runs, urgent for an unseen failure.
+
+## Module Architecture
+
+The plugin is organised into three focused layers (loaded from `manifest.json`
+via `service/Service.qml` and `ui/BarWidget.qml`):
+
+- **`js/`**: Pure `.pragma library` helpers (`Icons.js`, `Look.js`,
+  `JsonPatch.js`, `LedColor.js`, `Palette.js`, `Format.js`), including
+  memoized WCAG AA colour contrast and path normalisation (`Format.normPath`).
+- **`service/`**: Decomposed singleton state & engine transport (`Service.qml`
+  coordinator, `EngineState.qml`, `DaemonLink.qml`, `Sensors.qml`,
+  `FileWatcher.qml`, `EditorService.qml`, `MediaService.qml`,
+  `DesktopService.qml`).
+- **`ui/`**: `BarWidget.qml`, lazy-loaded `Panel.qml` (`Ui.KeyboardPanel`
+  `content: Component`, 660 px two-column Command Center collapsing cleanly
+  below 560 px), `LightsContent.qml` router, reusable primitives in
+  `ui/components/` (`PageHeader`, `SurfaceCard`, `HeroCaseCard`, `ThermalCard`,
+  `PowerTile`, `SwitchRow`, `SliderRow`, `ProgressBar`, `ConfirmOverlay`,
+  `MenuPopup`, `ThemeCard`, `CaseMap`, etc.), and five views in `ui/pages/`
+  (`MainPage`, `NewTheme`, `ThemeEditor`, `ScreenPage`, `WallpaperPage`), each
+  with a sticky `PageHeader` pinned above its scroll body.
 
 ## Keyboard
 

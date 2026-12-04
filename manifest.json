@@ -7,7 +7,7 @@
   "license": "MIT",
   "description": "Pick and edit your PC case lighting themes and what their LCD screens show, switch lights and screens, and watch pump, coolant, CPU and GPU readings from the bar. Fronts the Lumenaire engine, the Lian Li daemon and OpenRGB.",
   "kinds": ["service", "bar-widget"],
-  "entryPoints": { "service": "Service.qml", "barWidget": "BarWidget.qml" },
+  "entryPoints": { "service": "service/Service.qml", "barWidget": "ui/BarWidget.qml" },
   "barWidget": {
     "displayName": "Lumenaire",
     "description": "Shows coolant temperature (CPU on a PC without a pump) and tints the icon with the case theme; click for themes, lights, screens and clips, middle-click for the next clip.",

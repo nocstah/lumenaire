@@ -136,15 +136,23 @@ ed_lock() {
   mkdir -p "${LOCK%/*}"
   exec 8>"$LOCK"
   flock -w 5 8 || ed_fail 75 busy "an apply is running; try again when it finishes"
+  LOCK_HELD=1
 }
 # ed_draft_lock: serialises writers of the drafts folder (fd 6; a set is
 # read-modify-write of rev).
+ED_DRAFT_LOCK_HELD=
 ed_draft_lock() {
   mkdir -p "$STATE_DIR/drafts"
   exec 6>"$STATE_DIR/drafts/.lock"
   flock -w 5 6 || ed_fail 75 busy "another editor call is writing the drafts"
+  ED_DRAFT_LOCK_HELD=1
 }
-ed_draft_unlock() { exec 6>&-; }
+ed_draft_unlock() {
+  if [[ -n ${ED_DRAFT_LOCK_HELD:-} ]]; then
+    exec 6>&-
+    ED_DRAFT_LOCK_HELD=
+  fi
+}
 ed_need_profile() {
   local pf; pf=$(theme_profile)
   if [[ ! -f $pf ]] || ! jq -e 'type == "object" and (.roles | type == "object")' "$pf" >/dev/null 2>&1; then
@@ -777,7 +785,7 @@ ed_media() {
     --argjson rot "$rot" --argjson sh "$shuffle" --argjson mode "$mode" \
     '{verb: $verb, role: $role, src: $src, all_fans: $all, clip: $clip, rotate: $rot, shuffle: $sh, mode: $mode}')
   ed_media_run "$name" "$v" "$base"
-  for n in $ED_CANCEL; do ed_cancel_job "$n"; done
+  while IFS= read -r n; do [[ -n $n ]] && ed_cancel_job "$n"; done <<<"$ED_CANCEL"
   ed_with_views "$name" "$name: $verb $role (draft rev $(editor_draft_rev "$name"))" "$ws" "$(jq -nc --argjson n "$ED_NOTES" '{notes: $n}')"
 }
 
@@ -913,15 +921,16 @@ ed_new() {
   ed_new_name "$name"
   ed_need_profile
   if [[ -n $pal ]]; then
-    local IFS=,
-    for kv in $pal; do
+    local kvs=()
+    IFS=, read -r -a kvs <<<"$pal"
+    for kv in "${kvs[@]}"; do
+      [[ -n $kv ]] || continue
       k=${kv%%=*} v=${kv#*=}
       [[ $k =~ ^(primary|secondary|accent|alert)$ && $kv == *=* ]] || ed_fail 2 usage "--palette takes primary=, secondary=, accent= and alert="
       [[ $v =~ ^#?[0-9a-fA-F]{6}$ ]] || ed_fail 2 invalid "palette $k: '$v' is not 6 hex digits"
       v=${v#\#}
       palj=$(jq -c --arg k "$k" --arg v "${v,,}" '.[$k] = $v' <<<"$palj")
     done
-    unset IFS
   fi
   if [[ -n $from ]]; then
     theme_exists "$from" || ed_fail 2 not-found "no theme $from"
@@ -983,7 +992,7 @@ ed_edit() {
   rm -f "$f"
   ed_draft_new "$name" edit "" "$THEME_DIR/$name" "$(ed_sha "$sf")" "$t"
   ed_draft_unlock
-  for j in $jobs; do ed_cancel_job "$j"; done
+  while IFS= read -r j; do [[ -n $j ]] && ed_cancel_job "$j"; done <<<"$jobs"
   if [[ -n $jobs || -d $(editor_draft_stage "$name") ]]; then ed_gc_draft "$name"; fi
   ed_show_view "$name" "$name: editing (draft rev 1)" --fast
 }
@@ -1104,7 +1113,7 @@ ed_discard() {
   rm -f "$(editor_draft_file "$name")" "$CACHE"/compiled/draft-"$name".*.json
   ed_draft_unlock
   # Its jobs stop, its stage goes (unless the preview still shows from it).
-  for j in $jobs; do ed_cancel_job "$j"; done
+  while IFS= read -r j; do [[ -n $j ]] && ed_cancel_job "$j"; done <<<"$jobs"
   ed_gc_draft "$name"
   ed_out "$(jq -nc --arg n "$name" '{discarded: true, name: $n}')" "$name: unsaved edits discarded"
 }
@@ -1229,16 +1238,15 @@ ed_save() {
   fi
   sf=$THEME_DIR/$target/theme.json
   if [[ -z $as && $mode == edit ]]; then
-    # 2+3. an existing theme: same bytes as when editing began, or --force
+    # 2+3. Lock before checking the saved file on disk so conflict detection
+    # and the write cannot race (always the main lock first, then drafts).
+    if [[ -n $(ed_refs "$name") ]]; then ed_lock; fi
+    ed_draft_lock
     [[ -f $sf ]] || ed_fail 2 not-found "theme $name is gone; save it under another name (--as)"
     cur=$(ed_sha "$sf")
     if [[ $cur != "$base" && -z $force ]]; then
       ed_fail 4 conflict "theme $name changed on disk since editing began; save with --force to overwrite it, or --as <new name>"
     fi
-    if [[ -n $(ed_refs "$name") ]]; then ed_lock; fi
-    # The drafts lock from here to the install: a job's apply or the media GC
-    # waits (always the main lock first, then this one).
-    ed_draft_lock
     jq '.theme' "$f" >"$TMP/ed-save.json"
     hist=$(ed_backup "$name")
     # The staged media first (screens plan §1.4): linked in under new names,
@@ -1292,7 +1300,7 @@ ed_save() {
   ed_draft_lock
   rm -f "$f" "$CACHE"/compiled/draft-"$name".*.json
   ed_draft_unlock
-  for j in $jobs; do ed_cancel_job "$j"; done
+  while IFS= read -r j; do [[ -n $j ]] && ed_cancel_job "$j"; done <<<"$jobs"
   ed_gc_draft "$name"
   ed_out "$(jq -nc --arg n "$target" --arg sha "$(ed_sha "$sf")" --arg h "$hist" --argjson c "$created" \
       --argjson q "$queued" --argjson e "$ended" "$nul_jq"'
@@ -1323,9 +1331,10 @@ ed_delete() {
   [[ ! -e $dest ]] || dest=$dest-$$
   mv -T "$THEME_DIR/$name" "$dest" || die "could not move $THEME_DIR/$name to the trash"
   rm -f "$(editor_draft_file "$name")" "$PREVIEWS/$name".* "$CACHE"/compiled/"$name".*.json
+  ed_rewrite "$STATE_DIR/desktop.json" "$name" "" 'if (.themes | type) == "object" then del(.themes[$o]) else . end' >/dev/null || true
   drop_lock
   # Its draft's jobs stop and its stage goes.
-  for j in $jobs; do ed_cancel_job "$j"; done
+  while IFS= read -r j; do [[ -n $j ]] && ed_cancel_job "$j"; done <<<"$jobs"
   ed_gc_draft "$name"
   ed_out "$(jq -nc --arg n "$name" --arg d "$dest" '{deleted: true, name: $n, trash: $d}')" "$name: moved to $dest"
 }
@@ -1336,12 +1345,13 @@ ed_delete() {
 # own output when the text swap doesn't match). tmp + mv. Prints the file
 # when it changed.
 ed_rewrite() {
-  local file=$1 o=$2 n=$3 filter=$4 want tmp=$1.$$.tmp re
+  local file=$1 o=$2 n=$3 filter=$4 want tmp=$1.$BASHPID.tmp re rep
   [[ -f $file ]] || return 0
   want=$(jq -c --arg o "$o" --arg n "$n" "$filter" "$file" 2>/dev/null) || return 0
   [[ $want != "$(jq -c . "$file")" ]] || return 0
-  re=${o//./\\.}
-  sed -E "s/(:[[:space:]]*)\"$re\"/\\1\"$n\"/g" "$file" >"$tmp"
+  re=$(printf '%s' "$o" | sed -e 's/[][\\.^$*+?(){}|\/]/\\&/g')
+  rep=$(printf '%s' "$n" | sed -e 's/[\\&\/]/\\&/g')
+  sed -E "s/(:[[:space:]]*)\"$re\"/\\1\"$rep\"/g" "$file" >"$tmp"
   if [[ $(jq -c . "$tmp" 2>/dev/null) != "$want" ]]; then jq --arg o "$o" --arg n "$n" "$filter" "$file" >"$tmp"; fi
   chmod --reference="$file" "$tmp"
   mv -f "$tmp" "$file"
@@ -1384,7 +1394,8 @@ ed_rename() {
   mapfile -t -O "${#changed[@]}" changed < <(
     ed_rewrite "$SCHED" "$old" "$new" 'if .night_theme == $o then .night_theme = $n else . end'
     ed_rewrite "$STATE_DIR/omarchy-map.json" "$old" "$new" 'with_entries(if .value == $o then .value = $n else . end)'
-    ed_rewrite "$CACHE/clips.json" "$old" "$new" 'if .theme == $o then .theme = $n else . end')
+    ed_rewrite "$CACHE/clips.json" "$old" "$new" 'if .theme == $o then .theme = $n else . end'
+    ed_rewrite "$STATE_DIR/desktop.json" "$old" "$new" 'if (.themes | type) == "object" and (.themes | has($o)) then .themes[$n] = .themes[$o] | del(.themes[$o]) else . end')
   # Drafts: its own, and the media root of any copy of it.
   ed_draft_lock
   for f in "$STATE_DIR"/drafts/*.json; do

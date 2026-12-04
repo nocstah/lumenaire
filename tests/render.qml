@@ -6,7 +6,8 @@ import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui as Ui
-import "Lights" as Lights
+import "Lights/service" as Service
+import "Lights/ui" as UI
 
 // Offscreen harness (driven by tests/render.py). For every palette it draws
 // each fixture's panel at every width, then one strip with the bar widget in
@@ -102,7 +103,7 @@ ShellRoot {
     }
     Timer { id: startDelay; interval: 800; onTriggered: { harness.step = 0; harness.configure(harness.shots[0]); capture.start() } }
 
-    Lights.FakeService { id: service }
+    Service.FakeService { id: service }
 
     Window {
         id: window
@@ -123,7 +124,7 @@ ShellRoot {
                 color: Commons.Color.popups.background
                 radius: Style.cornerRadius
                 borderSpec: Border.surfaceSpec("popups", "border", Commons.Color.popups.border, Math.max(1, Style.space(2)))
-                Lights.LightsContent {
+                UI.LightsContent {
                     id: content
                     anchors.fill: parent
                     anchors.margins: 14
@@ -150,7 +151,7 @@ ShellRoot {
                         id: barRow
                         required property var modelData
                         spacing: 12
-                        property Lights.FakeService svc: Lights.FakeService {}
+                        property Service.FakeService svc: Service.FakeService {}
                         property QtObject fakeBar: QtObject {
                             property color foreground: Commons.Color.bar.text
                             property color barForeground: Commons.Color.bar.text
@@ -187,7 +188,7 @@ ShellRoot {
                             color: Commons.Color.bar.background
                             border.width: 1
                             border.color: Style.normalBorderColor
-                            Lights.BarWidget {
+                            UI.BarWidget {
                                 id: widget
                                 anchors.centerIn: parent
                                 height: parent.height

@@ -119,7 +119,8 @@ def listing_locations(path, ids):
     """{id: location} for the given listing indices, from an OpenRGB listing."""
     locs, cur = {}, None
     try:
-        text = open(path, encoding='utf-8', errors='replace').read()
+        with open(path, encoding='utf-8', errors='replace') as f:
+            text = f.read()
     except OSError:
         return {}
     for line in text.splitlines():
@@ -134,14 +135,19 @@ def listing_locations(path, ids):
 
 
 def params(eff, ram_ids, orgb, listing=None):
-    th = json.load(open(eff))
+    with open(eff) as f:
+        th = json.load(f)
     r = th.get('ram')
     if not isinstance(r, dict) or 'drift' not in r:
         return None
     errs = check(r)
     if errs:
         raise ValueError('; '.join(errs))
-    op = json.load(open(orgb)) if orgb else {}
+    if orgb:
+        with open(orgb) as f:
+            op = json.load(f)
+    else:
+        op = {}
     ram_p = op.get('ram') or {}
     ids = ram_ids.split()
     s = settings(r)
@@ -271,7 +277,8 @@ def private_config(user_json, out_dir, keep='ENE SMBus DRAM'):
     off but <keep>. None if the user's list is missing (a detector missing
     from the list is ON, so without the full list we'd detect everything)."""
     try:
-        dets = json.load(open(user_json))['Detectors']['detectors']
+        with open(user_json) as f:
+            dets = json.load(f)['Detectors']['detectors']
     except (OSError, ValueError, KeyError, TypeError):
         return None
     if not isinstance(dets, dict) or keep not in dets:
@@ -301,7 +308,8 @@ def run():
 
     def lights():
         try:
-            return open(os.path.join(state, 'lights')).read().strip() or 'on'
+            with open(os.path.join(state, 'lights')) as f:
+                return f.read().strip() or 'on'
         except OSError:
             return 'on'
 
@@ -316,7 +324,8 @@ def run():
             return 0
         raise
     try:
-        p = json.load(open(pfile))
+        with open(pfile) as f:
+            p = json.load(f)
     except (OSError, ValueError):
         log('no %s (the active theme does not drift); nothing to do' % pfile)
         return 0
@@ -335,7 +344,7 @@ def run():
     signal.signal(signal.SIGTERM, on_term)
     signal.signal(signal.SIGINT, on_term)
 
-    child = client = None
+    child = client = errlog = None
     try:
         cdir = private_config(user_json, os.path.join(cache, 'ram-drift', 'openrgb'))
         if cdir is None:
@@ -419,6 +428,9 @@ def run():
             except subprocess.TimeoutExpired:
                 child.kill()
                 child.wait()
+        if errlog:
+            errlog.close()
+        lk.close()
 
 
 def main(argv):
@@ -433,7 +445,8 @@ def main(argv):
             print(json.dumps(p))
         return 0
     if len(argv) == 3 and argv[1] == 'describe':
-        print(describe(json.load(open(argv[2]))))
+        with open(argv[2]) as f:
+            print(describe(json.load(f)))
         return 0
     if len(argv) == 2 and argv[1] == 'run':
         return run()

@@ -16,7 +16,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const lib = join(root, 'lib', 'pc-lights')
 // LedColor.js is a QML ".pragma library" script: drop the pragma and read
 // its function declarations as a module body.
-const src = readFileSync(join(root, 'LedColor.js'), 'utf8').replace(/^\.pragma library\s*$/m, '')
+const src = readFileSync(join(root, 'js', 'LedColor.js'), 'utf8').replace(/^\.pragma library\s*$/m, '')
 const names = [...src.matchAll(/^function (\w+)\(/gm)].map(m => m[1])
 const L = new Function(src + '\nreturn {' + names.join(',') + '}')()
 

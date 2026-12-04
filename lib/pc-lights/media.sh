@@ -186,18 +186,21 @@ md_stem() {
   s=${s:0:24} s=${s%-}
   echo "${s:-media}"
 }
-# md_drafts_lock: B2's drafts/.lock (fd 5), unless this process already holds
+# md_drafts_lock: B2's drafts/.lock (dynamic fd), unless this process already holds
 # it on fd 6 (ed_draft_lock); 1 when it can't be had in 10 s.
-MD_DLOCK=
+MD_DLOCK_FD=
 md_drafts_lock() {
-  MD_DLOCK=
-  if [[ $(readlink "/proc/$BASHPID/fd/6" 2>/dev/null) == "$STATE_DIR/drafts/.lock" ]]; then return 0; fi
+  MD_DLOCK_FD=
+  if [[ -n ${ED_DRAFT_LOCK_HELD:-} ]]; then return 0; fi
+  local fd6 want
+  fd6=$(readlink -f "/proc/$BASHPID/fd/6" 2>/dev/null || true)
+  want=$(readlink -m "$STATE_DIR/drafts/.lock" 2>/dev/null || printf '%s' "$STATE_DIR/drafts/.lock")
+  if [[ -n $fd6 && $fd6 == "$want" ]]; then return 0; fi
   mkdir -p "$STATE_DIR/drafts"
-  exec 5>"$STATE_DIR/drafts/.lock"
-  if ! flock -w 10 5; then exec 5>&-; return 1; fi
-  MD_DLOCK=1
+  exec {MD_DLOCK_FD}>"$STATE_DIR/drafts/.lock"
+  if ! flock -w 10 "$MD_DLOCK_FD"; then exec {MD_DLOCK_FD}>&-; MD_DLOCK_FD=; return 1; fi
 }
-md_drafts_unlock() { if [[ -n $MD_DLOCK ]]; then exec 5>&-; MD_DLOCK=; fi; }
+md_drafts_unlock() { if [[ -n ${MD_DLOCK_FD:-} ]]; then exec {MD_DLOCK_FD}>&-; MD_DLOCK_FD=; fi; }
 
 # ---- capped work (plan §2.5) ------------------------------------------------------------
 # Nothing heavy runs in the caller's cgroup (the oomd lesson): media_capped
@@ -269,7 +272,7 @@ md_probe_file() {
 md_index_append() {
   [[ -s $1 ]] || return 0
   mkdir -p "$MEDIA_DIR"
-  ( flock -w 10 9 || exit 1; cat "$1" >>"$MEDIA_INDEX" ) 9>"$MEDIA_DIR/index.write.lock" || true
+  ( flock -w 10 13 || exit 1; cat "$1" >>"$MEDIA_INDEX" ) 13>"$MEDIA_DIR/index.write.lock" || true
 }
 # md_index_lookup <abs>...: "path \0 json \0" of the fresh index records of
 # these files (size and mtime still match); stale and missing ones are left out.
@@ -363,20 +366,20 @@ md_make_thumb() {
 md_want_write() {
   local f=$1; shift
   mkdir -p "$MEDIA_DIR"
-  ( flock -w 10 9 || exit 1
+  ( flock -w 10 13 || exit 1
     t=$f.$BASHPID.tmp
     if (( $# )); then printf '%s\0' "$@" >"$t"; else : >"$t"; fi
-    mv -f "$t" "$f" ) 9>"$MEDIA_DIR/index.write.lock" || true
+    mv -f "$t" "$f" ) 13>"$MEDIA_DIR/index.write.lock" || true
 }
 md_want_add() {
   local f=$1; shift
   (( $# )) || return 0
   mkdir -p "$MEDIA_DIR"
-  ( flock -w 10 9 || exit 1; printf '%s\0' "$@" >>"$f" ) 9>"$MEDIA_DIR/index.write.lock" || true
+  ( flock -w 10 13 || exit 1; printf '%s\0' "$@" >>"$f" ) 13>"$MEDIA_DIR/index.write.lock" || true
 }
 md_indexer_running() {
   mkdir -p "$MEDIA_DIR"
-  if ( flock -n 9 ) 9>"$MEDIA_DIR/index.lock"; then return 1; fi
+  if ( flock -n 13 ) 13>"$MEDIA_DIR/index.lock"; then return 1; fi
   return 0
 }
 # md_start_indexer: the indexer unit (one per user: CPUQuota 25 %, capped),
@@ -422,9 +425,9 @@ md_index_todo() {
   local w=$TMP/md-todo.$BASHPID p rec
   MD_TODO=() MD_TODO_REC=()
   mkdir -p "$w"
-  ( flock -w 10 9 || exit 1
+  ( flock -w 10 13 || exit 1
     cat "$MEDIA_DIR/thumb.want" "$MEDIA_DIR/index.want" 2>/dev/null >"$w/want" || true
-    : >"$MEDIA_DIR/thumb.want" ) 9>"$MEDIA_DIR/index.write.lock" || true
+    : >"$MEDIA_DIR/thumb.want" ) 13>"$MEDIA_DIR/index.write.lock" || true
   if [[ ! -s $w/want ]]; then rm -rf "$w"; return 0; fi
   # tag, path, size, mtime, dev, ino of every wanted file that exists (in order, once)
   xargs -0 -r stat -L --printf 'w\0%n\0%s\0%Y\0%d\0%i\0' -- <"$w/want" 2>/dev/null | md_keys >"$w/recs" || true
@@ -466,7 +469,7 @@ md_index_one() {
 # without files that are gone (tmp + mv, under index.write.lock).
 md_index_compact() {
   [[ -s $MEDIA_INDEX ]] || return 0
-  ( flock -w 10 9 || exit 1
+  ( flock -w 10 13 || exit 1
     t=$MEDIA_INDEX.$BASHPID.tmp
     jq -Rn '[inputs | try fromjson catch null | objects | select(.path | type == "string")]
       | reduce .[] as $r ({}; .[$r.path] = $r) | .[] | .path + "\u0000"' -j <"$MEDIA_INDEX" |
@@ -475,7 +478,7 @@ md_index_compact() {
       | [inputs | try fromjson catch null | objects | select(.path | type == "string")]
       | reduce .[] as $r ({}; .[$r.path] = $r) | .[] | select($h[.path])' <"$MEDIA_INDEX" >"$t" &&
       mv -f "$t" "$MEDIA_INDEX"
-    rm -f "$t" "$t.have" ) 9>"$MEDIA_DIR/index.write.lock" || true
+    rm -f "$t" "$t.have" ) 13>"$MEDIA_DIR/index.write.lock" || true
 }
 # media --index: the indexer. One at a time (index.lock); probes and makes
 # thumbnails in want order (thumb.want, then index.want: the page a list
@@ -842,13 +845,13 @@ md_job_upd() {
   jf=$(media_job_file "$id")
   (
     t=$jf.$BASHPID.tmp
-    flock -w 5 7 || exit 1
+    flock -w 5 12 || exit 1
     [[ -f $jf ]] || exit 1
     jq -c --argjson now "$EPOCHSECONDS" "${@:2:$#-2}" "($f) | .updated = \$now" "$jf" >"$t" && [[ -s $t ]] && mv -f "$t" "$jf"
     rc=$?
     rm -f "$t"
     exit "$rc"
-  ) 7>"$MEDIA_JOBS/.lock"
+  ) 12>"$MEDIA_JOBS/.lock"
 }
 # md_job_lines: every job record behind a "\x1e" line (for jq --rawfile).
 md_job_lines() {

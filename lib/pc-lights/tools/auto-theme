@@ -996,8 +996,7 @@ def build(slug, src_dir, final, schema=3, media=True, prof=None):
             with open(os.path.join(tmp, f"us88/{tid}.template.json"), "w") as f:
                 json.dump(tpl, f, indent=2, ensure_ascii=False)
 
-        today = subprocess.run(["date", "-I"], capture_output=True, text=True).stdout.strip() or \
-            datetime.date.today().isoformat()
+        today = datetime.date.today().isoformat()
         light = lighting(c)
         wall_name = os.path.basename(wall) if wall else "a palette-synthesised nebula (no readable wallpaper)"
 
@@ -1148,7 +1147,9 @@ def main():
             log(f"{final}: {why}; building")
 
     if not inner:
-        heavy = shutil.which("pcl-heavy") or os.path.join(HOME, ".local/bin/pcl-heavy")
+        sibling_heavy = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../bin/pcl-heavy"))
+        heavy = (sibling_heavy if os.access(sibling_heavy, os.X_OK) else None) \
+            or shutil.which("pcl-heavy") or os.path.join(HOME, ".local/bin/pcl-heavy")
         if not os.access(heavy, os.X_OK):
             die("pcl-heavy not found; refusing to render outside a capped cgroup")
         os.set_inheritable(lockfd, True)

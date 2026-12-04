@@ -58,8 +58,11 @@ BOUNDARY=$CACHE/schedule-boundary
 CLIPS_STATE=$CACHE/clips.json
 PENDING=$CACHE/pending
 PREVIEWS=$CACHE/previews
-TMP=$(mktemp -d)
-mkdir -p "$CACHE" "$PENDING" "$PREVIEWS"
+TMP=
+if [[ ${1:-}:${2:-} != status:--json && ${1:-}:${2:-} != sensors:--json ]]; then
+  TMP=$(mktemp -d)
+  mkdir -p "$CACHE" "$PENDING" "$PREVIEWS"
+fi
 
 # Run bookkeeping for the shell plugin (see claim_run): what this run does,
 # how it ended, and the transient unit it runs in (set by --detach and by the
@@ -116,7 +119,7 @@ on_exit() {
     # shellcheck disable=SC2016 # jq, not shell
     pv_upd "$PV_WORKER_ID" --arg e "the preview worker stopped (exit $rc)" '.worker = false | .error = (.error // $e)' 2>/dev/null || true
   fi
-  rm -rf "$TMP"
+  if [[ -n $TMP ]]; then rm -rf "$TMP"; fi
 }
 trap on_exit EXIT
 trap 'exit 143' TERM
@@ -130,70 +133,141 @@ trap 'exit 129' HUP
 # constants, and load before the PCL_TEST_OVERRIDES hook so a test can
 # replace anything they define.
 PCL_LIB=${PCL_LIB:-$(dirname "$(readlink -f "$0")")/../lib/pc-lights}
-for pcl_m in theme backend-lianli backend-openrgb backends json previews profile detect sensors migrate install preview desktop; do
-  [[ -f $PCL_LIB/$pcl_m.sh ]] || die "missing $PCL_LIB/$pcl_m.sh (set PCL_LIB to the lib/pc-lights folder)"
-done
-unset pcl_m
-# shellcheck source=../lib/pc-lights/theme.sh
-source "$PCL_LIB/theme.sh"
-# shellcheck source=../lib/pc-lights/backend-lianli.sh
-source "$PCL_LIB/backend-lianli.sh"
-# shellcheck source=../lib/pc-lights/backend-openrgb.sh
-source "$PCL_LIB/backend-openrgb.sh"
-# shellcheck source=../lib/pc-lights/backends.sh
-source "$PCL_LIB/backends.sh"
-# shellcheck source=../lib/pc-lights/json.sh
-source "$PCL_LIB/json.sh"
-# shellcheck source=../lib/pc-lights/previews.sh
-source "$PCL_LIB/previews.sh"
-# shellcheck source=../lib/pc-lights/profile.sh
-source "$PCL_LIB/profile.sh"
-# shellcheck source=../lib/pc-lights/detect.sh
-source "$PCL_LIB/detect.sh"
-# shellcheck source=../lib/pc-lights/sensors.sh
-source "$PCL_LIB/sensors.sh"
-# shellcheck source=../lib/pc-lights/migrate.sh
-source "$PCL_LIB/migrate.sh"
-# shellcheck source=../lib/pc-lights/install.sh
-source "$PCL_LIB/install.sh"
-# The theme editor (builder A's editor.sh) before the preview, which stands
-# in for any draft function editor.sh doesn't define (yet).
-if [[ -f $PCL_LIB/editor.sh ]]; then
-  # shellcheck source=/dev/null
-  source "$PCL_LIB/editor.sh"
+# Source only what hot read-only paths need when no test override is active:
+# status --json, themes --json and sensors --json run on every UI poll and
+# skipping the ~7k lines of write/editor/backend bash keeps them well under
+# the 40 ms latency budget.
+if [[ -z ${PCL_TEST_OVERRIDES:-} ]]; then
+  case ${1:-}:${2:-} in
+    status:--json | themes:--json)
+      for pcl_m in theme json; do
+        [[ -f $PCL_LIB/$pcl_m.sh ]] || die "missing $PCL_LIB/$pcl_m.sh (set PCL_LIB to the lib/pc-lights folder)"
+      done
+      unset pcl_m
+      # shellcheck source=../lib/pc-lights/theme.sh
+      source "$PCL_LIB/theme.sh"
+      # shellcheck source=../lib/pc-lights/json.sh
+      source "$PCL_LIB/json.sh"
+      ;;
+    sensors:--json)
+      for pcl_m in json sensors; do
+        [[ -f $PCL_LIB/$pcl_m.sh ]] || die "missing $PCL_LIB/$pcl_m.sh (set PCL_LIB to the lib/pc-lights folder)"
+      done
+      unset pcl_m
+      # shellcheck source=../lib/pc-lights/json.sh
+      source "$PCL_LIB/json.sh"
+      # shellcheck source=../lib/pc-lights/sensors.sh
+      source "$PCL_LIB/sensors.sh"
+      ;;
+    *)
+      for pcl_m in theme backend-lianli backend-openrgb backends json previews profile detect sensors migrate install preview desktop; do
+        [[ -f $PCL_LIB/$pcl_m.sh ]] || die "missing $PCL_LIB/$pcl_m.sh (set PCL_LIB to the lib/pc-lights folder)"
+      done
+      unset pcl_m
+      # shellcheck source=../lib/pc-lights/theme.sh
+      source "$PCL_LIB/theme.sh"
+      # shellcheck source=../lib/pc-lights/backend-lianli.sh
+      source "$PCL_LIB/backend-lianli.sh"
+      # shellcheck source=../lib/pc-lights/backend-openrgb.sh
+      source "$PCL_LIB/backend-openrgb.sh"
+      # shellcheck source=../lib/pc-lights/backends.sh
+      source "$PCL_LIB/backends.sh"
+      # shellcheck source=../lib/pc-lights/json.sh
+      source "$PCL_LIB/json.sh"
+      # shellcheck source=../lib/pc-lights/previews.sh
+      source "$PCL_LIB/previews.sh"
+      # shellcheck source=../lib/pc-lights/profile.sh
+      source "$PCL_LIB/profile.sh"
+      # shellcheck source=../lib/pc-lights/detect.sh
+      source "$PCL_LIB/detect.sh"
+      # shellcheck source=../lib/pc-lights/sensors.sh
+      source "$PCL_LIB/sensors.sh"
+      # shellcheck source=../lib/pc-lights/migrate.sh
+      source "$PCL_LIB/migrate.sh"
+      # shellcheck source=../lib/pc-lights/install.sh
+      source "$PCL_LIB/install.sh"
+      if [[ -f $PCL_LIB/editor.sh ]]; then
+        # shellcheck source=/dev/null
+        source "$PCL_LIB/editor.sh"
+      fi
+      if [[ -f $PCL_LIB/media.sh ]]; then
+        # shellcheck source=/dev/null
+        source "$PCL_LIB/media.sh"
+      fi
+      # shellcheck source=../lib/pc-lights/desktop.sh
+      source "$PCL_LIB/desktop.sh"
+      # shellcheck source=../lib/pc-lights/preview.sh
+      source "$PCL_LIB/preview.sh"
+      ;;
+  esac
+else
+  for pcl_m in theme backend-lianli backend-openrgb backends json previews profile detect sensors migrate install preview desktop; do
+    [[ -f $PCL_LIB/$pcl_m.sh ]] || die "missing $PCL_LIB/$pcl_m.sh (set PCL_LIB to the lib/pc-lights folder)"
+  done
+  unset pcl_m
+  # shellcheck source=../lib/pc-lights/theme.sh
+  source "$PCL_LIB/theme.sh"
+  # shellcheck source=../lib/pc-lights/backend-lianli.sh
+  source "$PCL_LIB/backend-lianli.sh"
+  # shellcheck source=../lib/pc-lights/backend-openrgb.sh
+  source "$PCL_LIB/backend-openrgb.sh"
+  # shellcheck source=../lib/pc-lights/backends.sh
+  source "$PCL_LIB/backends.sh"
+  # shellcheck source=../lib/pc-lights/json.sh
+  source "$PCL_LIB/json.sh"
+  # shellcheck source=../lib/pc-lights/previews.sh
+  source "$PCL_LIB/previews.sh"
+  # shellcheck source=../lib/pc-lights/profile.sh
+  source "$PCL_LIB/profile.sh"
+  # shellcheck source=../lib/pc-lights/detect.sh
+  source "$PCL_LIB/detect.sh"
+  # shellcheck source=../lib/pc-lights/sensors.sh
+  source "$PCL_LIB/sensors.sh"
+  # shellcheck source=../lib/pc-lights/migrate.sh
+  source "$PCL_LIB/migrate.sh"
+  # shellcheck source=../lib/pc-lights/install.sh
+  source "$PCL_LIB/install.sh"
+  if [[ -f $PCL_LIB/editor.sh ]]; then
+    # shellcheck source=/dev/null
+    source "$PCL_LIB/editor.sh"
+  fi
+  case ${1:-}:${2:-} in
+    status:--json | themes:--json | sensors:--json) ;;
+    *)
+      if [[ -f $PCL_LIB/media.sh ]]; then
+        # shellcheck source=/dev/null
+        source "$PCL_LIB/media.sh"
+      fi
+      # shellcheck source=../lib/pc-lights/desktop.sh
+      source "$PCL_LIB/desktop.sh" ;;
+  esac
+  # shellcheck source=../lib/pc-lights/preview.sh
+  source "$PCL_LIB/preview.sh"
 fi
-# The screen media pipeline (media list, prepare, jobs, thumbnails, GC;
-# screens plan §2): optional, like the editor. Without it "media" says so and
-# the editor works without probes, thumbnails or jobs. The read-only reports
-# the plugin polls (status, themes and sensors --json) never use it, and
-# reading its ~90 KB costs them a few ms a call, so they go without. So do they
-# without the desktop wallpaper module: status --json reads its files itself
-# (json.sh, DESKTOP_V14_JQ).
-case ${1:-}:${2:-} in
-  status:--json | themes:--json | sensors:--json) ;;
-  *)
-    if [[ -f $PCL_LIB/media.sh ]]; then
-      # shellcheck source=/dev/null
-      source "$PCL_LIB/media.sh"
-    fi
-    # shellcheck source=../lib/pc-lights/desktop.sh
-    source "$PCL_LIB/desktop.sh" ;;
-esac
 if ! declare -F media_cmd >/dev/null; then
   media_cmd() { die "media: the screen media pipeline is not installed (lib/pc-lights/media.sh): not implemented"; }
 fi
-# shellcheck source=../lib/pc-lights/preview.sh
-source "$PCL_LIB/preview.sh"
 
 # The hook, the schedule timer, the login unit and manual runs all change the
 # same config and restart the same daemon; interleaved, one run's stop lands in
 # the middle of another's apply. So every state change holds this lock.
+# Lock FD registry (non-overlapping across all modules):
+#   4: desktop.sh (desktop/lock)       5: backend-openrgb.sh (openrgb.lock)
+#   6: editor.sh (drafts/.lock)        7: bin/lumenaire (auto-theme.lock)
+#   8: bin/lumenaire ($LOCK)           9: bin/pcl-heavy (slot$i)
+#  10: preview.sh (preview.lock)      11: previews.sh (previews.lock)
+#  12: media.sh (jobs/.lock)          13: media.sh (index*.lock)
 take_lock() {
   exec 8>"$LOCK"
   flock -w 600 8 || die "another pc-lights run held the lock for 10 min; gave up"
   LOCK_HELD=1
 }
-drop_lock() { exec 8>&-; LOCK_HELD=; }
+drop_lock() {
+  if [[ -n ${LOCK_HELD:-} ]]; then
+    exec 8>&-
+    LOCK_HELD=
+  fi
+}
 
 # ---- run bookkeeping (read by "status --json") ----------------------------
 # busy.json: the run that holds the lock for a change, and its current step.
@@ -203,8 +277,15 @@ drop_lock() { exec 8>&-; LOCK_HELD=; }
 # stay quiet unless they act. Every write is tmp + mv and can't trip set -e.
 nul_jq='def n: if . == "" then null else . end;'
 put_json() {   # put_json <file>: stdin -> file, atomically; empty input changes nothing
-  if cat >"$1.$$.tmp" && [[ -s $1.$$.tmp ]]; then mv -f "$1.$$.tmp" "$1" || true; fi
-  rm -f "$1.$$.tmp"
+  local tmp="$1.$BASHPID.tmp"
+  if cat >"$tmp" && [[ -s $tmp ]]; then mv -f "$tmp" "$1" || true; fi
+  rm -f "$tmp"
+}
+put_text() {   # put_text <file> <line>: write one line atomically
+  local tmp="$1.$BASHPID.tmp"
+  mkdir -p "${1%/*}"
+  printf '%s\n' "$2" >"$tmp" && mv -f "$tmp" "$1"
+  rm -f "$tmp"
 }
 
 # claim_run <op> [target] [theme]; the lock must be held.
@@ -241,12 +322,13 @@ write_last_run() {
 # its own once it sees the newer request.
 stop_apply_timers() {
   local u
-  for u in $(systemctl --user list-units --plain --no-legend --no-pager 'pc-lights-apply-*.timer' 2>/dev/null | awk '{print $1}'); do
+  while IFS= read -r u; do
+    [[ -n $u ]] || continue
     u=${u%.timer}
     if systemctl --user is-active --quiet "$u.service" 2>/dev/null; then continue; fi
     rm -f "$PENDING/$u.json"
     systemctl --user stop "$u.timer" 2>/dev/null || true
-  done
+  done < <(systemctl --user list-units --plain --no-legend --no-pager 'pc-lights-apply-*.timer' 2>/dev/null | awk '{print $1}')
 }
 
 # The saved on/off state of the lights and of the screens.
@@ -289,14 +371,14 @@ day_scheme() {
   local d; d=$(cat "$DAY_SCHEME" 2>/dev/null || true)
   theme_exists "$d" && echo "$d" || active_name
 }
-mark_boundary() { sched_enabled && last_boundary >"$BOUNDARY" || true; }
+mark_boundary() { sched_enabled && put_text "$BOUNDARY" "$(last_boundary)" || true; }
 
 # Remember a theme the user chose as their day theme. Picking the night theme
 # during the night is a night choice, not a new day theme.
 set_day_scheme() {
   local name=$1
   if is_night && [[ $name == "$(sched '.night_theme')" ]]; then return 0; fi
-  echo "$name" >"$DAY_SCHEME"
+  put_text "$DAY_SCHEME" "$name"
 }
 
 # Switch to a theme and, if the lights are on, apply it. Lock must be held.
@@ -324,7 +406,7 @@ switch_to() {
   else
     log "theme set to $name (lights are off, applied at the next 'on')"
   fi
-  echo "$name" >"$STATE_DIR/scheme"
+  put_text "$STATE_DIR/scheme" "$name"
 }
 
 schedule_tick() {
@@ -340,14 +422,14 @@ schedule_tick() {
   if [[ $b == *" night" ]]; then want=$(sched '.night_theme'); else want=$(day_scheme); fi
   if ! theme_exists "$want"; then
     log "schedule: theme '$want' does not exist; staying on $(active_name)"
-    echo "$b" >"$BOUNDARY"; return 0
+    put_text "$BOUNDARY" "$b"; return 0
   fi
   # Daemon down (early login): retry next minute instead of marking it done.
   if [[ $want != "$(active_name)" && $(lights_state) == on ]] && ! systemctl --user is-active -q lianli-daemon; then
     log "schedule: lianli-daemon not running yet; will retry"; return 0
   fi
   # Marked before applying so a failing apply can't restart the daemon every minute.
-  echo "$b" >"$BOUNDARY"
+  put_text "$BOUNDARY" "$b"
   log "schedule: boundary $b -> $want"
   claim_run schedule-tick "" "$want"
   switch_to "$want"
@@ -392,7 +474,7 @@ omarchy_pair() {
   local slug=$1 name req=$CACHE/omarchy-requested asked
   [[ $slug =~ ^[A-Za-z0-9._-]+$ ]] || die "bad omarchy theme slug '$slug'"
   asked=$(date +%s%N)
-  echo "$slug" >"$req"
+  put_text "$req" "$slug"
   name=$(omarchy_mapped "$slug")
   if [[ $name == auto ]] || ! theme_exists "$name"; then
     name=omarchy-$slug
@@ -434,7 +516,7 @@ omarchy_pair() {
      queued: $now, due: ($now + 5)}' | put_json "$pf" || true
   if ! systemd-run --user --quiet --collect --on-active=5 --unit="$unit" --setenv=PCL_UNIT="$unit" \
       --setenv=PCL_SLUG="$slug" --setenv=PCL_ASKED="$asked" \
-      -- "$HOME/.local/bin/pc-lights" switch "$name"; then
+      -- "$(readlink -f "$0")" switch "$name"; then
     rm -f "$pf"
     die "omarchy: could not queue the apply of $name"
   fi
@@ -494,7 +576,7 @@ clips_tick() {
   if preview_live; then return 0; fi
   now=$(date +%s) theme=$(active_name)
   [[ -f $CLIPS_STATE ]] && jq -e --arg t "$theme" '.theme == $t' "$CLIPS_STATE" >/dev/null 2>&1 ||
-    jq -n --arg t "$theme" --argjson now "$now" '{theme: $t, since: $now, screens: {}}' >"$CLIPS_STATE"
+    jq -n --arg t "$theme" --argjson now "$now" '{theme: $t, since: $now, screens: {}}' | put_json "$CLIPS_STATE"
   rotating_screens >"$TMP/rot.jsonl"
   while IFS= read -r s; do
     ser=$(jq -r .serial <<<"$s") n=$(jq '.clips | length' <<<"$s") rot=$(jq .rotate <<<"$s")
@@ -541,8 +623,7 @@ clips_status() {
 # paused_at in clips.json, resume shifts every "since" by the paused time, so
 # an overdue screen doesn't swap the moment it resumes. No lock: instant.
 clips_pause() {
-  mkdir -p "$STATE_DIR"
-  echo off >"$STATE_DIR/clips"
+  put_text "$STATE_DIR/clips" off
   [[ -f $CLIPS_STATE ]] || return 0
   jq --argjson now "$EPOCHSECONDS" '.paused_at = (.paused_at // $now)' "$CLIPS_STATE" 2>/dev/null |
     put_json "$CLIPS_STATE" || true
@@ -555,8 +636,7 @@ clips_resume() {
       | .screens |= ((. // {}) | map_values(if .since then .since += $d else . end))
       | del(.paused_at)' "$CLIPS_STATE" 2>/dev/null | put_json "$CLIPS_STATE" || true
   fi
-  mkdir -p "$STATE_DIR"
-  echo on >"$STATE_DIR/clips"
+  put_text "$STATE_DIR/clips" on
 }
 
 # ---- --detach: queue a change in a transient user unit ----------------------
@@ -654,9 +734,9 @@ detach() {
 if [[ ${1:-} == --detach ]]; then shift; detach "$@"; fi
 
 cmd=${1:-}
-target=${2:-lights}
 case $cmd in
   on | off)
+    target=${2:-lights}
     [[ $target =~ ^(lights|screens|all)$ ]] || die "target must be lights, screens or all"
     mkdir -p "$STATE_DIR"
     take_lock
@@ -674,27 +754,28 @@ case $cmd in
     if [[ $target != screens ]]; then
       progress "lian li"
       lianli_lights "$cmd"
-      echo "$cmd" >"$STATE_DIR/lights"
+      put_text "$STATE_DIR/lights" "$cmd"
       progress openrgb
       apply_openrgb
     fi
     if [[ $target != lights ]]; then
       progress screens
       lianli_screens "$cmd"
-      echo "$cmd" >"$STATE_DIR/screens"
+      put_text "$STATE_DIR/screens" "$cmd"
     fi
     status
     ;;
   scheme)
-    if [[ -z $target || $target == lights ]]; then
+    target=${2:-}
+    if [[ -z $target ]]; then
       echo "active: $(active_name)"
-      for t in "$THEME_DIR"/*/theme.json; do echo "  $(basename "$(dirname "$t")")"; done
+      for t in "$THEME_DIR"/*/theme.json; do [[ -f $t ]] && echo "  $(basename "$(dirname "$t")")"; done
     else
       theme_exists "$target" || die "no theme $THEME_DIR/$target/theme.json"
       validate_theme "$target"
       take_lock
       claim_run scheme "" "$target"
-      echo "$target" >"$STATE_DIR/scheme"
+      put_text "$STATE_DIR/scheme" "$target"
       set_day_scheme "$target"
       mark_boundary
       echo "theme set to $target; run 'pc-lights on' to apply"
