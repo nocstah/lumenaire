@@ -99,9 +99,10 @@ detect_hostname() { cat /etc/hostname 2>/dev/null || uname -n; }
 # only from detect_openrgb, with the pc-lights lock held.
 # The listing probes the SMBus: never beside the RAM drift's OpenRGB (orgb_begin).
 detect_openrgb_list() {
-  local rc=0
+  local rc=0 flag
+  flag=$(openrgb_list_flag)
   orgb_begin || return 1
-  timeout 120 openrgb --list-devices 2>/dev/null || rc=$?
+  timeout 120 openrgb "$flag" 2>/dev/null || rc=$?
   orgb_end --resume
   return "$rc"
 }
@@ -215,7 +216,10 @@ detect_openrgb() {
     jq -n '{backend: "openrgb", state: "absent", message: "openrgb is not installed", scanned: true, devices: {}}' >"$out/openrgb.json"
     return 0
   fi
-  if [[ $mode == probe || ! -s $ORGB_LIST ]]; then
+  # Re-probe if --probe, cache missing/empty, or cached listing lacks detailed
+  # Type metadata (e.g. a short OpenRGB 1.1 --list-devices cache).
+  if [[ $mode == probe || ! -s $ORGB_LIST ]] ||
+     { grep -Eq '^[0-9]+: ' "$ORGB_LIST" 2>/dev/null && ! grep -q '^  Type:' "$ORGB_LIST" 2>/dev/null; }; then
     # The caller holds the lock (detect_cmd), so no apply runs beside this.
     progress "openrgb probe"
     detect_openrgb_list >"$out/openrgb-list.txt" || rc=$?

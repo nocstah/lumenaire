@@ -109,22 +109,44 @@ ram_drift_resume() {
   ram_drift_sync
 }
 
+# OpenRGB 1.1 split --list-devices into names-only output and moved Type,
+# Location, Zones and LEDs to --list-detailed. Check --help once (fast, never
+# probes SMBus) so OpenRGB 1.1+ gets full metadata while older versions and
+# test stubs keep --list-devices.
+ORGB_LIST_FLAG=
+openrgb_list_flag() {
+  if [[ -z $ORGB_LIST_FLAG ]]; then
+    if [[ -z ${PCL_TEST_OVERRIDES:-} ]] && openrgb --help 2>&1 | grep -q -- '--list-detailed'; then
+      ORGB_LIST_FLAG=--list-detailed
+    else
+      ORGB_LIST_FLAG=--list-devices
+    fi
+  fi
+  echo "$ORGB_LIST_FLAG"
+}
+
 # ram_ids [name] [picks]: the listing indices of the devices called <name>
 # (default "ENE DRAM"), or only the <picks>-th ones among them (0-based, in
 # listing order: the "#i" of the profile's openrgb:<name>#<i> keys).
 ram_ids() {
-  local name=${1:-ENE DRAM} picks=${2:-} tmp=$ORGB_LIST.$$.tmp
+  local name=${1:-ENE DRAM} picks=${2:-} tmp=$ORGB_LIST.$BASHPID.tmp flag
   if [[ -z $RAM_IDS_DONE ]]; then
+    flag=$(openrgb_list_flag)
     orgb_begin || die "OpenRGB is busy (openrgb.lock); nothing sent to it"
-    timeout 120 openrgb --list-devices >"$tmp" 2>/dev/null || true
+    timeout 120 openrgb "$flag" >"$tmp" 2>/dev/null || true
     orgb_end
     RAM_IDS=$(awk -v n="$name" -v picks=" $picks " '
       match($0, /^[0-9]+: /) && substr($0, RLENGTH + 1) == n {
         if (picks ~ /^ +$/ || index(picks, " " (seen + 0) " ")) print substr($0, 1, RLENGTH - 2)
         seen++
       }' "$tmp" | tr '\n' ' ')
-    # Keep the listing only when it lists something (a failed run keeps the last good one).
-    if grep -qE '^[0-9]+: ' "$tmp" 2>/dev/null; then mv -f "$tmp" "$ORGB_LIST" || true; fi
+    # Keep the listing only when it lists something, and never let a short
+    # listing overwrite an existing detailed listing.
+    if grep -qE '^[0-9]+: ' "$tmp" 2>/dev/null; then
+      if grep -q '^  Type:' "$tmp" 2>/dev/null || ! grep -q '^  Type:' "$ORGB_LIST" 2>/dev/null; then
+        mv -f "$tmp" "$ORGB_LIST" || true
+      fi
+    fi
     rm -f "$tmp"
     RAM_IDS_DONE=1
     # For render, which must never run OpenRGB (a listing probes the SMBus).
