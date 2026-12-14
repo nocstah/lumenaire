@@ -786,6 +786,12 @@ FocusScope {
         if (dropdownOpen()) return
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
         if (ctrl && event.key === Qt.Key_S) { requestSave(); event.accepted = true; return }
+        if (ctrl && event.key === Qt.Key_D && mode === "edit" && !!view && block === "") {
+            if (dirty) openAsk("saveas")
+            else duplicate()
+            event.accepted = true
+            return
+        }
         if (textFocused()) {
             if (event.key === Qt.Key_Escape) { root.forceActiveFocus(); event.accepted = true }
             return
@@ -821,6 +827,8 @@ FocusScope {
         anchors.left: parent.left
         anchors.right: parent.right
         title: root.title
+        subtitle: root.block === "" && root.mode === "duplicate" && !!root.view && root.view.from
+            ? "Based on " + Format.themeName(root.view.from) : ""
         backTooltip: "Back to themes"
         badgeText: root.block === "" && !!root.view && root.unsaved ? (root.edState === "saving" ? "Saving…" : "Unsaved") : ""
         badgeTone: "accent"
@@ -840,6 +848,16 @@ FocusScope {
             tooltipText: root.saveBlock !== "" ? root.saveBlock : !root.unsaved ? "Nothing changed yet"
                 : root.applies ? "Save and put it on the case (about 20 s)" : "Save " + Format.themeName(root.saveName)
             onClicked: root.requestSave()
+        }
+        C.IconButton {
+            id: duplicateButton
+            visible: root.block === "" && !!root.view && root.mode === "edit"
+            glyph: Icons.DUPLICATE
+            enabled: root.edState !== "saving"
+            tooltipText: root.dirty
+                ? "Save your edits as a new theme copy…"
+                : "Duplicate " + Format.themeName(root.name) + " as a new theme"
+            onClicked: root.dirty ? root.openAsk("saveas") : root.duplicate()
         }
         C.IconButton {
             id: menuButton
@@ -878,14 +896,18 @@ FocusScope {
                 Layout.fillWidth: true
                 visible: root.block !== ""
                 text: root.block === "no-profile" ? "Editing needs a hardware profile. Detect your hardware, then update your themes once."
-                    : root.block === "v2" ? (root.name ? Format.themeName(root.name) + " uses the old theme format. " : "") + "Update your themes once to edit them here."
+                    : root.block === "v2" ? (root.name ? Format.themeName(root.name) + " uses the old theme format. " : "") + "Duplicate it as a new theme to edit now, or migrate your themes once."
                     : Format.editBlockText(root.block)
                 actions: root.block === "no-profile"
                     ? [{ key: "detect", label: "Detect hardware", kind: "primary", enabled: root.hasService && root.service.canChange("detect") },
                        { key: "copy", label: "Copy update command", tip: "lumenaire migrate: run it once in a terminal" }]
-                    : root.block === "v2" ? [{ key: "copy", label: "Copy update command", tip: "lumenaire migrate: run it once in a terminal" }] : []
+                    : root.block === "v2"
+                        ? (root.name !== "" ? [{ key: "duplicate", label: "Duplicate as new theme", kind: "primary" }] : [])
+                            .concat([{ key: "copy", label: "Copy update command", tip: "lumenaire migrate: run it once in a terminal" }])
+                        : []
                 onAction: function(k) {
                     if (k === "detect") root.service.detect()
+                    else if (k === "duplicate") root.duplicate()
                     else if (k === "copy") root.service.copyCommand("lumenaire migrate")
                 }
             }
@@ -933,7 +955,7 @@ FocusScope {
                         Layout.fillWidth: true
                         visible: !!root.view && root.view.auto === true && root.mode === "edit"
                         text: "Made from your Omarchy theme. Saving stops it following Omarchy."
-                        actions: [{ key: "duplicate", label: "Duplicate instead" }]
+                        actions: [{ key: "duplicate", label: "Duplicate instead", kind: "primary" }]
                         onAction: function(k) { root.duplicate() }
                     }
                     C.Notice {

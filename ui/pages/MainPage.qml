@@ -334,8 +334,10 @@ Item {
                     busyText: root.hasService && root.service.busyLabel ? root.service.busyLabel : "Applying…"
                     previewLive: root.hasService && root.service.previewLive === true
                     editable: root.router.canEditActive && root.engineUsable
+                    duplicable: root.router.canDuplicateActive && root.engineUsable
                     offline: root.daemonOffline
                     onEditRequested: root.router.openEditor(root.activeTheme)
+                    onDuplicateRequested: root.router.startNewTheme(root.activeTheme)
                 }
 
                 // Master Power Tiles (Lights + Screens)
@@ -788,8 +790,10 @@ Item {
                                 selected: modelData.name === root.activeTheme
                                 current: root.router.keyNav && root.router.cursor === index
                                 editable: root.router.editBlockOf(modelData) === ""
+                                duplicable: root.router.editBlockAll === ""
                                 onActivated: { root.router.cursor = index; root.router.activate(modelData) }
                                 onEditRequested: root.router.openEditor(modelData.name)
+                                onDuplicateRequested: root.router.startNewTheme(modelData.name)
                                 onMenuRequested: root.router.openMenu(modelData)
                             }
                         }
@@ -839,8 +843,10 @@ Item {
                                 selected: modelData.name === root.activeTheme
                                 current: root.router.keyNav && root.router.cursor === root.filteredHand.length + index
                                 editable: root.router.editBlockOf(modelData) === ""
+                                duplicable: root.router.editBlockAll === ""
                                 onActivated: { root.router.cursor = root.filteredHand.length + index; root.router.activate(modelData) }
                                 onEditRequested: root.router.openEditor(modelData.name)
+                                onDuplicateRequested: root.router.startNewTheme(modelData.name)
                                 onMenuRequested: root.router.openMenu(modelData)
                             }
                         }
@@ -891,8 +897,10 @@ Item {
                 busyText: root.hasService && root.service.busyLabel ? root.service.busyLabel : "Applying…"
                 previewLive: root.hasService && root.service.previewLive === true
                 editable: root.router.canEditActive && root.engineUsable
+                duplicable: root.router.canDuplicateActive && root.engineUsable
                 offline: root.daemonOffline
                 onEditRequested: root.router.openEditor(root.activeTheme)
+                onDuplicateRequested: root.router.startNewTheme(root.activeTheme)
             }
 
             RowLayout {
@@ -1122,8 +1130,10 @@ Item {
                         selected: modelData.name === root.activeTheme
                         current: root.router.keyNav && root.router.cursor === index
                         editable: root.router.editBlockOf(modelData) === ""
+                        duplicable: root.router.editBlockAll === ""
                         onActivated: { root.router.cursor = index; root.router.activate(modelData) }
                         onEditRequested: root.router.openEditor(modelData.name)
+                        onDuplicateRequested: root.router.startNewTheme(modelData.name)
                         onMenuRequested: root.router.openMenu(modelData)
                     }
                 }
@@ -1161,8 +1171,10 @@ Item {
                         selected: modelData.name === root.activeTheme
                         current: root.router.keyNav && root.router.cursor === root.filteredHand.length + index
                         editable: root.router.editBlockOf(modelData) === ""
+                        duplicable: root.router.editBlockAll === ""
                         onActivated: { root.router.cursor = root.filteredHand.length + index; root.router.activate(modelData) }
                         onEditRequested: root.router.openEditor(modelData.name)
+                        onDuplicateRequested: root.router.startNewTheme(modelData.name)
                         onMenuRequested: root.router.openMenu(modelData)
                     }
                 }

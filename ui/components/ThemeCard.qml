@@ -19,9 +19,11 @@ Item {
     property bool selected: false
     property bool current: false
     property bool editable: false
+    property bool duplicable: false
     property real cardWidth: Commons.Style.space(190)
     signal activated()
     signal editRequested()
+    signal duplicateRequested()
     signal menuRequested()
 
     readonly property string displayName: Format.themeName(theme.name)
@@ -46,7 +48,7 @@ Item {
         : themeState === "failed" ? "The last apply failed. Click to try again."
         : themeState === "night" ? "Your night theme." : ""
     readonly property string note: fit ? fit.text : ""
-    readonly property bool hot: mouse.containsMouse || current || editBtn.over || moreBtn.over
+    readonly property bool hot: mouse.containsMouse || current || editBtn.over || dupBtn.over || moreBtn.over
     readonly property int cardR: Look.cardRadius(Commons.Style.cornerRadius, Commons.Style.space(10))
     readonly property int artH: Math.max(Commons.Style.space(68), Math.round((cardWidth - 2) * Icons.PREVIEW_ASPECT))
     readonly property int footerH: footerCol.implicitHeight + Commons.Style.space(7) * 2
@@ -257,6 +259,18 @@ Item {
             onClicked: root.editRequested()
         }
         IconButton {
+            id: dupBtn
+            property bool over: false
+            visible: root.duplicable && root.hot
+            backdrop: true
+            side: (Math.round(Commons.Style.space(23)) | 1)
+            iconSize: Commons.Style.font.bodySmall
+            glyph: Icons.DUPLICATE
+            tooltipText: "Duplicate " + root.displayName + " as new theme"
+            onHovered: function(h) { over = h }
+            onClicked: root.duplicateRequested()
+        }
+        IconButton {
             id: moreBtn
             property bool over: false
             visible: root.hot
@@ -272,7 +286,7 @@ Item {
 
     Ui.PanelToolTip {
         readonly property string full: [nameLabel.truncated ? root.displayName : "", root.stateTip, root.fit ? root.fit.tip : ""].filter(x => x !== "").join("\n")
-        visible: mouse.containsMouse && !editBtn.over && !moreBtn.over && full !== ""
+        visible: mouse.containsMouse && !editBtn.over && !dupBtn.over && !moreBtn.over && full !== ""
         text: full
     }
 }

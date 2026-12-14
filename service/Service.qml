@@ -518,7 +518,7 @@ Scope {
         mediaService: mediaSvc
         runner: root
         onStatusDirty: statusSoon.restart()
-        onThemesDirty: themesSoon.restart()
+        onThemesDirty: { root.previewsCheck = true; root.lastAutoPreviews = 0; themesSoon.restart() }
         onJobsDirty: mediaSvc.restartJobs()
     }
 

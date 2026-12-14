@@ -80,6 +80,7 @@ FocusScope {
     readonly property string editBlockAll: editorAvailable ? String(service.canEdit("") || "") : "engine"
     readonly property var activeEntry: hasService && service.themeByName && activeTheme ? service.themeByName[activeTheme] || null : null
     readonly property bool canEditActive: !!activeEntry && editBlockOf(activeEntry) === ""
+    readonly property bool canDuplicateActive: !!activeEntry && editBlockAll === ""
     readonly property bool desktopShown: hasService && service.desktopAvailable === true
     readonly property var desktopNow: hasService && service.desktopCurrent ? service.desktopCurrent : null
     readonly property string desktopHome: hasService ? String(service.desktopHome || "") : ""
@@ -338,6 +339,9 @@ FocusScope {
         if (t === "e") {
             const card = keyNav ? list[cursor] : activeEntry
             if (card && editBlockOf(card) === "") openEditor(card.name)
+        } else if (t === "d") {
+            const card = keyNav ? list[cursor] : activeEntry
+            if (card && editBlockAll === "") startNewTheme(card.name)
         } else if (t === "n") startNewTheme("")
     }
     function replayKeys(list) {
@@ -349,7 +353,7 @@ FocusScope {
             else if (key === Qt.Key_Left || t === "h") moveCursor(-1, 0)
             else if (key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Space) activateCursor()
             else if (key === Qt.Key_Escape) back()
-            else if (key === Qt.Key_Menu) { if (keyNav && flatThemes[cursor]) openMenu(flatThemes[cursor]) }
+            else if (key === Qt.Key_Menu) { if (keyNav && mainPage.visibleThemes[cursor]) openMenu(mainPage.visibleThemes[cursor]) }
             else if (t) textKey(t)
         }
     }
@@ -358,7 +362,7 @@ FocusScope {
     Keys.onPressed: function(event) {
         if (page !== "main") return
         if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
-            if (keyNav && flatThemes[cursor]) openMenu(flatThemes[cursor])
+            if (keyNav && mainPage.visibleThemes[cursor]) openMenu(mainPage.visibleThemes[cursor])
             event.accepted = true
         }
     }

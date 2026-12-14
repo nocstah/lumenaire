@@ -20,9 +20,11 @@ SurfaceCard {
     property string busyText: ""
     property bool previewLive: false
     property bool editable: false
+    property bool duplicable: false
     property bool offline: false
     property real heroHeight: 0
     signal editRequested()
+    signal duplicateRequested()
 
     readonly property var swatch: {
         const s = theme && theme.swatch
@@ -119,6 +121,52 @@ SurfaceCard {
             }
 
             Item { Layout.fillWidth: true }
+
+            Rectangle {
+                visible: root.duplicable
+                implicitHeight: Commons.Style.space(20)
+                implicitWidth: root.editable ? Math.max(implicitHeight, dupRow.implicitWidth + Commons.Style.space(10)) : dupRow.implicitWidth + Commons.Style.space(12)
+                radius: Look.pillRadius(height)
+                color: dupMouse.containsMouse ? Qt.rgba(0, 0, 0, 0.88) : Qt.rgba(0, 0, 0, 0.66)
+                border.width: 1
+                border.color: dupMouse.containsMouse ? Commons.Color.accent : Qt.rgba(1, 1, 1, 0.26)
+                Behavior on color { ColorAnimation { duration: Commons.Style.duration(110) } }
+
+                Row {
+                    id: dupRow
+                    anchors.centerIn: parent
+                    spacing: Commons.Style.space(4)
+                    Text {
+                        text: Icons.DUPLICATE
+                        textFormat: Text.PlainText
+                        color: "#ffffff"
+                        font.family: Commons.Style.fontFamily
+                        font.pixelSize: Math.max(9, Commons.Style.font.bodySmall - 1)
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    Text {
+                        visible: !root.editable
+                        text: "Duplicate"
+                        textFormat: Text.PlainText
+                        color: "#ffffff"
+                        font.family: Commons.Style.fontFamily
+                        font.pixelSize: Math.max(9, Commons.Style.font.bodySmall - 1)
+                        font.bold: true
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                }
+                MouseArea {
+                    id: dupMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.duplicateRequested()
+                }
+                Ui.PanelToolTip {
+                    visible: dupMouse.containsMouse
+                    text: "Duplicate " + root.displayName + " as new theme"
+                }
+            }
 
             Rectangle {
                 visible: root.editable
