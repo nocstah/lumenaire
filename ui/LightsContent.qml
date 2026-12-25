@@ -9,8 +9,8 @@ import "../js/Icons.js" as Icons
 import "components" as C
 import "pages" as Pages
 
-// Lightweight 5-page panel router hosted by Panel.qml (and tests/render.qml).
-// Pages: "main" | "new" | "editor" | "screen" | "wallpaper".
+// Lightweight 6-page panel router hosted by Panel.qml (and tests/render.qml).
+// Pages: "main" | "new" | "editor" | "screen" | "wallpaper" | "omarchy".
 // Each page owns its own sticky header and scrollable body; shared context
 // menus and confirmation overlays are anchored safely at this router root.
 FocusScope {
@@ -34,6 +34,7 @@ FocusScope {
     property var wizardUi: null
     property var screenUi: null
     property var wallpaperUi: null
+    property var omarchyUi: null
     property var savedOffer: null
     property var pendingSave: null
     property string lastEditorState: "closed"
@@ -86,6 +87,7 @@ FocusScope {
     readonly property string desktopHome: hasService ? String(service.desktopHome || "") : ""
     readonly property bool desktopNone: !!desktopNow && desktopNow.has_animated === false
     readonly property string desktopText: Format.desktopSummary(desktopNow)
+    readonly property bool omarchyUsable: hasService && service.omarchyAvailable === true
 
     readonly property string waitReason: busy
         ? (Format.kindOf(busy.op, busy.target) === "theme" ? "Waits for the theme to finish applying."
@@ -98,6 +100,7 @@ FocusScope {
         : page === "new" && wizardLoader.item ? wizardLoader.item.implicitHeight
         : page === "screen" && screenLoader.item ? screenLoader.item.implicitHeight
         : page === "wallpaper" && wallpaperLoader.item ? wallpaperLoader.item.implicitHeight
+        : page === "omarchy" && omarchyLoader.item ? omarchyLoader.item.implicitHeight
         : mainPage.implicitHeight, maxHeight)
 
     function rank(name) { return name === activeTheme ? 0 : name === dayTheme ? 1 : name === nightTheme ? 2 : 3 }
@@ -142,7 +145,8 @@ FocusScope {
     function popupBottom() {
         let b = Math.max(moreMenu.bottomY(), cardMenu.bottomY(), ask.bottomY())
         const inner = page === "editor" ? editorLoader.item : page === "new" ? wizardLoader.item
-            : page === "screen" ? screenLoader.item : page === "wallpaper" ? wallpaperLoader.item : null
+            : page === "screen" ? screenLoader.item : page === "wallpaper" ? wallpaperLoader.item
+            : page === "omarchy" ? omarchyLoader.item : null
         if (inner && typeof inner.popupBottom === "function") b = Math.max(b, inner.popupBottom())
         return b
     }
@@ -176,8 +180,9 @@ FocusScope {
     }
     function leavePage() {
         if (page === "wallpaper" && hasService) service.closeDesktop()
+        if (page === "omarchy" && hasService) service.closeOmarchy()
         page = "main"
-        editorUi = null; wizardUi = null; screenUi = null; wallpaperUi = null
+        editorUi = null; wizardUi = null; screenUi = null; wallpaperUi = null; omarchyUi = null
         keys.forceActiveFocus()
     }
     function openScreenPage(role, step) {
@@ -198,6 +203,14 @@ FocusScope {
         service.loadDesktop(String(name))
         page = "wallpaper"
         Qt.callLater(() => { if (wallpaperLoader.item) wallpaperLoader.item.forceActiveFocus() })
+    }
+    function openOmarchy() {
+        if (!omarchyUsable) return
+        closePopups()
+        omarchyUi = {}
+        service.openOmarchy()
+        page = "omarchy"
+        Qt.callLater(() => { if (omarchyLoader.item) omarchyLoader.item.forceActiveFocus() })
     }
     function closeScreenPage() {
         if (hasService) service.closeScreen()
@@ -259,6 +272,9 @@ FocusScope {
         cardMenu.items = [
             { key: "edit", label: "Edit", glyph: Icons.EDIT, enabled: block === "", tip: block === "" ? "" : Format.editBlockText(block) },
             desktopShown ? { key: "wallpaper", label: "Wallpaper…", glyph: Icons.WALLPAPER } : null,
+            omarchyUsable && omarchy.maps_to !== t.name
+                ? { key: "omarchy", label: "Use with " + title(omarchy.current), glyph: Icons.LINK, enabled: !service.omarchyBusy,
+                    tip: "The case wears " + title(t.name) + " while\nOmarchy is on " + title(omarchy.current) } : null,
             { key: "duplicate", label: "Duplicate", glyph: Icons.DUPLICATE, enabled: editBlockAll === "", tip: editBlockAll === "" ? "" : Format.editBlockText(editBlockAll) },
             { key: "rename", label: "Rename…", glyph: Icons.RENAME, enabled: editorAvailable && !auto, tip: auto ? "Themes made from Omarchy keep their name; duplicate it instead." : "" },
             { key: "delete", label: "Delete…", glyph: Icons.DELETE, danger: true, enabled: editorAvailable }
@@ -271,6 +287,7 @@ FocusScope {
         const t = hasService && service.themeByName ? service.themeByName[name] : null
         if (key === "edit") openEditor(name)
         else if (key === "wallpaper") openWallpaper(name)
+        else if (key === "omarchy") service.mapOmarchy(name)
         else if (key === "duplicate") startNewTheme(name)
         else if (key === "rename") askAbout(t, { kind: "rename", name: name })
         else if (key === "delete") askAbout(t, { kind: "delete", name: name })
@@ -334,6 +351,7 @@ FocusScope {
     function textKey(t) {
         if (page !== "main" || mainPage.searchFocused()) return
         if (t === "/") { mainPage.focusSearch(); return }
+        if (t === "o") { openOmarchy(); return }
         if (!editorAvailable) return
         const list = mainPage.visibleThemes
         if (t === "e") {
@@ -375,6 +393,10 @@ FocusScope {
             else if (page === "new") Qt.callLater(() => { if (wizardLoader.item) wizardLoader.item.forceActiveFocus() })
             else if (page === "screen") Qt.callLater(() => { if (screenLoader.item) screenLoader.item.forceActiveFocus() })
             else if (page === "wallpaper") Qt.callLater(() => { if (wallpaperLoader.item) wallpaperLoader.item.forceActiveFocus() })
+            else if (page === "omarchy") {
+                service.openOmarchy()
+                Qt.callLater(() => { if (omarchyLoader.item) omarchyLoader.item.forceActiveFocus() })
+            }
         }
     }
 
@@ -387,7 +409,8 @@ FocusScope {
                 const s = root.pendingSave
                 if (!s.apply && s.name !== root.activeTheme) root.savedOffer = { name: s.name }
             }
-            if (st !== "saving") root.pendingSave = st === "closed" || st === "idle" ? null : root.pendingSave
+            // "idle" with a Save still waiting is only the edits before it landing.
+            if (st === "closed" || (st === "idle" && root.service.saveWaiting !== true)) root.pendingSave = null
             root.lastEditorState = st
             if (st === "closed" && (root.page === "editor" || root.page === "screen")) root.leavePage()
         }
@@ -446,6 +469,7 @@ FocusScope {
                 anchors.fill: parent
                 service: root.service
                 initial: root.editorUi
+                shown: root.shown && root.page === "editor" && root.fixedNow === 0
                 onBackRequested: root.leavePage()
                 onSaveRequested: function(name, apply) { root.pendingSave = { name: name, apply: apply } }
                 onCopyRequested: function(name, keep) { root.service.closeEditor(keep); root.leavePage(); root.startNewTheme(name) }
@@ -482,6 +506,23 @@ FocusScope {
                 theme: root.wallpaperUi ? String(root.wallpaperUi.theme || "") : ""
                 initial: root.wallpaperUi
                 onBackRequested: root.leavePage()
+            }
+        }
+
+        Loader {
+            id: omarchyLoader
+            anchors.fill: parent
+            active: root.page === "omarchy" && !!root.omarchyUi
+            visible: active
+            opacity: visible ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: Commons.Style.duration(120) } }
+            sourceComponent: Pages.OmarchyPage {
+                anchors.fill: parent
+                service: root.service
+                initial: root.omarchyUi
+                shown: root.shown && root.page === "omarchy" && root.fixedNow === 0
+                onBackRequested: root.leavePage()
+                onCloseRequested: { root.leavePage(); root.closeRequested() }
             }
         }
 

@@ -1,0 +1,22 @@
+{
+  "description": "Editor with an engine from before a light could move (no light, no scene): today's colours, Strimer effect, speed and direction.",
+  "base": "editor-role-override",
+  "editorPatch": [
+    {"op": "remove", "path": "/groups/0/light"},
+    {"op": "remove", "path": "/groups/1/light"},
+    {"op": "remove", "path": "/groups/2/light"},
+    {"op": "remove", "path": "/roles/0/light"},
+    {"op": "remove", "path": "/roles/1/light"},
+    {"op": "remove", "path": "/roles/2/light"},
+    {"op": "remove", "path": "/roles/3/light"},
+    {"op": "remove", "path": "/roles/4/light"},
+    {"op": "remove", "path": "/roles/5/light"},
+    {"op": "remove", "path": "/roles/6/light"},
+    {"op": "remove", "path": "/roles/10/light"},
+    {"op": "remove", "path": "/scene"},
+    {"op": "remove", "path": "/limits/effects"},
+    {"op": "remove", "path": "/limits/light"},
+    {"op": "remove", "path": "/limits/modes"}
+  ],
+  "ui": {"page": "editor", "editor": {"expanded": ["@fans", "@strimers"], "cursor": "field:@strimers:all.kind"}}
+}

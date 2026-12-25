@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# python3 for the moving-light tests: the real one, after a line in python.log
+# (a theme without moving light must not start effects.py); $HOME/no-python breaks that.
+echo "$*" >>"$HOME/python.log"
+[[ ! -f $HOME/no-python || $* != *effects.py* ]] || { echo "pc-lights: made to fail" >&2; exit 1; }
+PATH=${PATH#"$HOME/bin:"} exec python3 "$@"

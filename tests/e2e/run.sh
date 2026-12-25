@@ -13,9 +13,18 @@
 #      render: exit 0, a skip note for every backend with nothing to drive,
 #      no error on stderr; sakura's pump media is never put on a round pump
 #      (coverage "none", and the pump's config entry is left as it was);
+#      a theme with moving light renders too, and moves what that PC has;
 #   3. status --json, themes --json and sensors --json are valid contract v1(.1);
 #   4. install --dry-run and --all --dry-run exit 0, would link both names
-#      (lumenaire and its alias pc-lights), and write nothing.
+#      (lumenaire and its alias pc-lights) and the agent skill, and write
+#      nothing.
+# Then, in fixture $HOMEs with some agent harnesses, the agent skill:
+#   5. install --agents links it into ~/.agents/skills and each harness that is
+#      there, makes nothing for one that isn't, changes nothing the second time
+#      or with --dry-run, and leaves a skill of the user's own by that name
+#      alone without --replace (which backs it up first);
+#   6. the skill file itself: its front matter, its size, no harness named, and
+#      every engine verb it uses is one the engine has.
 # PCL_E2E_KEEP=1 keeps the scratch dir (printed by bash -x) for a look.
 # Nothing reaches the daemon, sysfs, the units or OpenRGB: a refusing
 # "openrgb" goes first in PATH, and the overrides replace every device read.
@@ -121,11 +130,35 @@ for fxdir in "$repo"/tests/detect/fixtures/*/; do
     else bad "$m: render sakura changed the pump's config entry" "$got"; fi
   fi
 
+  # A theme that moves, on a PC the theme's maker never saw: it moves what can
+  # move there. Devices nobody measured take any built-in effect there is.
+  # (The fans of b say nothing of their LEDs, so only a's RAM is seen to move.)
+  mkdir -p "$H/.config/pc-lights/themes/tide"
+  echo '{"v": 3, "palette": {"primary": "00d8ff", "secondary": "7a1aff"}, "scene": {"effect": "aurora"}, "roles": {"rings": {"gradient": ["00d8ff", "7a1aff"]}}}' \
+    >"$H/.config/pc-lights/themes/tide/theme.json"
+  rc=0; pcl render tide >"$work/$m/tide.out" 2>"$work/$m/tide.err" || rc=$?
+  e=$(errs "$work/$m/tide.err")
+  can=$(jq -r '[.roles | to_entries[] | select(.value.managed != false) | .key | select(test("^(fans|strimer)\\.") or . == "ram")] | length' "$P")
+  if (( rc == 0 )) && [[ -z $e ]] && { [[ $m != a-* ]] || grep -q aurora "$work/$m/tide.out"; }; then ok "$m: render a theme that moves ($can roles can)"
+  else bad "$m: render a theme that moves: exit $rc" "$(cat "$work/$m/tide.err"; grep '^#' "$work/$m/tide.out")"; fi
+  jcheck "$m: themes --json: moving is what this PC will show" '.[] | select(.name == "tide")
+    | ($n == "0" or .moving == "aurora") and ([.coverage.roles[] | select(. == "scene")] | length) == ($n | tonumber)' \
+    "$(pcl themes --json 2>/dev/null)" --arg n "$can"
+  if jq -e '.roles | has("fans.bottom")' "$P" >/dev/null; then
+    jq '.roles.fans = {mode: "Hourglass", colors: ["00d8ff"]} | del(.scene)' "$H/.config/pc-lights/themes/tide/theme.json" >"$work/t.json" && cp "$work/t.json" "$H/.config/pc-lights/themes/tide/theme.json"
+    if pcl render tide >"$work/$m/tide.out" 2>"$work/$m/tide.err"; then ok "$m: fans nobody measured take a built-in effect their maker may have"
+    else bad "$m: fans nobody measured: a built-in effect" "$(cat "$work/$m/tide.err")"; fi
+  fi
+  rm -r "$H/.config/pc-lights/themes/tide"
+
   # 3. the JSON contract
   sj=$(pcl status --json 2>"$work/$m/status.err" || true)
   jcheck "$m: status --json is v1.1 with the profile" '.v == 1 and .v_minor >= 1 and .profile.state == "ok"
     and (.screens_on_usb.want | type == "number") and (.screens_on_usb.have | type == "number")
     and (.labels | type == "object") and (.profile.backends | type == "object")' "$sj"
+  rc=0; st=$(pcl status 2>&1) || rc=$?
+  if (( rc == 0 )) && grep -q '^scheme: ' <<<"$st" && ! grep -qE 'jq: |parse error|No such file' <<<"$st"; then ok "$m: status in words: exit 0, no error of jq's"
+  else bad "$m: status in words: exit $rc" "$st"; fi
   jcheck "$m: themes --json lists the 4 themes with schema 3 and coverage" 'length == 4
     and all(.[]; .schema == 3 and (.coverage.summary | type == "string") and (.colors | type == "object"))' "$tj"
   se=$(pcl sensors --json 2>"$work/$m/sensors.err" || true)
@@ -150,10 +183,103 @@ for fxdir in "$repo"/tests/detect/fixtures/*/; do
       ok "$m: install $args: exit 0, would link the engine as lumenaire and pc-lights"
     else bad "$m: install $args: exit $rc" "$(cat "$work/$m/install.out")"; fi
   done
+  if grep -q "would.*link ~/.agents/skills/lumenaire -> .*/agents/skills/lumenaire$" "$work/$m/install.out"; then
+    ok "$m: install --all --dry-run: would link the agent skill"
+  else bad "$m: install --all --dry-run: no agent skill" "$(cat "$work/$m/install.out")"; fi
   if [[ $(find "$H" -printf '%P %s %T@\n' | sort | sha256sum) == "$before" ]]; then ok "$m: install --dry-run wrote nothing"
   else bad "$m: install --dry-run wrote into the fixture HOME"; fi
   if [[ -e $H/openrgb-real-calls.log ]]; then bad "$m: something tried to run the real openrgb"; else ok "$m: the real openrgb was never run"; fi
 done
+
+# ---- 5. the agent skill -------------------------------------------------------
+echo "== install --agents"
+root=$(dirname "$(dirname "$engine")") skill=$root/agents/skills/lumenaire
+fxdir=$repo/tests/detect/fixtures/c-nothing
+# ain <home> <command...>: the engine in that fixture home; output in $out, exit code in $rc.
+ain() {
+  local h=$1; shift
+  rc=0
+  out=$(HOME=$h PCL_REAL_HOME=$real_home PCL_DETECT_FX=$fxdir PCL_E2E_SYS=$work/c-nothing/fake \
+    PCL_TEST_OVERRIDES=$here/overrides.sh "$engine" "$@" 2>&1) || rc=$?
+}
+ainst() { local h=$1; shift; ain "$h" install "$@"; }
+# Everything in a home but the engine's cache folder, which any run may make.
+tree() { find "$1" -path "$1/.cache" -prune -o -printf '%P %y %s %T@ %l\n' | sort | sha256sum; }
+links() { [[ -L $1 && $(readlink "$1") == "$skill" && -f $1/SKILL.md ]]; }   # links <path>: it is our link, and it works
+
+A=$work/agents; mkdir -p "$A/.claude" "$A/.pi/agent" "$A/.cache"
+before=$(tree "$A"); ainst "$A" --agents --dry-run
+if (( rc == 0 )) && [[ $(tree "$A") == "$before" ]] && [[ $(grep -c 'would.*link .*/skills/lumenaire -> ' <<<"$out") == 3 ]]; then
+  ok "--agents --dry-run: names the 3 links it would make, writes nothing"
+else bad "--agents --dry-run: exit $rc" "$out"; fi
+ainst "$A"
+if (( rc == 0 )) && [[ ! -e $A/.agents && ! -e $A/.claude/skills ]]; then ok "install without --agents: no skill"
+else bad "install without --agents: exit $rc" "$out"; fi
+ainst "$A" --agents
+if (( rc == 0 )) && links "$A/.agents/skills/lumenaire" && links "$A/.claude/skills/lumenaire" && links "$A/.pi/agent/skills/lumenaire"; then
+  ok "--agents: linked into ~/.agents/skills and the harnesses that are there"
+else bad "--agents: exit $rc" "$out"; fi
+if [[ ! -e $A/.codex && ! -e $A/.gemini && ! -e $A/.hermes && $(grep -c 'skip .*/skills/lumenaire (no ~/' <<<"$out") == 3 ]]; then
+  ok "--agents: nothing is made for a harness that isn't there, and it says so"
+else bad "--agents: harnesses that aren't there" "$(ls -A "$A"; echo "$out")"; fi
+before=$(tree "$A"); ainst "$A" --agents
+if (( rc == 0 )) && grep -q 'done *0 change(s)' <<<"$out" && [[ $(tree "$A") == "$before" ]]; then ok "--agents again: 0 changes"
+else bad "--agents again: exit $rc" "$out"; fi
+
+# A skill of the user's own by that name: a folder in one place, a link in another.
+A=$work/agents-own; mkdir -p "$A/.claude/skills/lumenaire" "$A/.codex/skills" "$A/.gemini" "$A/mine" "$A/.cache/pc-lights"
+echo "my own notes" >"$A/.claude/skills/lumenaire/SKILL.md"; ln -s "$A/mine" "$A/.codex/skills/lumenaire"
+ainst "$A" --agents
+if (( rc == 1 )) && [[ $(cat "$A/.claude/skills/lumenaire/SKILL.md") == "my own notes" && $(readlink "$A/.codex/skills/lumenaire") == "$A/mine" ]] \
+     && [[ $(grep -c 'held .*/skills/lumenaire exists' <<<"$out") == 2 ]]; then
+  ok "--agents: the user's own skill of that name is kept (folder and link), exit 1"
+else bad "--agents: the user's own skill: exit $rc" "$out"; fi
+if links "$A/.agents/skills/lumenaire" && links "$A/.gemini/config/skills/lumenaire"; then ok "--agents: the other harnesses still get theirs"
+else bad "--agents: the other harnesses" "$out"; fi
+# An apply that is running holds back the engine's links, never the skill's
+# (they have the same name).
+jq -n --argjson pid $$ '{v: 1, pid: $pid, op: "pick"}' >"$A/.cache/pc-lights/busy.json"
+ainst "$A" --agents --replace
+B=$A/.cache/pc-lights/install-backup
+if (( rc == 0 )) && links "$A/.claude/skills/lumenaire" && links "$A/.codex/skills/lumenaire" \
+     && [[ $(cat "$B/claude-skill-lumenaire.pre-install/SKILL.md") == "my own notes" && $(cat "$B/codex-skill-lumenaire.pre-install.link") == "$A/mine" ]]; then
+  ok "--agents --replace: linked, the user's own backed up, also while an apply runs"
+else bad "--agents --replace: exit $rc" "$out"; fi
+rm "$A/.claude/skills/lumenaire"; mkdir "$A/.claude/skills/lumenaire"; echo "newer notes" >"$A/.claude/skills/lumenaire/SKILL.md"
+ainst "$A" --agents --replace
+if (( rc == 0 )) && [[ $(cat "$B/claude-skill-lumenaire.pre-install/SKILL.md") == "my own notes" ]] \
+     && [[ $(cat "$B/claude-skill-lumenaire.pre-install.old/SKILL.md") == "newer notes" ]]; then ok "--agents --replace: a second backup never replaces the first"
+else bad "--agents --replace, a second time: exit $rc" "$out"; fi
+
+# ---- 6. the skill file --------------------------------------------------------
+echo "== the agent skill itself"
+md=$skill/SKILL.md
+desc=$(sed -n '/^description: >$/,/^---$/p' "$md" | sed '1d;$d' | sed 's/^  //')
+if [[ $(sed -n 1p "$md") == --- && $(sed -n 2p "$md") == "name: ${skill##*/}" ]] && (( ${#desc} > 0 && ${#desc} <= 1024 )); then
+  ok "front matter: the folder's name, a description of at most 1024 characters"
+else bad "front matter: the name, or a description of ${#desc} characters" "$(head -5 "$md")"; fi
+n=$(wc -l <"$md")
+if (( n < 200 )); then ok "under 200 lines ($n)"; else bad "$n lines: 200 is the limit"; fi
+e=$(grep -niE 'claude|codex|gemini|hermes|copilot|cursor' "$md" || true)
+if [[ -z $e ]]; then ok "names no harness"; else bad "names a harness" "$e"; fi
+# Every "lumenaire <verb>" in it, and the second word of the verbs that have
+# verbs of their own, must be in the engine's own usage texts.
+declare -A usage=()
+ain "$A" no-such-verb; usage[.]=$out
+for g in "omarchy --help" theme media "clips no-such" "schedule no-such"; do
+  # shellcheck disable=SC2086
+  ain "$A" $g; usage[${g%% *}]=$out
+done
+e='' n=0
+while read -r _ v v2 _; do
+  if [[ $v == --detach ]]; then v=$v2 v2=''; fi
+  n=$((n + 1))
+  grep -qE "(^|[^a-z-])$v([^a-z-]|$)" <<<"${usage[.]}" || e+="lumenaire $v"$'\n'
+  [[ -n ${usage[$v]:-} && $v2 =~ ^[a-z]+$ ]] || continue
+  grep -qE "(^|[^a-z-])$v2([^a-z-]|$)" <<<"${usage[$v]}" || e+="lumenaire $v $v2"$'\n'
+done < <(grep -oE '(^ *|`)lumenaire [a-z-][^`]*' "$md" | tr -d '`' | sort -u)
+if (( n > 20 )) && [[ -z $e ]]; then ok "each of the $n commands in it uses verbs the engine has"
+else bad "commands the engine doesn't have ($n looked at)" "$e"; fi
 
 echo
 echo "passed $passed, failed $failed"

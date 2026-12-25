@@ -86,6 +86,27 @@ ok(p['locations'] == ['I2C: bus, address 0x71', 'I2C: bus, address 0x73'], 'para
 json.dump({'ram': {'gradient': STOPS}}, open(eff, 'w'))
 ok(ramdrift.params(eff, '0 1', orgb, listing) is None, 'params: no drift = None')
 
+# ---- an effect on the RAM (effects.py) ---------------------------------------------------
+import effects  # noqa: E402
+VALUE = {'part': 'all', 'kind': 'loop', 'effect': 'ember', 'colors': ['#FF6A2A', 'ff1a70'], 'period': 20,
+         'floor': 0.35, 'spread': 0.5, 'reverse': False, 'offset': 0.9}
+json.dump({'ram': {'gradient': ['ff6a2a', 'ff1a70'], 'span': 'across'}, '_paint': {'ram': [VALUE]}}, open(eff, 'w'))
+pe = ramdrift.params(eff, '0 1', orgb, listing)
+ok(pe['effect']['effect'] == 'ember' and pe['period'] == 20 and pe['count'] == 2 and len(pe['locations']) == 2,
+   'effect: its parameters, and the sticks as for a drift')
+ok(1 <= pe['fps'] <= 10 and pe['fps'] == effects.EFFECTS['ember']['ram_fps'], 'effect: at its own ram_fps (%d)' % pe['fps'])
+ok(ramdrift.frames(pe, 2, 0.3) == effects.ram_frame(pe['effect'], 2, 8, 0.3), 'effect: the frames are effects.ram_frame')
+ok(ramdrift.frames(pe, 2, 0.0) == ramdrift.frames(pe, 2, 1.0) != ramdrift.frames(pe, 2, 0.4), 'effect: it moves, and closes')
+ok(ramdrift.describe(pe).startswith('# ram light: ember ff6a2a ff1a70 over 2 sticks, 20 s'), 'effect: the render line')
+json.dump({'ram': {'gradient': ['ff0000', '00ff00', '0000ff'], 'span': 'across'},
+           '_paint': {'ram': [dict(VALUE, effect='breathe', colors=['ff0000', '00ff00', '0000ff'], period=8)]}}, open(eff, 'w'))
+ok(ramdrift.params(eff, '0 1', orgb)['period'] == 9, 'effect: a breath is never shorter than 3 s here either')
+json.dump({'ram': {'gradient': ['ff0000', '00ff00'], 'span': 'across'}, '_paint': {'fans.side': [VALUE]}}, open(eff, 'w'))
+ok(ramdrift.params(eff, '0 1', orgb) is None, 'effect: one on the fans is not the RAM\'s')
+pd = dict(v=1, stops=STOPS, span='across', period=120, window=0.5, reverse=False, fps=4, leds_per_device=8)
+ok(all(ramdrift.frames(pd, 2, k / 480) == ramdrift.stick_frames(STOPS, 'across', 2, 8, k / 480, 0.5) for k in range(480)),
+   'a drift keeps its exact frames')
+
 # ---- pick_sticks ------------------------------------------------------------------------
 C = [{'name': 'ENE DRAM', 'location': 'x address 0x73'}, {'name': 'GPU', 'location': 'g'},
      {'name': 'ENE DRAM', 'location': 'x address 0x71'}]
@@ -198,6 +219,22 @@ os.kill(pr.pid, signal.SIGTERM)
 pr.wait(15)
 upd = [x for x in packets(home) if x.get('pid') == 1050]
 ok(0 < len(upd) < 20, 'unchanged frames are not re-sent (%d writes in ~4 s at 10 fps, 2 sticks)' % len(upd))
+
+# an effect moves too: frame 0 first, then at its own rate
+home, env = fixture(dict(pe, locations=[]))
+pr = start(env)
+time.sleep(6)
+os.kill(pr.pid, signal.SIGTERM)
+pr.wait(15)
+upd = [x for x in packets(home) if x.get('pid') == 1050]
+first = {}
+for x in upd:
+    first.setdefault(x['addr'], x['colours'])
+want = effects.ram_frame(pe['effect'], 2, 8, 0.0)
+ok(first.get('71') == [list(c) for c in want[0]] and first.get('73') == [list(c) for c in want[1]],
+   'effect: the animator starts on the frame the apply left')
+n71 = sum(1 for x in upd if x['addr'] == '71')
+ok(3 <= n71 <= 6 * pe['fps'] + 1, 'effect: it moves, at %d frames a second or fewer (%d in ~5 s)' % (pe['fps'], n71))
 
 # lights go off: it stops by itself within a few seconds
 home, env = fixture()

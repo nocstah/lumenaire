@@ -1,0 +1,63 @@
+{
+  "description": "Long names: the theme's title is cut off, the parts' names and the line on who follows the moving light wrap.",
+  "base": "editor-scene-aurora",
+  "editorPatch": [
+    {
+      "op": "replace",
+      "path": "/name",
+      "value": "the-last-lighthouse-before-the-storm-breaks"
+    },
+    {
+      "op": "replace",
+      "path": "/roles/0/label",
+      "value": "Right three-fan LCD column behind the tempered glass"
+    },
+    {
+      "op": "replace",
+      "path": "/roles/1/label",
+      "value": "Bottom three-fan intake group under the power supply"
+    },
+    {
+      "op": "replace",
+      "path": "/roles/5/label",
+      "value": "HydroShift II 360 mm radiator pump ring"
+    },
+    {
+      "op": "replace",
+      "path": "/roles/6/label",
+      "value": "Universal 8.8 inch screen ring, landscape"
+    },
+    {
+      "op": "replace",
+      "path": "/scene/covers",
+      "value": [
+        "fans.side",
+        "fans.top",
+        "strimer.atx24",
+        "pump.ring",
+        "ram"
+      ]
+    },
+    {
+      "op": "replace",
+      "path": "/scene/own",
+      "value": [
+        "fans.bottom",
+        "strimer.gpu",
+        "screen.main.ring"
+      ]
+    }
+  ],
+  "ui": {
+    "page": "editor",
+    "editor": {
+      "expanded": [
+        "@fans",
+        "fans.side"
+      ],
+      "more": [
+        "@fans"
+      ]
+    }
+  }
+}

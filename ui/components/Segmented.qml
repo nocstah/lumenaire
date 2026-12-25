@@ -39,8 +39,10 @@ Flow {
                 ? (chipMouse.pressed ? Qt.tint(Commons.Color.accent, Qt.rgba(onAccent.r, onAccent.g, onAccent.b, 0.22)) : Commons.Color.accent)
                 : hot ? Look.surfaceHoverFill(Commons.Color.popups.text, Commons.Color.popups.background)
                 : Look.pillFill(Commons.Color.popups.text, Commons.Color.popups.background)
+            // The cursor on the chosen chip: an edge in the text's colour, as the
+            // accent one would sink into its fill.
             borderSpec: selected
-                ? Commons.Border.none()
+                ? (hasCursor ? Commons.Border.flat(Commons.Color.popups.text, 2) : Commons.Border.none())
                 : Commons.Border.flat(
                     hasCursor ? Commons.Style.focusBorderFor(Commons.Color.popups.text, Commons.Color.accent)
                     : hot ? Look.strongBorder(Commons.Color.popups.text, Commons.Color.popups.background)
@@ -49,6 +51,8 @@ Flow {
 
             Accessible.role: Accessible.RadioButton
             Accessible.name: lbl || tip
+            Accessible.checkable: true
+            Accessible.checked: selected
             Accessible.onPressAction: root.changed(val)
 
             Row {

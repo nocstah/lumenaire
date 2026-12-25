@@ -172,7 +172,7 @@ for z, n in zip(range(1, 5), sys.argv[3:7]):
 open(sys.argv[2], 'wb').write(d)
 PY
 }
-S=$work/inputs-sizes; cp -r "$GI" "$S"
+S=$work/inputs-sizes; cp -R "$GI" "$S"
 HS=$(fxhome sizes "$S"); PS=$(prof "$HS")
 rm -f "$S/sizes.ors"
 det "$HS" "$S" detect >/dev/null 2>&1 || true
@@ -199,6 +199,34 @@ jq '.roles["board.argb"] |= (.argb.size = 100 | .source = "migrate")' "$PS" >"$w
 orsset "$GI/sizes.ors" "$S/sizes.ors" 60 60 60 60
 det "$HS" "$S" detect >/dev/null 2>&1 || true
 jcheck "a migrate size wins over OpenRGB's" '.roles["board.argb"] | .argb.size == 100 and .source == "migrate"' "$PS"
+# OpenRGB 1.1 keeps the sizes in Configuration.json, and leaves the older file
+# behind as sizes.ors.bak.
+# conf <location> <n1> <n2> <n3> <n4>: a Configuration.json with this board.
+conf() {
+  jq --arg at "$1" --argjson n "[$2, $3, $4, $5]" '.devices[.roles.board.device] as $b
+    | {profile_version: 6, profile_name: "Configuration", controllers: [
+        {name: "Some RAM", location: "I2C: somewhere", zones: [{name: "DRAM", leds_min: 8, leds_max: 8, leds_count: 8}]},
+        {name: $b.name, location: (if $at == "" then $b.match.location else $at end), serial: "made-up",
+         zones: [$b.zones | to_entries[] | {name: .value, type: 1} + (if .key < 4 then {leds_min: 0, leds_max: 256, leds_count: $n[.key]}
+                                                                    else {leds_min: 1, leds_max: 1, leds_count: 1} end)]}]}' "$PS" >"$S/Configuration.json"
+}
+mv "$S/sizes.ors" "$S/sizes.ors.bak"
+HS=$(fxhome sizes-11 "$S"); PS=$(prof "$HS")
+det "$HS" "$S" detect >/dev/null 2>&1 || true
+jcheck "only a sizes.ors.bak: not read, size null" '.roles["board.argb"].argb.size == null' "$PS"
+conf "" 96 96 96 96; det "$HS" "$S" detect >/dev/null 2>&1 || true
+jcheck "OpenRGB 1.1's Configuration.json: size 96, source openrgb" '.roles["board.argb"] | .argb.size == 96 and .source == "openrgb" and .confidence == "sure"' "$PS"
+cp "$S/sizes.ors.bak" "$S/sizes.ors"; det "$HS" "$S" detect >/dev/null 2>&1 || true
+jcheck "both files: Configuration.json counts" '.roles["board.argb"].argb.size == 96' "$PS"
+conf "HID: /dev/hidraw99" 72 72 72 72; det "$HS" "$S" detect >/dev/null 2>&1 || true
+jcheck "the board has another hidraw number since: still its sizes" '.roles["board.argb"].argb.size == 72' "$PS"
+conf "" 72 72 60 72; det "$HS" "$S" detect >/dev/null 2>&1 || true
+jcheck "headers of different sizes there: size null" '.roles["board.argb"].argb.size == null' "$PS"
+conf "" 72 72 72 72; jq '.controllers |= map(select(.name == "Some RAM"))' "$S/Configuration.json" >"$work/c.json" && mv "$work/c.json" "$S/Configuration.json"
+det "$HS" "$S" detect >/dev/null 2>&1 || true
+jcheck "a Configuration.json without this board: sizes.ors (60)" '.roles["board.argb"].argb.size == 60' "$PS"
+echo '{"controllers": [{"name": 5, "zones": "x"}, 7' >"$S/Configuration.json"; det "$HS" "$S" detect >/dev/null 2>&1 || true
+jcheck "a broken Configuration.json: sizes.ors (60)" '.roles["board.argb"].argb.size == 60' "$PS"
 H4=$(fxhome sizes-hand "$GI"); P4=$(prof "$H4")
 det "$H4" "$GI" detect >/dev/null 2>&1 || true
 jq '.roles["board.argb"].argb.size = 144' "$P4" >"$work/p4.json" && mv "$work/p4.json" "$P4"

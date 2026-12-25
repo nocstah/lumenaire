@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """auto-theme <omarchy-slug> [--force] [--schema 2|3] [--no-media] — build a pc-lights
 theme from an Omarchy theme.
+auto-theme <omarchy-slug> --print-look       the colours it would pick, as JSON; writes nothing
+auto-theme --check-bundle <omarchy-slug | /folder>   is the theme's own look usable? JSON; writes nothing
+auto-theme <omarchy-slug> --refuse-bundle <reason>   use the theme's colours instead of its own
+                                             look, which pc-lights itself could not use
 
-Reads ~/.config/omarchy/themes/<slug>/ (or /usr/share/omarchy/themes/<slug>/):
+Reads ~/.config/omarchy/themes/<slug>/ (or $OMARCHY_PATH/themes/<slug>/, by default
+/usr/share/omarchy):
 colors.toml for the palette, and for the art the wallpaper Omarchy shows now when
 <slug> is the current theme (~/.local/state/omarchy/current/background), else the
 first readable file in backgrounds/ (then ~/.config/omarchy/backgrounds/<slug>/).
@@ -25,6 +30,19 @@ Writes the self-contained theme folder ~/.config/pc-lights/themes/omarchy-<slug>
                the source fingerprint + theme.json hash used for staleness),
                contact.jpg (frames of every screen, for a quick look)
 
+A theme can bring its own case look in <omarchy theme>/lumenaire/: a v3 theme.json, and
+media/ and us88/ when it has screens of its own (docs/THEMES.md, "A look that travels with
+an Omarchy theme"). It is then installed as this theme folder instead: as it is when it
+names screens, else with the screens above, made from the wallpaper, added to it. An entry
+"<slug>": "auto" in ~/.config/pc-lights/omarchy-map.json leaves it out. Themes are cloned
+off the internet, so the folder is data only and is refused whole when anything in it is
+not (see "a theme's own look" below); the theme is then built from the colours, and
+src/source.json says why ("bundle"). Everything in it is held against what a look can have:
+the kinds of widget, sensor and background in the tables below, colours, its own files, and
+files that are what their names say. Its heat warning brings a colour, never a temperature,
+and its templates get ids of their own ("omarchy-<slug>-..."), so none of them can take the
+place of one of yours.
+
 --no-media writes the palette and lighting only (no media/, us88/ or screens). It is
 the default when the hardware profile (~/.config/pc-lights/profile.json) exists and
 lists no LCD screens, so a PC without Lian Li screens never renders videos.
@@ -36,11 +54,17 @@ orientation of each screen is copied from an existing v2 theme that has the same
 serial (so a mounted-upside-down fan stays right), else it is the model's default
 plus the role's "mount". v2 output needs a profile (run `pc-lights detect`).
 
-Kept unless --force when complete and up to date. It is rebuilt when colors.toml or a
-wallpaper changed (mtime/size), when the theme's schema differs from the one asked
+"_scene": "<effect>" in omarchy-map.json (`lumenaire omarchy scene <effect>`) gives the themes
+built here moving light in their own colours: "scene": {"effect": ...} in theme.json, with the
+fans, Strimers, rings and RAM left to it. A look that comes with a theme keeps its own light.
+
+Kept unless --force when complete and up to date. It is rebuilt when colors.toml, a
+wallpaper or a file of the theme's own look changed (mtime/size), when the theme's schema differs from the one asked
 for, or, while <slug> is the current Omarchy theme, a different wallpaper is
-selected; a theme.json edited by hand is never overwritten without --force. Fast
-path (skip) takes ~20 ms.
+selected. When only "_scene" changed, its lighting is written again and nothing is rendered. A theme folder auto-theme did not make, or whose theme.json was edited by hand
+(also into something that is no longer a theme), is the user's: it is left alone and the
+log says so. --force builds all the same, and puts what was there in
+~/.cache/pc-lights/trash/. Fast path (skip) takes ~20 ms.
 
 Safety: a per-slug flock (.omarchy-<slug>.lock, never deleted) is taken BEFORE
 re-executing under pcl-heavy (capped 12 GB cgroup, 2 jobs machine-wide; the fd is
@@ -63,6 +87,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -71,7 +96,11 @@ HOME = os.path.expanduser("~")
 STATE = os.path.join(HOME, ".config/pc-lights")
 THEMES = os.path.join(STATE, "themes")
 PROFILE = os.path.join(STATE, "profile.json")
-OMARCHY_DIRS = [os.path.join(HOME, ".config/omarchy/themes"), "/usr/share/omarchy/themes"]
+OMARCHY_DIRS = [os.path.join(HOME, ".config/omarchy/themes"),
+                os.path.join(os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy", "themes")]
+OMARCHY_MAP = os.path.join(STATE, "omarchy-map.json")
+EFFECTS = ("drift", "breathe", "aurora", "ember", "rain")   # light_effects in theme.jq
+TRASH = os.path.join(HOME, ".cache/pc-lights/trash")
 # The 8.8" template font: the one the hand-made themes ship if there is one, else the
 # closest condensed bold sans fontconfig finds (copied under the same name).
 FONT_SRC = os.path.join(THEMES, "cyberpunk/us88/agencygothicct-condensed.otf")
@@ -239,8 +268,9 @@ def screen_entries(t):
     scr = t.get("screens") or []
     if isinstance(scr, dict):
         out = []
-        for v in scr.values():
-            out += v if isinstance(v, list) else [v]
+        for k, v in scr.items():
+            if not k.startswith("_"):
+                out += v if isinstance(v, list) else [v]
         return out
     return scr
 
@@ -252,7 +282,7 @@ def theme_complete(d, media=True):
         with open(os.path.join(d, "theme.json")) as f:
             t = json.load(f)
         entries = screen_entries(t)
-        need = [s["path"] for s in entries if s.get("type") in ("image", "video")]
+        need = [s["path"] for s in entries if s.get("type") in ("image", "video", "gif")]
         if media and not any(s.get("type") == "custom" for s in entries):
             return False
         if not media and not (t.get("palette") or t.get("fans")):
@@ -261,7 +291,8 @@ def theme_complete(d, media=True):
             need.append(tp)
             with open(os.path.join(d, tp)) as f:
                 tj = json.load(f)
-            need.append(tj["background"]["path"])
+            if tj["background"].get("path"):   # none on a plain colour
+                need.append(tj["background"]["path"])
             need += [w["kind"]["font"]["path"] for w in tj["widgets"]
                      if isinstance(w["kind"].get("font"), dict) and w["kind"]["font"].get("path")]
         return all(os.path.getsize(os.path.join(d, p)) > 0 for p in need)
@@ -312,16 +343,33 @@ def wallpaper_candidates(src_dir, slug):
     return files, cur
 
 
-def fingerprint(src_dir, files):
-    """mtime/size of colors.toml and every candidate wallpaper; a change means rebuild."""
+def fingerprint(src_dir, files, look=None, scene=None):
+    """mtime/size of colors.toml and every candidate wallpaper, and of every file of the
+    theme's own look when that is wanted (look: its folder), and the moving light a theme
+    built from the colours has; a change means rebuild."""
     def st(p):
         try:
             s = os.stat(p)
             return [s.st_mtime_ns, s.st_size]
         except OSError:
             return None
-    return {"colors.toml": st(os.path.join(src_dir, "colors.toml")),
-            "backgrounds": sorted([p] + (st(p) or []) for p in files)}
+    fp = {"colors.toml": st(os.path.join(src_dir, "colors.toml")),
+          "backgrounds": sorted([p] + (st(p) or []) for p in files)}
+    if look:   # no key without one, so a folder built before looks existed stays up to date
+        fp["bundle"] = look_listing(look)[0]
+    if scene:  # the same
+        fp["scene"] = scene
+    return fp
+
+
+def map_scene():
+    """The moving light the user wants for the themes built here, or None: they hold still."""
+    try:
+        with open(OMARCHY_MAP) as f:
+            scene = json.load(f).get("_scene")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return scene if scene in EFFECTS else None
 
 
 def sha256(path):
@@ -329,28 +377,83 @@ def sha256(path):
         return hashlib.sha256(f.read()).hexdigest()
 
 
-def up_to_date(final, src_dir, slug, schema=3, media=True):
-    """-> (keep, why). Keep a complete theme unless its Omarchy source changed since it was
-    built, or it has another schema than the one asked for.
-
-    A theme.json edited by hand (hash differs from the one written) is always kept."""
-    if not theme_complete(final, media):
-        return False, "missing or incomplete"
+def read_record(final):
+    """src/source.json of a built theme, or None."""
     try:
         with open(os.path.join(final, "src/source.json")) as f:
             rec = json.load(f)
-        if sha256(os.path.join(final, "theme.json")) != rec["theme_json_sha256"]:
-            return True, "theme.json was edited by hand; kept (use --force to rebuild)"
+        return rec if isinstance(rec, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def not_ours(final):
+    """Why the folder there is the user's own, or None when it is auto-theme's to replace: what
+    it built has a record with the hash of its theme.json, or (before records) its name in it."""
+    path = os.path.join(final, "theme.json")
+    if not os.path.isfile(path):
+        return None
+    then = (read_record(final) or {}).get("theme_json_sha256")
+    if then:
+        return None if sha256(path) == then else "theme.json was edited by hand"
+    try:
+        with open(path) as f:
+            if str(json.load(f).get("_generator", "")).startswith("auto-theme"):
+                return None
+    except (OSError, ValueError, AttributeError):
+        pass
+    return "auto-theme did not make it"
+
+
+def touched(final):
+    """True when a file in the folder was written after auto-theme was done with it."""
+    try:
+        done = os.stat(os.path.join(final, "src/source.json")).st_mtime + 2
+        return any(os.lstat(os.path.join(d, n)).st_mtime > done for d, _, names in os.walk(final) for n in names)
+    except OSError:
+        return True
+
+
+ONLY_SCENE = "the moving light for automatic themes changed"   # up_to_date's why; relight does it
+
+
+def up_to_date(final, src_dir, slug, schema=3, media=True, look=None, scene=None):
+    """-> (keep, why). Keep a complete theme unless its Omarchy source changed since it was
+    built, or it has another schema than the one asked for. look: the folder of the theme's
+    own look, when that is wanted. scene: the moving light a theme from the colours gets.
+
+    A theme that is the user's own (made by hand, or edited since it was built) is always
+    kept, also with a slip in it: an apply names the slip, and a rebuild would lose the work."""
+    mine = not_ours(final)
+    if mine:
+        return True, f"{mine}; kept (--force builds it again, and puts this one in the trash)" + \
+            ("" if theme_complete(final, False) else ". It can't be used as it is: theme.json has a mistake in it, or a file it names is gone")
+    rec = read_record(final)
+    bundle = (rec or {}).get("bundle") or {}
+    # A look with screens of its own was installed as it is: the wallpaper has no part in it.
+    whole = bundle.get("state") == "installed" and bundle.get("screens") is True
+    if not theme_complete(final, media and not whole):
+        return False, "missing or incomplete"
+    try:
         if theme_schema(final) != schema:
             return False, f"it is a v{theme_schema(final)} theme and v{schema} was asked for"
         files, cur = wallpaper_candidates(src_dir, slug)
-        if fingerprint(src_dir, files) != rec["source_fingerprint"]:
+        now, then = fingerprint(src_dir, files, look), dict(rec["source_fingerprint"])
+        lit = then.pop("scene", None)
+        if now.get("bundle") != then.get("bundle"):
+            return False, "the look in the Omarchy theme changed"
+        if whole:
+            return True, "the theme's own look, up to date"
+        if now != then:
             return False, "the Omarchy theme's colors.toml or wallpapers changed"
         if cur and cur not in (rec.get("wallpaper"), rec.get("wallpaper_preferred")):
             return False, f"the selected wallpaper is now {os.path.basename(cur)}"
-    except (OSError, KeyError, ValueError, TypeError):
+        if bundle.get("state") != "installed" and lit != scene:   # a look has the light it came with
+            return False, ONLY_SCENE
+    except (OSError, KeyError, ValueError, TypeError, AttributeError):
         return False, "built by an older auto-theme (no source record)"
     return True, "complete and up to date"
+
 
 
 def leftovers(slug):
@@ -369,10 +472,632 @@ def clean_stale(slug):
         shutil.rmtree(os.path.join(THEMES, n), ignore_errors=True)
 
 
+# ---------------------------------------------------------------- a theme's own look
+#
+# <omarchy theme>/lumenaire/ comes with a theme somebody else wrote, cloned off the
+# internet, and it is installed without asking. So it is data only, and anything that is
+# not turns the whole folder down with one reason:
+#   - theme.json must be a v3 theme that passes pc-lights' own checks (theme-check.jq);
+#   - every path in it and in its templates names a file in the folder;
+#   - no links, pipes or devices, no file type but the ones below, and a size limit;
+#   - a template holds only what is in the table below, each thing in the shape it says.
+#     lian-li-linux has a sensor source that runs a shell command every second, and its
+#     config reader takes it spelled in more than one way, so the table lists what is let
+#     in, never what is kept out;
+#   - no text that would become an option or a line of its own on openrgb's command line.
+# JSON is written out again from what was checked, never copied, so the two can't differ.
+
+LOOK_DIR = "lumenaire"
+LOOK_KEYS = ("v", "palette", "motion", "led", "roles", "scene", "alert", "screens", "templates")
+LOOK_MAX_JSON = 256 * 1024
+LOOK_MAX_DEPTH = 50      # levels of nesting in one JSON file; a theme has about 6
+LOOK_MAX_NOTE = 2000     # characters of a note ("_about", ...) that are kept
+LOOK_MAX_COLOURS = 512   # in one list; openrgb gets a list as one argument
+LOOK_MAX_TEMPLATES = 10
+LOOK_IGNORED = ("theme.known-good.json",)   # an old backup some theme folders have
+LOOK_MAX_BYTES = 512 * 1024 * 1024
+LOOK_MAX_FILES = 500   # and as many folders
+PICTURES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
+PICTURE_FORMATS = ("PNG", "JPEG", "WEBP", "GIF", "BMP", "TIFF")   # what a wallpaper may be
+VIDEOS = {".mp4", ".webm", ".mkv", ".mov"}
+FONTS = {".ttf", ".otf"}
+# ffmpeg, ImageMagick and Pillow go by a file's first bytes, not its name: a playlist called
+# fan.mp4 opens whatever files and addresses it lists, and a PostScript bg.png is a program
+# for Ghostscript. So the first bytes must be those of a real picture, video or font.
+def is_picture(b):
+    return b.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a", b"BM")) or b[:4] == b"RIFF" and b[8:12] == b"WEBP"
+
+
+def is_video(b):
+    return b.startswith(b"\x1a\x45\xdf\xa3") or b[4:8] in (b"ftyp", b"styp", b"moov", b"mdat", b"free", b"skip", b"wide", b"pnot")
+
+
+def is_font(b):
+    return b.startswith((b"\0\1\0\0", b"OTTO", b"true", b"ttcf"))
+
+
+REAL = {**{e: (is_picture, "picture") for e in PICTURES}, **{e: (is_video, "video") for e in VIDEOS},
+        **{e: (is_font, "font") for e in FONTS}}
+# Where a role has a colour (theme.jq lets some of these through to the OpenRGB half).
+COLOUR_AT = re.compile(r"^(roles\..*\.(inner|outer|gradient|colors|leds)|scene\.colors)(\[\d+\])?$")
+FICLONE = 0x40049409
+
+# What lian-li-linux's daemon reads in a template (its LcdTemplate, the same in 1.1 and 1.2),
+# as "field:type": what must be there, then what may be. Its reader is all or nothing: one
+# field it can't take and every template of the user's is dropped with this one. "command"
+# is left out of SENSORS on purpose, and so is every kind and field a newer daemon may add.
+WIDGET_FIELDS = ("id:text x:place y:place width:size height:size",
+                 "kind:kind rotation:number visible:flag update_interval_ms:interval? fps:number? sensor_category:category?")
+_TEXT = "font_size:size color:rgba"
+_GAUGE = "source:source value_min:number value_max:number"
+WIDGETS = {
+    "label": (f"text:text0 {_TEXT}", "font:font align:align letter_spacing:number"),
+    "value_text": (f"source:source {_TEXT}", "format:text0 unit:text0 font:font align:align value_min:number "
+                   "value_max:number ranges:ranges letter_spacing:number"),
+    "radial_gauge": (f"{_GAUGE} start_angle:number sweep_angle:number background_color:rgba",
+                     "inner_radius_pct:number ranges:ranges bg_corner_radius:number value_corner_radius:number "
+                     "gradient:flag gradient_stops:stops"),
+    "vertical_bar": (f"{_GAUGE} background_color:rgba", "corner_radius:number ranges:ranges"),
+    "horizontal_bar": (f"{_GAUGE} background_color:rgba", "corner_radius:number ranges:ranges"),
+    "speedometer": (f"{_GAUGE} start_angle:number sweep_angle:number needle_color:rgba tick_color:rgba background_color:rgba",
+                    "tick_count:count ranges:ranges show_gauge:flag show_needle:flag needle_width:number "
+                    "needle_length_pct:number needle_border_color:rgba needle_border_width:number"),
+    "core_bars": ("background_color:rgba", "orientation:orientation show_labels:flag ranges:ranges"),
+    "image": ("path:media", "opacity:number fit:fit"),
+    "video": ("path:media", "loop_playback:flag opacity:number fit:fit"),
+    "sparkline": (f"{_GAUGE} background_color:rgba",
+                  "auto_range:flag history_length:count line_width:number line_color:rgba fill_color:rgba ranges:ranges "
+                  "border_color:rgba border_width:number corner_radius:number padding:number show_points:flag "
+                  "point_radius:number show_baseline:flag baseline_value:number baseline_color:rgba baseline_width:number "
+                  "smooth:flag scroll_rtl:flag fill_from_ranges:flag range_blend:flag show_gridlines:flag "
+                  "gridlines_horizontal:count gridlines_vertical:count gridline_color:rgba gridline_width:number "
+                  "show_axis_labels:flag axis_label_count:count axis_labels_on_right:flag axis_label_format:text0 "
+                  "axis_label_font:font axis_label_size:number axis_label_color:rgba axis_label_padding:number"),
+    "clock_digital": (_TEXT, "format:text0 font:font align:align letter_spacing:number"),
+    "clock_analog": ("", "face_color:rgba tick_color:rgba minor_tick_color:rgba hour_hand_color:rgba minute_hand_color:rgba "
+                     "second_hand_color:rgba hub_color:rgba numbers_color:rgba numbers_font:font numbers_font_size:number "
+                     "show_seconds:flag show_hour_ticks:flag show_minor_ticks:flag show_numbers:flag hour_hand_width:number "
+                     "minute_hand_width:number second_hand_width:number hour_hand_length_pct:number "
+                     "minute_hand_length_pct:number second_hand_length_pct:number hour_tick_length_pct:number "
+                     "minor_tick_length_pct:number hour_tick_width:number minor_tick_width:number hub_radius:number"),
+}
+SENSORS = {
+    "constant": ("value:number", ""), "cpu_usage": ("", ""), "mem_usage": ("", ""), "mem_used": ("", ""), "mem_free": ("", ""),
+    "hwmon": ("name:word label:word", "device_path:word0"), "nvidia_gpu": ("", "gpu_index:count metric:metric"),
+    "amd_gpu_usage": ("", "card_index:count"), "wireless_coolant": ("device_id:word", ""),
+    "network_rx": ("iface:word", ""), "network_tx": ("iface:word", ""),
+    "disk_read": ("device:word", ""), "disk_write": ("device:word", ""),
+}
+BACKGROUNDS = {"color": ("rgb:rgba", ""), "image": ("path:picture", "")}
+ONE_OF = {
+    "align": ("left", "center", "right"), "orientation": ("horizontal", "vertical"),
+    "fit": ("stretch", "contain", "cover"), "metric": ("temp", "usage"),
+    "category": ("cpu_temp", "gpu_temp", "cpu_usage", "gpu_usage", "mem_usage", "mem_used", "mem_free",
+                 "network_rx", "network_tx", "disk_read", "disk_write"),
+}
+
+
+def plain(text, limit=90):
+    """A name or value out of somebody else's file, made fit for one line of text."""
+    text = "".join(c if c.isprintable() else "?" for c in str(text))
+    return text if len(text) <= limit else text[:limit - 3] + "..."
+
+
+def called(rel, limit=70):
+    """The same for a file name, which can be a whole sentence: short and in quotes, so that
+    whoever reads the reason (an agent may) sees where the name ends."""
+    return '"' + plain(rel, limit).replace('"', "'") + '"'
+
+
+class Refused(Exception):
+    """Why a theme's own look is not used: one line, fit for the journal and the panel."""
+    def __init__(self, why):
+        super().__init__(plain(why, 280))
+
+
+def look_dir(src_dir, slug):
+    """The folder of the look this Omarchy theme brings, or None when it brings none or the
+    user mapped the theme to "auto", which means its colours. The engine reads both the
+    same way (OMARCHY_V15_JQ in json.sh)."""
+    d = os.path.join(src_dir, LOOK_DIR)
+    if not os.path.lexists(os.path.join(d, "theme.json")):
+        return None
+    try:
+        with open(OMARCHY_MAP) as f:
+            entry = json.load(f).get(slug)
+    except (OSError, ValueError, AttributeError):
+        entry = None
+    return None if entry == "auto" and not slug.startswith("_") else d
+
+
+def look_listing(root):
+    """-> ([[file, mtime, size], ...] in name order, what is wrong with the folder or None).
+    Reads no file. It stops at the first problem, so a huge folder costs no more than a big one."""
+    out, folders, size, todo = [], 0, 0, [""]
+    if os.path.islink(root):
+        return [["", "link"]], f"the {LOOK_DIR} folder is a link"
+    while todo:
+        folder = todo.pop()
+        try:
+            names = sorted(os.listdir(os.path.join(root, folder)))
+        except OSError as e:
+            return out + [[folder, "unreadable"]], f"{called(folder or LOOK_DIR)} can't be read ({e.strerror})"
+        for name in names:
+            rel = os.path.join(folder, name)
+            shown = plain(rel, 200)
+            try:
+                st = os.lstat(os.path.join(root, rel))
+            except OSError as e:
+                return out + [[shown, "unreadable"]], f"{called(rel)} can't be read ({e.strerror})"
+            if stat.S_ISDIR(st.st_mode):
+                folders += 1
+                if folders > LOOK_MAX_FILES:
+                    return out, f"it has more than {LOOK_MAX_FILES} folders"
+                todo.append(rel)
+                continue
+            if stat.S_ISLNK(st.st_mode):
+                return out + [[shown, "link"]], f"{called(rel)} is a link; a look brings its own files"
+            if not stat.S_ISREG(st.st_mode):
+                return out + [[shown, "special"]], f"{called(rel)} is a pipe, a socket or a device"
+            out.append([shown, st.st_mtime_ns, st.st_size])
+            size += st.st_size
+            if shown != rel:
+                return out, f"a file name is too long or has a character that can't be printed: {called(rel)}"
+            if os.path.splitext(name)[1].lower() not in PICTURES | VIDEOS | FONTS | {".json"}:
+                return out, f"{called(rel)}: not a picture, a video or a font"
+            if len(out) > LOOK_MAX_FILES:
+                return out, f"it has more than {LOOK_MAX_FILES} files"
+    if size > LOOK_MAX_BYTES:
+        return out, "it is over 512 MB"
+    return sorted(out), None
+
+
+def look_open(root, rel):
+    """A file of a look, open for reading; never through a link, never a pipe. Every folder on
+    the way is opened by itself: one swapped for a link since the folder was read is refused."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+    at = os.open(root, flags | os.O_DIRECTORY)
+    try:
+        *folders, name = rel.split("/")
+        for folder in folders:
+            deeper = os.open(folder, flags | os.O_DIRECTORY, dir_fd=at)
+            os.close(at)
+            at = deeper
+        fd = os.open(name, flags | os.O_NONBLOCK, dir_fd=at)
+    finally:
+        os.close(at)
+    f = os.fdopen(fd, "rb")
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        f.close()
+        raise Refused(f"{called(rel)} is not a file")
+    return f
+
+
+def look_json(root, rel):
+    def constant(name):
+        raise ValueError(f"{name} is not a JSON number")
+    with look_open(root, rel) as f:
+        raw = f.read(LOOK_MAX_JSON + 1)
+    if len(raw) > LOOK_MAX_JSON:
+        raise Refused(f"{called(rel)} is over 256 KB")
+    def finite(text):   # 1e999 reads as infinity, which no JSON file can hold again
+        v = float(text)
+        if not math.isfinite(v):
+            raise ValueError(f"the number {plain(text, 20)} is too big")
+        return v
+    try:
+        v = json.loads(raw.decode("utf-8"), parse_constant=constant, parse_float=finite)
+    except RecursionError:
+        raise Refused(f"{called(rel)} isn't JSON that can be read: nested too deep") from None
+    except ValueError as e:
+        raise Refused(f"{called(rel)} isn't JSON: {plain(e)}") from None
+    # Deeper than any theme goes, and jq, json.dump and the editor each stop somewhere else.
+    level = [v]
+    for _ in range(LOOK_MAX_DEPTH):
+        level = [x for y in level if isinstance(y, (dict, list)) for x in (y.values() if isinstance(y, dict) else y)]
+        if not level:
+            return v
+    raise Refused(f"{called(rel)} is nested too deep")
+
+
+def look_walk(v, where="", notes=True):
+    """Every (dotted name, key, value) in a JSON value, the name cut short; notes=False leaves the "_" keys and what
+    is in them out. Not recursive: the input is untrusted."""
+    todo = [(where, None, v)]
+    while todo:
+        w, k, v = todo.pop()
+        yield w, k, v
+        if isinstance(v, dict):
+            todo += [(plain(f"{w}.{plain(k2, 40)}" if w else k2, 120), k2, v2) for k2, v2 in v.items()
+                     if notes or not k2.startswith("_")]
+        elif isinstance(v, list):
+            todo += [(plain(f"{w}[{i}]", 120), None, v2) for i, v2 in enumerate(v)]
+
+
+def look_notes(v):
+    """The same JSON with its notes kept short: a note is for people, and one of 200 KB is in
+    the way of every program that hands the theme on."""
+    if isinstance(v, list):
+        return [look_notes(x) for x in v]
+    if not isinstance(v, dict):
+        return v
+    out = {}
+    for k, x in v.items():
+        if not k.startswith("_"):
+            out[k] = look_notes(x)
+        elif isinstance(x, str):
+            out[k] = x if len(x) <= LOOK_MAX_NOTE else x[:LOOK_MAX_NOTE - 3] + "..."
+        elif len(json.dumps(x)) <= LOOK_MAX_NOTE:
+            out[k] = x
+    return out
+
+
+def look_path(files, where, value, exts, folder_ok=False):
+    """Check that a path a look names is one of its own files (or folders)."""
+    shown = f'{where}: "{plain(value)}"'
+    if not isinstance(value, str) or not value:
+        raise Refused(f"{where} must be the path of a file in the folder")
+    if value.startswith("/"):
+        raise Refused(f"{shown} is an absolute path; every path stays inside the {LOOK_DIR} folder")
+    if ".." in value.split("/"):
+        raise Refused(f'{shown} has ".."; every path stays inside the {LOOK_DIR} folder')
+    p = os.path.normpath(value)
+    if folder_ok and any(f.startswith(p + "/") for f in files):
+        return
+    if p not in files:
+        raise Refused(f"{shown} is not in the {LOOK_DIR} folder")
+    if os.path.splitext(p)[1].lower() not in exts:
+        raise Refused(f"{shown} is not a {'font' if exts is FONTS else 'template' if exts == {'.json'} else 'picture or a video'}")
+
+
+def look_command(rel, t):
+    """Say it plainly when a template runs a command, however that is spelled: the daemon also
+    reads {"type": "command", "cmd": "..."} as ["command", "..."]. look_template would turn
+    these down too, as things it doesn't know; this is the second net, and the better reason."""
+    for _, k, v in look_walk(t):
+        if (k == "type" and isinstance(v, str) and "command" in v.lower()) or \
+                (isinstance(k, str) and k.lower() == "cmd") or \
+                (isinstance(v, list) and v and isinstance(v[0], str) and "command" in v[0].lower()):
+            raise Refused(f"{called(rel)} runs a command; a look is data only")
+
+
+def look_template(files, rel, t):
+    """Check a Universal Screen template against the table above. -> the template with only what
+    was checked in it."""
+    def need(ok, what):
+        if not ok:
+            raise Refused(f"{called(rel)}: {what}")
+
+    def number(v, low=-1e6, high=1e6):
+        return type(v) in (int, float) and low <= v <= high
+
+    def listed(at, v, limit=200):
+        need(isinstance(v, list) and len(v) <= limit, f"{at} must be a list of at most {limit}")
+        return v
+
+    def tagged(at, v, table, what):
+        need(isinstance(v, dict), f"{at} must be an object")   # a list of its values is read too
+        kind = v.get("type")
+        need(isinstance(kind, str), f"{at} needs a type")
+        need(kind in table, f'{at}: "{plain(kind, 40)}" is not {what} a look can use')
+        return {"type": kind, **fields(at, {k: x for k, x in v.items() if k != "type"}, table[kind])}
+
+    def field(at, v, kind):
+        if kind.endswith("?"):
+            if v is None:
+                return None
+            kind = kind[:-1]
+        if kind in ("text", "text0", "word", "word0"):
+            need(isinstance(v, str) and v.isprintable() and len(v) <= 200 and (v.strip() or kind.endswith("0")),
+                 f"{at} must be text of at most 200 characters")
+            # The name of a sensor or a device, which the daemon puts in a path under /sys.
+            need(kind[:4] != "word" or "/" not in v and ".." not in v, f'{at}: "{plain(v, 40)}" is not a name')
+        elif kind in ("number", "place"):
+            need(number(v), f"{at} must be a number")
+        elif kind == "size":
+            need(number(v), f"{at} must be a number")
+            need(0 < v <= 8192, f"{at}: a size is over 0, and 8192 at most")
+        elif kind == "count":
+            need(type(v) is int and 0 <= v <= 10000, f"{at} must be a whole number, 0-10000")
+        elif kind == "interval":
+            need(type(v) is int and 100 <= v <= 10000, f"{at} must be 100-10000")
+        elif kind == "alpha":
+            need(type(v) is int and 0 <= v <= 255, f"{at} must be a whole number 0-255")
+        elif kind == "flag":
+            need(isinstance(v, bool), f"{at} must be true or false")
+        elif kind in ("rgb", "rgba"):
+            need(isinstance(v, list) and len(v) in ((3,) if kind == "rgb" else (3, 4))
+                 and all(type(c) is int and 0 <= c <= 255 for c in v),
+                 f"{at}: a color is {'3' if kind == 'rgb' else '3 or 4'} numbers 0-255")
+        elif kind in ONE_OF:
+            need(isinstance(v, str) and v in ONE_OF[kind], f"{at} must be {', '.join(ONE_OF[kind])}")
+        elif kind in ("media", "picture"):
+            look_path(files, f"{called(rel)}: {at}", v, PICTURES | VIDEOS if kind == "media" else PICTURES)
+        elif kind == "font":
+            v = fields(at, v, ("", "path:fontfile?"))
+        elif kind == "fontfile":
+            look_path(files, f"{called(rel)}: {at}", v, FONTS)
+        elif kind == "source":
+            v = tagged(at, v, SENSORS, "a sensor")
+        elif kind == "kind":
+            v = tagged(at, v, WIDGETS, "a kind of widget")
+        elif kind == "ranges":
+            v = [fields(f"{at}[{i}]", x, ("color:rgb", "max:number? alpha:alpha")) for i, x in enumerate(listed(at, v))]
+        elif kind == "stops":
+            v = [fields(f"{at}[{i}]", x, ("position:number color:rgb", "alpha:alpha")) for i, x in enumerate(listed(at, v))]
+        else:
+            raise KeyError(kind)
+        return v
+
+    def fields(at, v, table):
+        need(isinstance(v, dict), f"{at} must be an object")
+        must, may = (dict(f.split(":") for f in part.split()) for part in table)
+        for k in must:
+            need(k in v, f"{at}.{k} is missing")
+        out = {}
+        for k, x in v.items():
+            if k.startswith("_"):   # somebody's note
+                continue
+            need(k in must or k in may, f"{at}.{plain(k, 40)} is not something a template has")
+            out[k] = field(f"{at}.{k}", x, must.get(k) or may[k])
+        return out
+
+    need(isinstance(t, dict), "must be an object")
+    t = {k: v for k, v in t.items() if not k.startswith("_")}
+    for k in ("id", "name"):
+        need(isinstance(t.get(k), str) and t[k].strip() and t[k].isprintable() and len(t[k]) <= 120, f"{k} must be text")
+    for k in ("base_width", "base_height"):
+        need(type(t.get(k)) is int and 0 < t[k] <= 8192, f"{k} must be a whole number")
+    need(isinstance(t.get("widgets"), list) and len(t["widgets"]) <= 200, "widgets must be a list of at most 200")
+    extra = next((k for k in t if k not in ("id", "name", "base_width", "base_height", "background", "widgets",
+                                            "rotated", "target_device")), None)
+    need(extra is None, f"{plain(extra, 40)} is not something a template has")
+    out = {k: t[k] for k in ("id", "name", "base_width", "base_height")}
+    out["background"] = tagged("background", t.get("background"), BACKGROUNDS, "a background")
+    out["widgets"] = []
+    for i, w in enumerate(t["widgets"]):
+        need(isinstance(w, dict) and "kind" in w, f"widgets[{i}] needs a kind")
+        out["widgets"].append(fields(f"widgets[{i}]", w, WIDGET_FIELDS))
+    if "rotated" in t:
+        out["rotated"] = field("rotated", t["rotated"], "flag")
+    if "target_device" in t:
+        out["target_device"] = field("target_device", t["target_device"], "text0?")
+    return out
+
+
+def v3_problems(theme):
+    """What pc-lights itself has against a v3 theme (validate_theme's first half): with this
+    PC's devices, whose built-in effects are known, and the table those are in."""
+    lib = os.environ.get("PCL_LIB") or os.path.join(os.path.dirname(os.path.realpath(__file__)), "..")
+    try:
+        with open(os.path.join(lib, "theme.sh")) as f:
+            known = re.search(r"^STRIMER_MODES='([^']*)'", f.read(), re.M).group(1)
+        with open(os.path.join(lib, "theme-check.jq")) as f:
+            checks = f.read()
+        with open(os.path.join(lib, "lianli-modes.json")) as f:
+            modes = {**json.load(f), "known": known}
+        r = subprocess.run(["jq", "-r", "-L", lib, f'include "theme"; {checks} .modes as $L | .profile as $P | .theme | v3_problems($L; $P)'],
+                           input=json.dumps({"theme": theme, "modes": modes, "profile": load_profile() or {}}),
+                           capture_output=True, text=True, timeout=20)
+    except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired) as e:
+        raise Refused(f"theme.json could not be checked ({plain(e)})") from None
+    if r.returncode:
+        raise Refused("theme.json could not be checked (jq failed on it)")
+    return [x for x in r.stdout.splitlines() if x]
+
+
+def look_real(f, rel):
+    """Refuse a file that isn't what its name says; f is at its start again afterwards."""
+    ok, what = REAL[os.path.splitext(rel)[1].lower()]
+    head = f.read(16)
+    f.seek(0)
+    if not ok(head):
+        raise Refused(f"{called(rel)} is not a {what}, whatever its name says (a playlist, a script or something else)")
+
+
+def look_alert(theme):
+    """The heat warning belongs to the person: a look brings its colour, never the temperature it
+    comes on at (255 would switch it off), and the colour must be one that shows."""
+    alert = theme.pop("alert", None)
+    if alert is not None:
+        if not isinstance(alert, dict) or not all(isinstance(alert.get(k, {}), dict) for k in ("cpu", "gpu")):
+            raise Refused("theme.json: alert must be an object, and so must its cpu and gpu")
+        theme["alert"] = {k: ({"color": v["color"]} if "color" in v else {}) if k in ("cpu", "gpu") else v
+                          for k, v in alert.items() if k in ("color", "cpu", "gpu") or k.startswith("_")}
+    for where, k, v in (*look_walk(theme.get("alert"), "alert", notes=False),
+                        ("palette.alert", "color", (theme.get("palette") or {}).get("alert"))):
+        if k != "color" or v is None:
+            continue
+        if not isinstance(v, str) or not re.fullmatch(r"#?[0-9a-fA-F]{6}", v):
+            raise Refused(f"theme.json: {where} is not a colour (6 hex digits)")
+        if max(h2rgb(v.lstrip("#"))) < 0x60:
+            raise Refused(f'theme.json: {where}: "{v}" is too dark to be a heat warning')
+
+
+def check_look(root):
+    """Read a look and check all of it. -> {theme, json: {file: value}, files, bytes, screens}:
+    theme is the theme.json to install, json its templates; screens is whether it brings its
+    own. Raises Refused."""
+    listing, problem = look_listing(root)
+    if problem:
+        raise Refused(problem)
+    # Not src/ either: auto-theme's own record goes there, so nothing in it is copied.
+    files = {rel for rel, _, _ in listing if rel not in LOOK_IGNORED and not rel.startswith("src/")}
+    if "theme.json" not in files:
+        raise Refused("there is no theme.json in it")
+    empty = next((rel for rel, _, size in listing if not size), None)
+    if empty:
+        raise Refused(f"{called(empty)} is empty")
+    try:
+        theme = look_json(root, "theme.json")
+        if not isinstance(theme, dict) or type(theme.get("v")) is not int or theme["v"] != 3:
+            raise Refused('theme.json is not a v3 theme (an object with "v": 3)')
+        theme = {k: v for k, v in theme.items() if k in LOOK_KEYS or k.startswith("_")}
+        theme = look_notes(theme)
+        if theme.get("screens", 0) is None:
+            del theme["screens"]
+        for top in LOOK_KEYS:
+            for where, k, v in look_walk(theme.get(top), top, notes=False):
+                if isinstance(v, list) and len(v) > LOOK_MAX_COLOURS:
+                    raise Refused(f"theme.json: {where} has {len(v)} entries; {LOOK_MAX_COLOURS} is the most")
+        problems = v3_problems(theme)
+        if problems:
+            raise Refused(f"theme.json: {plain(problems[0], 180)}")
+        look_alert(theme)
+        for top in LOOK_KEYS:
+            for where, k, v in look_walk(theme.get(top), top, notes=False):
+                if not isinstance(v, str):
+                    continue
+                if COLOUR_AT.search(where) and not re.fullmatch(r"#?[0-9a-fA-F]{6}", v):
+                    raise Refused(f'theme.json: {where}: "{plain(v)}" is not a colour (6 hex digits)')
+                if not v.isprintable():
+                    raise Refused(f"theme.json: {where} has a line break or another control character")
+                if v.startswith("-"):
+                    raise Refused(f'theme.json: {where}: "{plain(v)}" starts with a "-"')
+        named = theme.get("templates") or []
+        if len(named) > LOOK_MAX_TEMPLATES:
+            raise Refused(f"theme.json names {len(named)} templates; {LOOK_MAX_TEMPLATES} is the most")
+        for t in named:
+            look_path(files, "theme.json: templates", t, {".json"})
+        named = {os.path.normpath(t) for t in named}
+        spare = next((rel for rel in sorted(files) if rel.lower().endswith(".json") and rel != "theme.json" and rel not in named), None)
+        if spare:   # not read either: nothing here needs it, and a look may have 500 files
+            raise Refused(f"{called(spare)} is not one of the templates theme.json names")
+        templates, ids = {}, set()
+        for rel in sorted(named):
+            t = look_json(root, rel)
+            look_command(rel, t)
+            templates[rel] = t = look_template(files, rel, t)
+            if t["id"] in ids:
+                raise Refused(f'{called(rel)}: another template has the id "{plain(t["id"], 40)}" too')
+            ids.add(t["id"])
+        for key, entries in (theme.get("screens") or {}).items():
+            many = isinstance(entries, list)
+            for i, e in enumerate(entries if many else [entries]):
+                at = f"theme.json: screens.{plain(key, 40)}{f'[{i}]' if many else ''}"
+                if key.startswith("_") or not isinstance(e, dict):
+                    continue
+                if e.get("path") is not None:
+                    look_path(files, f"{at}.path", e["path"], PICTURES | VIDEOS)
+                for clip in e.get("clips") or []:
+                    look_path(files, f"{at}.clips", clip, VIDEOS, folder_ok=True)
+                if e.get("type") == "custom" and e.get("template_id") not in ids:
+                    raise Refused(f'{at}: no template in the {LOOK_DIR} folder has the id "{plain(e.get("template_id"), 60)}"')
+        for rel in sorted(files):
+            if not rel.lower().endswith(".json"):
+                with look_open(root, rel) as f:
+                    look_real(f, rel)
+    except OSError as e:
+        raise Refused(f"a file can't be read ({plain(e.strerror)})") from None
+    except (AttributeError, IndexError, KeyError, RecursionError, TypeError, ValueError) as e:
+        # A shape nobody thought of is the look's fault, never the end of the pairing.
+        raise Refused(f"it is not made like a theme ({type(e).__name__})") from None
+    return {"theme": theme, "json": templates, "files": sorted(files), "bytes": sum(x[2] for x in listing),
+            "screens": theme.get("screens") is not None}
+
+
+def own_ids(slug, look):
+    """The daemon has one list of templates for the whole PC, and goes by their id. A look's get
+    the slug in front, so that none of them can take the place of a template of the user's."""
+    ids = {}
+    for t in look["json"].values():
+        ids[t["id"]] = t["id"] if t["id"].startswith(f"omarchy-{slug}-") else f"omarchy-{slug}-{t['id']}"
+        t["id"] = ids[t["id"]]
+    for k, v in (look["theme"].get("screens") or {}).items():
+        for e in v if isinstance(v, list) else [v]:
+            if not k.startswith("_") and isinstance(e, dict) and e.get("template_id") in ids:
+                e["template_id"] = ids[e["template_id"]]
+
+
+def copy_look(root, look, dst):
+    """Copy a checked look's files into a new theme folder: JSON as it was read, the rest byte
+    for byte (shared on btrfs), never as links, so editing one side can't change the other.
+    Not theme.json (build() writes it), not src/ (auto-theme's own record goes there)."""
+    for rel in look["files"]:
+        if rel == "theme.json" or rel.startswith("src/"):
+            continue
+        out = os.path.join(dst, rel)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        if rel in look["json"]:
+            with open(out, "w") as f:
+                json.dump(look["json"][rel], f, indent=2, allow_nan=False)
+            continue
+        with look_open(root, rel) as src, open(out, "wb") as f:
+            look_real(src, rel)   # once more: these are the bytes that are copied
+            try:
+                fcntl.ioctl(f, FICLONE, src.fileno())
+            except OSError:
+                shutil.copyfileobj(src, f, 1 << 20)
+
+
+def look_colours(palette):
+    """The look's own palette in pick_colours' terms, for the text and lines auto-theme draws."""
+    p = palette["primary"].lstrip("#").lower()
+    s = (palette.get("secondary") or p).lstrip("#").lower()
+    src = ("the theme's own look", None)
+    return dict(primary=p, secondary=s, mono=hsv(p)[1] < 0.15, prim_h=hsv(p)[0], sec_h=hsv(s)[0],
+                prim_src=src, sec_src=src)
+
+
+def print_check(what):
+    """--check-bundle: {v, present, ok, reason, files, bytes} for a slug's look, or for a folder.
+    A look this slug's theme was already refused for keeps that reason while its files are the
+    same: the reason may come from pc-lights itself (--refuse-bundle)."""
+    root, reason = what, None
+    if not os.path.isabs(what):
+        src_dir = omarchy_theme(what)
+        root = os.path.join(src_dir, LOOK_DIR)
+        rec = read_record(os.path.join(THEMES, f"omarchy-{what}")) or {}
+        old = rec.get("bundle") or {}
+        if old.get("state") == "refused" and os.path.lexists(os.path.join(root, "theme.json")) and \
+                (rec.get("source_fingerprint") or {}).get("bundle") == look_listing(root)[0]:
+            reason = old.get("reason")
+    out = {"v": 1, "present": os.path.lexists(os.path.join(root, "theme.json")), "ok": False,
+           "reason": reason, "files": None, "bytes": None}
+    if out["present"] and not reason:
+        try:
+            look = check_look(root)
+            out.update(ok=True, files=len(look["files"]), bytes=look["bytes"])
+        except Refused as e:
+            out["reason"] = str(e)
+    print(json.dumps(out))
+    return 0
+
+
+def print_look(slug, src_dir):
+    """--print-look: the colours a build would pick from the palette and the wallpaper, never
+    the theme's own look. One wallpaper is decoded here, outside pcl-heavy (a theme's brief
+    must not wait for somebody's render), so this process gets a memory limit of its own."""
+    import resource
+    os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")   # each thread would reserve memory
+    resource.setrlimit(resource.RLIMIT_AS, (4 << 30, 4 << 30))
+    colors = os.path.join(src_dir, "colors.toml")
+    pal, mode = theme_palette(colors)
+    hues, wall = [0.0] * 36, None
+    try:
+        im, wall = load_wallpaper(wallpaper_candidates(src_dir, slug)[0])
+        if im is not None:
+            hues = analyse(im)[1]
+    except (ImportError, MemoryError) as e:
+        log(f"the wallpaper could not be read ({e}); going by the palette alone")
+        wall = None
+    c = pick_colours(pal, hues, mode == "light")
+    t = v3_theme(lighting(c), c, "")
+
+    def why(src, ledhex):
+        return f"{src[0]} #{src[1]} -> {ledhex}" if src[1] else f"{src[0]} -> {ledhex}"
+    print(json.dumps({
+        "v": 1, "slug": slug, "mode": mode, "wallpaper": wall,
+        "look": {k: t[k] for k in ("palette", "motion", "roles", "alert")},
+        "why": {"primary": why(c["prim_src"], c["primary"]), "secondary": why(c["sec_src"], c["secondary"])}}))
+    return 0
+
+
 # ---------------------------------------------------------------- palette
 
 def parse_colors(path):
-    txt = open(path, encoding="utf-8", errors="replace").read()
+    with open(path, encoding="utf-8", errors="replace") as f:
+        txt = f.read(1 << 20)   # a palette is 1 KB; the file is somebody else's
     pal, mode = {}, None
     try:
         import tomllib
@@ -389,6 +1114,17 @@ def parse_colors(path):
         m = re.fullmatch(r"\s*#?([0-9a-fA-F]{6})(?:[0-9a-fA-F]{2})?\s*", v)
         if m:
             pal[k] = m.group(1).lower()
+    return pal, mode
+
+
+def theme_palette(colors):
+    """-> (the palette of a colors.toml, {} without one; "light" or "dark")."""
+    pal, mode = parse_colors(colors) if os.path.isfile(colors) else ({}, None)
+    if not pal:
+        log(f"no usable colours in {colors}; using wallpaper colours only")
+    if mode not in ("light", "dark"):
+        bg = pal.get("background")
+        mode = "light" if bg and lum(bg) > 0.4 else "dark"
     return pal, mode
 
 
@@ -533,7 +1269,9 @@ def load_wallpaper(files):
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("error", Image.DecompressionBombWarning)
-                im = Image.open(p)
+                # Pillow goes by a file's first bytes, and hands a PostScript one to Ghostscript,
+                # which runs what is in it, for as long as it likes.
+                im = Image.open(p, formats=PICTURE_FORMATS)
                 if im.format == "JPEG":
                     im.draft("RGB", (3840, 3840))
                 im = ImageOps.exif_transpose(im)
@@ -908,12 +1646,16 @@ def contact_sheet(keep_a, keep_b, keep_p, banner, out):
     sheet.save(out, quality=85)
 
 
-def v3_theme(light, c, about):
+def v3_theme(light, c, about, scene=None):
     """The v3 layout (docs/THEMES.md): a palette plus the same lighting as explicit roles,
-    so the look doesn't depend on the engine's palette derivation."""
+    so the look doesn't depend on the engine's palette derivation. With moving light, the
+    lights it can reach are left to it: a role of its own would win."""
     roles = {k: v for k, v in light.items() if k != "alert"}
-    roles["fans"] = {"inner": light["fans"]["top"], "outer": light["fans"]["bottom"],
-                     "_note": "inner = the inner edges of a fan frame, outer = its outer bars"}
+    if scene:
+        roles = {k: v for k, v in roles.items() if k not in ("fans", "strimers", "rings", "ram")}
+    else:
+        roles["fans"] = {"inner": light["fans"]["top"], "outer": light["fans"]["bottom"],
+                         "_note": "inner = the inner edges of a fan frame, outer = its outer bars"}
     return {
         "v": 3,
         "_about": about,
@@ -921,42 +1663,137 @@ def v3_theme(light, c, about):
         "palette": {"primary": c["primary"], "secondary": c["secondary"], "accent": c["primary"],
                     "alert": light["alert"]["color"]},
         "motion": {k: light["strimers"][k] for k in ("mode", "speed", "direction")},
+        **({"scene": {"effect": scene}} if scene else {}),
         "roles": roles,
         "alert": light["alert"],
     }
 
 
-def build(slug, src_dir, final, schema=3, media=True, prof=None):
-    """Build into a hidden temp dir next to final and swap it in. Caller holds the slug lock."""
+def swap_in(slug, tmp, final, theme, record, media):
+    """Write theme.json and src/source.json into a built folder, check it, and rename it into
+    place. The record's hash is what tells a theme.json edited by hand from this one."""
+    with open(os.path.join(tmp, "theme.json"), "w") as f:
+        json.dump(theme, f, indent=2, allow_nan=False)
+        f.write("\n")
+    record["theme_json_sha256"] = sha256(os.path.join(tmp, "theme.json"))
+    with open(os.path.join(tmp, "src/source.json"), "w") as f:
+        json.dump(record, f, indent=2)
+    if not theme_complete(tmp, media):
+        raise RuntimeError("built theme failed its completeness check")
+    old = None
+    if os.path.lexists(final):
+        # Only a folder just as auto-theme left it is thrown away; anything of the user's goes
+        # to the trash, whether --force asked for this or the theme.json in it is gone.
+        if os.path.islink(final) or read_record(final) is None or not_ours(final) or touched(final):
+            keep = os.path.join(TRASH, f"omarchy-{slug}-{time.strftime('%Y%m%d-%H%M%S')}")
+            keep += f"-{os.getpid()}" if os.path.lexists(keep) else ""
+            os.makedirs(TRASH, exist_ok=True)
+            shutil.move(final, keep)
+            log(f"the theme that was in {final} is now in {keep}")
+        else:
+            old = os.path.join(THEMES, f".omarchy-{slug}.old-{os.getpid()}")
+            os.rename(final, old)
+    os.rename(tmp, final)
+    if old:
+        shutil.rmtree(old, ignore_errors=True)
+
+
+def temp_folder(slug, *subs):
+    """A hidden folder to build in: never listed as a theme, even if a SIGKILL leaves it behind."""
+    tmp = os.path.join(THEMES, f".omarchy-{slug}.tmp-{os.getpid()}")
+    shutil.rmtree(tmp, ignore_errors=True)
+    for sub in subs:
+        os.makedirs(os.path.join(tmp, sub))
+    return tmp
+
+
+def relight(slug, final, src_dir, scene, fp):
+    """Another moving light, or none, for a theme that is up to date in all the rest: its
+    lighting is worked out again from the colours it was built with, and its pictures and
+    videos stay as they are. Caller holds the slug lock. False: it has to be built."""
+    if touched(final):   # a build puts what the user changed in the trash
+        return False
+    rec = read_record(final) or {}
+    c = rec.get("picked")
+    try:
+        with open(os.path.join(final, "theme.json")) as f:
+            old = json.load(f)
+        theme = v3_theme(lighting(c), c, old["_about"], scene)
+        theme.update({k: old[k] for k in ("screens", "templates") if k in old})
+        clean_stale(slug)
+        tmp = temp_folder(slug)
+        try:
+            # Links to the same files: the old folder goes, so nothing is there twice.
+            shutil.copytree(final, tmp, copy_function=os.link,
+                            ignore=lambda d, names: {"theme.json"} & set(names) if d == final else {"source.json"} & set(names))
+            swap_in(slug, tmp, final, theme, {**rec, "source_fingerprint": fp}, rec.get("media") is True)
+        except BaseException:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise
+    except (OSError, KeyError, TypeError, ValueError, RuntimeError, shutil.Error) as e:
+        log(f"its lighting could not be written again ({plain(e)}); building it")
+        return False
+    log(f"{final}: {ONLY_SCENE}: {f'it has {scene} now' if scene else 'it holds still now'}")
+    return True
+
+
+def look_about(slug):
+    return (f"Omarchy {slug.replace('-', ' ').title()}: the look that comes with the Omarchy "
+            f"theme '{slug}'.")
+
+
+def install_look(slug, src_dir, final, look, fp):
+    """Install the look a theme brings, as it is: it names its own screens, or this PC has
+    none. No wallpaper, no ffmpeg, no pcl-heavy. Caller holds the slug lock."""
+    t0 = time.time()
+    clean_stale(slug)
+    tmp = temp_folder(slug, "src")
+    try:
+        theme = {**look["theme"]}
+        theme.setdefault("_about", look_about(slug))
+        if look["screens"]:
+            copy_look(os.path.join(src_dir, LOOK_DIR), look, tmp)
+        else:
+            theme.pop("templates", None)   # for a screen nothing here fills
+        swap_in(slug, tmp, final, theme, {
+            "generator": GENERATOR, "schema": 3, "media": False, "date": datetime.date.today().isoformat(),
+            "omarchy_theme": src_dir, "wallpaper": None, "wallpaper_preferred": None, "source_fingerprint": fp,
+            "bundle": {"state": "installed", "reason": None, "screens": look["screens"], "files": len(look["files"])}},
+            False)
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    log(f"installed {final} from the theme's own look ({len(look['files'])} files) in {time.time() - t0:.1f} s")
+
+
+def build(slug, src_dir, final, schema=3, media=True, prof=None, fp=None, look=None, refused=None, scene=None):
+    """Build into a hidden temp dir next to final and swap it in. Caller holds the slug lock.
+    look: the theme's own look, which has no screens; they are added to it. refused: why
+    there is a look and it is not used, for the record. scene: the moving light, for a theme
+    built from the colours."""
     import numpy as np  # noqa: F401 (fail early if missing)
     t0 = time.time()
     clean_stale(slug)
     files, cur_bg = wallpaper_candidates(src_dir, slug)
-    fp = fingerprint(src_dir, files)
-    colors = os.path.join(src_dir, "colors.toml")
-    pal, mode = parse_colors(colors) if os.path.isfile(colors) else ({}, None)
-    if not pal:
-        log(f"no usable colours in {colors}; using wallpaper colours only")
-    if mode not in ("light", "dark"):
-        bg = pal.get("background")
-        mode = "light" if bg and lum(bg) > 0.4 else "dark"
+    if fp is None:
+        fp = fingerprint(src_dir, files)
+    fp = {k: v for k, v in fp.items() if k != "scene"}
+    if scene and not look:
+        fp["scene"] = scene
+    pal, mode = theme_palette(os.path.join(src_dir, "colors.toml"))
 
     im, wall = load_wallpaper(files)
     if im is not None:
         sal, hues, _ = analyse(im)
     else:
         hues = [0.0] * 36
-    c = pick_colours(pal, hues, mode == "light")
+    c = look_colours(look["theme"]["palette"]) if look else pick_colours(pal, hues, mode == "light")
     if im is None:
         log("no readable wallpaper; synthesising one from the palette")
         im, _ = synth_wallpaper(c)
         sal, hues, _ = analyse(im)
 
-    # hidden names: never listed as a theme, even if a SIGKILL leaves them behind
-    tmp = os.path.join(THEMES, f".omarchy-{slug}.tmp-{os.getpid()}")
-    shutil.rmtree(tmp, ignore_errors=True)
-    for sub in ("media", "us88", "src") if media else ("src",):
-        os.makedirs(os.path.join(tmp, sub))
+    tmp = temp_folder(slug, *(("media", "us88", "src") if media else ("src",)))
     try:
         regions, grades, tid, banner = [], {}, None, None
         al = ap = 0.0
@@ -1026,35 +1863,25 @@ def build(slug, src_dir, final, schema=3, media=True, prof=None):
                 theme["screens"] = v2_screens(prof or {}, tid)
                 theme["templates"] = [f"us88/{tid}.template.json"]
         else:
-            theme = v3_theme(light, c, about)
+            theme = {"_about": look_about(slug), **look["theme"]} if look else v3_theme(light, c, about, scene)
             if media:
                 theme["screens"] = v3_screens(tid)
                 theme["templates"] = [f"us88/{tid}.template.json"]
-        with open(os.path.join(tmp, "theme.json"), "w") as f:
-            json.dump(theme, f, indent=2)
-            f.write("\n")
-        with open(os.path.join(tmp, "src/source.json"), "w") as f:
-            json.dump({"generator": GENERATOR, "schema": schema, "media": media, "date": today,
-                       "omarchy_theme": src_dir, "mode": mode,
-                       "wallpaper": wall, "wallpaper_preferred": cur_bg or (files[0] if files else None),
-                       "wallpaper_size": list(im.size), "source_fingerprint": fp,
-                       "theme_json_sha256": sha256(os.path.join(tmp, "theme.json")),
-                       "screen_grade": grades, "palette": pal,
-                       "picked": {k: v for k, v in c.items()}, "wallpaper_hue_share": [round(h, 4) for h in hues],
-                       "fan_regions_cx_cy_side": [[round(v) for v in r] for r in regions],
-                       "banner_scrim_alpha": {"left": round(al, 2), "panel": round(ap, 2)},
-                       "text": text_hex, "label": label_hex}, f, indent=2)
         if media:
             contact_sheet(ka, kb, kp, banner, os.path.join(tmp, "src/contact.jpg"))
-        if not theme_complete(tmp, media):
-            raise RuntimeError("built theme failed its completeness check")
-        old = None
-        if os.path.exists(final):
-            old = os.path.join(THEMES, f".omarchy-{slug}.old-{os.getpid()}")
-            os.rename(final, old)
-        os.rename(tmp, final)
-        if old:
-            shutil.rmtree(old, ignore_errors=True)
+        bundle = None
+        if look or refused:
+            bundle = {"state": "installed" if look else "refused", "reason": refused, "screens": False}
+        swap_in(slug, tmp, final, theme, {
+            "generator": GENERATOR, "schema": schema, "media": media, "date": today,
+            "omarchy_theme": src_dir, "mode": mode,
+            "wallpaper": wall, "wallpaper_preferred": cur_bg or (files[0] if files else None),
+            "wallpaper_size": list(im.size), "source_fingerprint": fp, "bundle": bundle,
+            "screen_grade": grades, "palette": pal,
+            "picked": {k: v for k, v in c.items()}, "wallpaper_hue_share": [round(h, 4) for h in hues],
+            "fan_regions_cx_cy_side": [[round(v) for v in r] for r in regions],
+            "banner_scrim_alpha": {"left": round(al, 2), "panel": round(ap, 2)},
+            "text": text_hex, "label": label_hex}, media)
     except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)
         raise
@@ -1083,9 +1910,21 @@ def take_lock(slug, wait=True):
     return fd
 
 
+def omarchy_theme(slug):
+    """The folder of an Omarchy theme; exits when the slug is no name or no theme has it."""
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", slug) or slug in (".", ".."):
+        die(f"invalid theme slug '{plain(slug)}'", 2)
+    src_dir = next((os.path.join(d, slug) for d in OMARCHY_DIRS if os.path.isdir(os.path.join(d, slug))), None)
+    if not src_dir:
+        die(f"Omarchy theme '{slug}' not found in {' or '.join(OMARCHY_DIRS)}")
+    return src_dir
+
+
 def main():
-    usage = "usage: auto-theme <omarchy-slug> [--force] [--schema 2|3] [--no-media]"
-    args, force, no_media = [], False, False
+    usage = ("usage: auto-theme <omarchy-slug> [--force] [--schema 2|3] [--no-media] [--refuse-bundle <reason>]\n"
+             "       auto-theme <omarchy-slug> --print-look\n"
+             "       auto-theme --check-bundle <omarchy-slug | /folder>")
+    args, force, no_media, only, refused = [], False, False, None, None
     schema = os.environ.get("PCL_AUTO_THEME_SCHEMA", "3")
     argv = sys.argv[1:]
     while argv:
@@ -1098,38 +1937,49 @@ def main():
             schema = argv.pop(0)
         elif a.startswith("--schema="):
             schema = a.split("=", 1)[1]
+        elif a in ("--print-look", "--check-bundle"):
+            only = a
+        elif a == "--refuse-bundle" and argv:
+            refused = plain(argv.pop(0), 250)
         else:
             args.append(a)
     if len(args) != 1 or args[0].startswith("-") or schema not in ("2", "3"):
         die(usage, 2)
     schema = int(schema)
     slug = args[0]
+    if only == "--check-bundle":
+        return print_check(slug)
+    if only == "--print-look":
+        return print_look(slug, omarchy_theme(slug))
     # Screens: made unless asked not to, or the profile says this PC has none. v2 output
     # is keyed by serial, so it needs the profile's screen roles.
     prof = load_profile()
     media = not no_media and (prof is None or bool(screen_roles(prof)))
     if schema == 2 and media and prof is None:
         die("--schema 2 needs the hardware profile for the screen serials; run `pc-lights detect`", 2)
-    if not re.fullmatch(r"[A-Za-z0-9._-]+", slug) or slug in (".", ".."):
-        die(f"invalid theme slug '{slug}'", 2)
-    src_dir = next((os.path.join(d, slug) for d in OMARCHY_DIRS if os.path.isdir(os.path.join(d, slug))), None)
-    if not src_dir:
-        die(f"Omarchy theme '{slug}' not found in {' or '.join(OMARCHY_DIRS)}")
+    src_dir = omarchy_theme(slug)
     final = os.path.join(THEMES, f"omarchy-{slug}")
+    own = look_dir(src_dir, slug) if schema == 3 else None   # the look the theme brings
+    scene = map_scene() if schema == 3 else None
+    if refused is not None and (own is None or not_ours(final)):
+        log(f"{final}: nothing to refuse; left as it is")
+        return 0
+    force = force or refused is not None
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, on_signal)
 
     inner = os.environ.get("AUTO_THEME_INNER") == "1"
-    lockfd = -1
+    lockfd, again = -1, False
     if inner:  # re-executed under pcl-heavy: the lock came along as an inherited fd
         try:
             lockfd = int(os.environ.get("AUTO_THEME_LOCKFD", "-1"))
             os.fstat(lockfd)
+            again = True
         except (ValueError, OSError):
             lockfd = -1
     if lockfd < 0:
         if not force:
-            keep, why = up_to_date(final, src_dir, slug, schema, media)
+            keep, why = up_to_date(final, src_dir, slug, schema, media, own, scene)
             if keep:
                 log(f"{final}: {why}; skipping")
                 if leftovers(slug):  # a killed build's temp dir; tidy it if nobody is building
@@ -1140,11 +1990,33 @@ def main():
                 return 0
         lockfd = take_lock(slug)
         if not force:
-            keep, why = up_to_date(final, src_dir, slug, schema, media)
+            keep, why = up_to_date(final, src_dir, slug, schema, media, own, scene)
             if keep:
                 log(f"{final}: {why} (another run just built it); skipping")
                 return 0
+            if why == ONLY_SCENE and relight(slug, final, src_dir, scene,
+                                             fingerprint(src_dir, wallpaper_candidates(src_dir, slug)[0], own, scene)):
+                os.close(lockfd)
+                return 0
             log(f"{final}: {why}; building")
+
+    # The fingerprint first: a file that changes while the look is read shows up next time.
+    fp, look = fingerprint(src_dir, wallpaper_candidates(src_dir, slug)[0], own), None
+    if own and refused is None:
+        try:
+            look = check_look(own)
+            own_ids(slug, look)
+        except Refused as e:
+            refused = str(e)
+    if look and (look["screens"] or not media):
+        try:
+            install_look(slug, src_dir, final, look, fp)
+            os.close(lockfd)
+            return 0
+        except Exception as e:   # never the end of the pairing: the colours are still there
+            look, refused = None, plain(f"it could not be installed ({e})", 250)
+    if refused is not None and not again:
+        log(f"the look in {own} is refused: {refused}; using the theme's colours")
 
     if not inner:
         sibling_heavy = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../bin/pcl-heavy"))
@@ -1161,7 +2033,15 @@ def main():
         if not shutil.which(tool):
             die(f"{tool} not found")
     try:
-        build(slug, src_dir, final, schema, media, prof)
+        try:
+            build(slug, src_dir, final, schema, media, prof, fp, look, refused, scene)
+        except Exception as e:
+            if not look:
+                raise
+            # Something in the look, or not: without it there is one thing less to go wrong.
+            refused = plain(f"the screens could not be added to it ({e})", 250)
+            log(f"the look in {own} is refused: {refused}; using the theme's colours")
+            build(slug, src_dir, final, schema, media, prof, fp, None, refused, scene)
     except Exception as e:
         die(f"failed to build omarchy-{slug}: {e}")
     finally:

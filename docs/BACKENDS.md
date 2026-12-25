@@ -28,6 +28,13 @@ render = build every backend + print;  on/off/pick = build + be_*_apply
 | `be_<b>_screens <state> [eff]` | Optional (only lianli has it): screen media and brightness. |
 | `be_<b>_kinds` | Lists the device kinds the backend can drive, for example `fan_group strimer ring lcd`. |
 
+A theme's values are somebody else's text: a look can come with an Omarchy theme off the
+internet. So a backend never passes one to a shell, and one that becomes a command's
+argument is checked first: `$TMP/orgb.args` has one argument per line, so a mode with a line
+break in it would add options of its own. `auto-theme` refuses such a look before it is
+installed (THEMES.md, "A look that travels with an Omarchy theme"); a new backend adds its
+own rules there and in `be_<b>_validate`.
+
 `BACKENDS=(lianli openrgb)` sets the apply order, and `render` prints the sections in that
 same order.
 
@@ -56,6 +63,9 @@ choice by name regex, and the OpenRGB names and sizes hard-coded in
 `backend-openrgb.sh`.
 
 ## lianli
+
+Needs lian-li-linux 1.1.3 or newer. The two bugs a patched daemon used to work around (device
+polls that piled up, and pump readings from the HydroShift II OLED Curve) are fixed there.
 
 - **probe:**
   - `absent`: the daemon isn't active, there is no `lianli-daemon` binary, and there is no socket.
@@ -129,6 +139,155 @@ Without a profile, `bind.json` is `{}` and no daemon call is made.
 A v2 theme has no `_roles`, so a profile changes nothing for it. The same is true of a
 compiled theme whose roles all resolve to the group values. The golden stages check both.
 
+What a value becomes in the config:
+
+| The theme has | The device's entry |
+|---|---|
+| a colour, or one per fan | a `Static` zone, or for a TL group a region per bar (`Top`, `Bottom`), as always |
+| `{mode, colors, ...}`, an effect built into the device | that mode in the zone or the bar's region. Its colours and direction are fitted to what `region_parameters` says this device takes: colours repeated up to the least, cut at the most. A mode the device has not got, a Strimer's included, becomes a still colour, and the log says so |
+| `{strands: [...]}` on a Strimer | a region per strand, `Segment1` to `Segment<N>`, for as many as the device lists. All of them, always: the daemon turns a missing one into a rainbow. The last value repeats for the strands a theme doesn't name |
+| a whole Strimer on `Wave`, `Static` or another mode that only strands have | one zone, as always: the daemon gives a saved one to every strand. It does not do that for `SetRgbEffect`, so the live preview sends a request per strand (`lianli_effect_requests`) |
+| a gradient, or one of our effects (`_paint` in the EFF) | a `Direct` zone with a colour per LED and no regions (the daemon would draw those instead). For an effect it is the first picture; the rest follows as a loop, see below |
+
+When strands have different speeds, the first one's sets the pace for the whole cable. That
+is how the device works.
+
+"RGB sync" in the Lian Li app (`rgb.merge_lighting`) draws one effect over the wireless
+devices whatever `rgb.devices` says, so every config we write has it off; the rest of its
+settings stay. The log says so when it was on.
+
+### Moving light (`loops.sh`, `effects.py`)
+
+Our own effects (THEMES.md, "Moving light") are drawn LED by LED on the PC, once, as a loop
+of up to 240 pictures. A wireless device stores its loop and plays it alone; the two rings
+are on USB and the daemon plays theirs. Nothing of ours runs while it plays.
+
+```
+write_lianli_rgb ─► lianli_paint ─► effects.py paint: still.json, loop-<n>.json, index.json, recipes.json
+                         └─ still.json goes into the config as Direct zones
+apply_live_or_restart ─► SetConfig ─► daemon_settled ─► lianli_loops_apply: SetRgbFrames, one per device
+schedule tick ─► lianli_loops_tick: has the daemon drawn the saved picture since? then send them again
+```
+
+A device has one loop, so the two bars of a fan share a round, the slower effect's.
+`effects.py` keeps every spot from going half its light up and down within a second: a
+round that is too short for that is drawn longer (`least` in `effects --json`), and
+`tests/effects/check.py` looks at every picture of every layout. The HydroShift II OLED's
+ring takes 45 colours and has 35 LEDs that light, so the pattern is laid over those 35
+(`LIT`).
+
+A theme without gradients and effects never gets here: no Python starts, the config is the
+same to the byte, and the tick costs one file test.
+
+**A loop never fails an apply.** The first picture is saved like any other colour, so if
+`effects.py` can't draw, the daemon refuses, or the device has no room, the light stands
+still in the right colours. The log, `lumenaire status` and `lights_scene` in
+`status --json` name the part and the reason.
+
+**The record**, `~/.cache/pc-lights/loops/`: the files `effects.py` wrote and `state.json`
+(its fields are in the header of `loops.sh`). It is swapped in whole before the first loop
+goes out, marked as owed (`daemon_start: 0`), so the tick finishes a run that died halfway.
+It goes when a look without loops is applied, and with `off`. It belongs to what is on the
+case, not to the name of the active theme: `scheme` changes the name and no light. Before
+sending again, the engine checks that the daemon's saved entry for a device is still the
+loop's first picture. If you gave that light another colour in the Lian Li app, it stays,
+and the tick notes it (it looks when the daemon's config is newer than the record). When the
+cache has no room for the loops they are sent all the same, and `state.json` alone is kept,
+with `kept: false`: they can't come back after a restart of the daemon, and the status asks
+for the theme to be put on again.
+
+**What the status can know.** `lights_scene` counts what the daemon accepted. It says that
+the light stands still when the daemon has started since, during a heat alert, for a light
+changed or synced in the Lian Li app, and for what was refused. A wireless device that
+answers the daemon and yet missed its loop over the air can't be told from one that plays.
+
+**What the daemon does** (lian-li-linux 1.2.5, read in its source):
+
+- `SetRgbFrames` takes 1 to 2048 pictures of exactly the device's LED count, 50 ms or more
+  apart, and saves nothing. It refuses during a heat alert, for a light under merge
+  lighting ("disable RGB sync"), and for a device it can't see.
+- A wireless loop must pack into 12,288 bytes. It is packed while the request waits, so
+  "exceeds" comes in the answer; `effects.py smaller` then draws it one step coarser and it
+  is sent again, until it fits.
+- The answer does not wait for the radio. One worker uploads the devices one after another,
+  0.3 to 0.5 s each. A second loop for the same device replaces one that still waits; one on
+  its way finishes first; the same loop again sends nothing. A ring on USB starts over from
+  the first picture, so the preview sends only loops that changed.
+- A wireless device shows picture (radio clock / interval) mod length. Loops that last
+  equally long therefore stay in step over all wireless devices, and every step of the
+  ladder keeps the duration. The two rings on USB run on the PC's clock from when they were
+  sent: they drift against the rest, slowly.
+- **`SetConfig` is answered before it is applied.** The daemon saves it, queues it for its
+  main loop and says ok; the journal line "Config reload triggered via IPC" comes before the
+  lights are drawn, too. A loop sent straight after would be painted over by its own first
+  picture. `daemon_settled` waits for it: `SetLcdBrightness` goes through the same queue and
+  is answered from the loop, so asking it for a screen that does not exist changes nothing
+  and returns ("LCD not found") once everything before it is done.
+- **A device whose saved entry did not change is not drawn again.** So a loop survives a
+  screen change or a new clip. It also means a loop plays on when the new look saves the
+  very same picture: `loops_stop_old` sends such a device its colours directly.
+
+**What stops a loop, and what brings it back.** Whenever the daemon draws the saved picture,
+the loop is gone:
+
+| What happens | Who sends the loop again |
+|---|---|
+| lianli-daemon starts again (login, an update, a crash) | the tick, when `ActiveEnterTimestampMonotonic` is not the record's; 30 s after the start, when the wireless devices have been found |
+| a heat alert ends ("Thermal alert cleared") | the tick. While it is on ("Thermal alert active"), nothing is sent and the record says so: the alert always has the lights |
+| a device comes or goes, the PC wakes ("Wireless device count changed", "Wireless links active", "Wired device set changed", "Retrying … that failed to open", "Device state re-applied after resume") | the tick |
+| a wireless device loses power for a moment | the daemon itself: it keeps the last upload |
+| a wireless device missed its lighting, and the config goes out again | that same apply (`lianli_loops_missed`) |
+| a theme preview ends | the preview, for the devices it changed |
+| the daemon refused or did not answer | the tick, after 1, 2, 4 … 15 minutes; a heat alert is asked about every minute; "no room" is not tried again |
+
+The daemon has no request that tells whether a loop plays. So the tick reads its unit's
+start time (`systemctl show`) and the new lines of its journal, once a minute, and only while
+the look on the case has loops and the lights are on. It reads up to ten seconds ago,
+because the redraw follows such a line within a second or two. Between the redraw and the
+tick the first picture stands still, a minute and a half at most. One gap is known: when the
+wireless devices change and their number does not, the daemon rebuilds without a line in its
+journal; those lights stand still until the next apply.
+
+**In the live preview** the first picture follows every edit and the loops go out when the
+edits rest for 0.4 s, so dragging a slider queues no uploads (ENGINE.md, "Theme preview").
+
+**The RAM** is OpenRGB's: an effect there runs through the RAM animator (below), at the
+effect's own rate of 10 pictures a second or fewer.
+
+`tests/lianli/loops.sh` and `tests/preview/moving.sh` run all of this against a fake daemon
+that is held to the rules above (`tests/preview/daemon-rules.py`).
+
+### A screen whose video stops
+
+lianli-daemon feeds a screen its video in pieces of 202,752 bytes and waits up to 30 seconds
+for the panel to have room for the next one. Then it logs "LCD buffer did not drain; stopping
+H.264 playback" and leaves the last picture standing until something makes it load the media
+again (1.2.5, read in its source). A dark, calm video packs so small that its whole loop fits
+in one piece: two or three pieces waiting in the panel are then more than 30 seconds of video.
+Measured on 2026-12-25: two of seven screens stopped 30 seconds after an apply, the two with
+the smallest videos (147 KB and 202 KB for 12 seconds; the others had 275 KB or more). Their
+panels still held pieces from the starts just before.
+
+Every start adds to what waits, so heavier videos stop too when there are enough of them:
+switching the screens on is a reload and two brightnesses, and the same day four of the five
+fan screens stopped after it, on both fan groups. The tick started those four again 76
+seconds later, with nothing left waiting in the panel, and they played on.
+
+Two things keep that from happening, or from lasting:
+
+- **No start without a reason.** `SetLcdBrightness` makes the daemon stop a video and begin it
+  again. `push_lcd_brightness` therefore asks (`GetTelemetry`, `lcd_brightness`) what each
+  screen was last sent, and sends only what differs. A daemon that doesn't tell gets them all.
+- **The tick starts it again.** `lianli_screens_tick` asks once a minute, while the screens are
+  on, and sends `RetryMedia` when a video has stood still for two ticks. That starts just the
+  screens that stopped and writes no config. It tries again after 2, 5, 15 and 30 minutes, and
+  then no more until all have played for ten minutes or a look is applied. The log and
+  `lumenaire status` name the screen. "LCD buffer did not drain" right before "Initializing
+  LCD" in the daemon's journal is nothing to worry about: there the daemon stopped the video
+  itself, to put another in its place.
+
+`tests/lianli/screens.sh` runs both against the fake daemon.
+
 ## openrgb
 
 - **probe:**
@@ -140,7 +299,8 @@ compiled theme whose roles all resolve to the group values. The golden stages ch
   that lists nothing keeps the previous file. `ram-ids` is still written for `render`,
   which never runs OpenRGB: a listing probes the SMBus, and a second OpenRGB running next
   to an apply can glitch the ENE RAM controllers.
-- **One OpenRGB at a time (RAM drift):** a theme's `ram.drift` runs
+- **One OpenRGB at a time (RAM drift):** a theme's `ram.drift`, or one of our effects on the
+  RAM (`_paint.ram` in the EFF), runs
   `lumenaire-ram-drift.service` (`lib/pc-lights/ramdrift.py run`), which keeps its own
   DRAM-only OpenRGB server up and holds `$CACHE/openrgb.lock` for its whole life. Every
   OpenRGB process the engine starts (the listing in `ram_ids`, `be_openrgb_apply`,
@@ -150,7 +310,8 @@ compiled theme whose roles all resolve to the group values. The golden stages ch
   held after the wait refuses OpenRGB with an error rather than run a second one beside
   it. After an apply, `ram_drift_sync` writes `$CACHE/ram-drift.json` (the stops, span,
   period, window, reverse, fps, LEDs per stick, the stick ids and their listing
-  locations) and starts the unit, only with the lights on and a drifting ram; otherwise it
+  locations; for an effect also its value, and the pictures then come from
+  `effects.ram_frame`) and starts the unit, only with the lights on and a drifting ram; otherwise it
   removes the file. A preview's restore (`ram_drift_resume`) does the same for the
   active theme; `detect --probe` starts the unit again if it was running. Without the unit
   installed (`~/.config/systemd/user/lumenaire-ram-drift.service`) no `systemctl` runs at
@@ -197,7 +358,7 @@ compiled theme whose roles all resolve to the group values. The golden stages ch
   - The float expressions (the Aura layout, the gradients, `round`) are the old ones
     word for word; only the constants became parameters, so rounding at .5 cannot drift.
   - `board.argb` with `size: null` never resizes the headers. Detect fills the
-    size from OpenRGB's `sizes.ors` when the headers there agree.
+    size from the ones OpenRGB saved when the headers there agree (PROFILE.md).
   - The headers take `_roles["board.argb"].board` when the EFF has it; otherwise they take `board`.
   - A managed peripheral takes `_roles[R].peripheral` (a colour, or `{mode, colors, speed?, brightness?}`)
     and goes black when the lights are off. A peripheral role with no value is left alone.
@@ -215,6 +376,9 @@ lumenaire render [--state on|off] [name]
   and the OpenRGB off arguments.
 - `render` takes no lock, runs no OpenRGB, and changes nothing. In particular, it no longer
   deletes `clips.json`.
+- A painted zone is told, not listed (`"26 LEDs, ff4a9a ... ff4d00"`). After the Lian Li part
+  comes one `# light loop:` line per moving light: its effect, colours, duration, pictures and
+  who plays it; `# ram light:` is the RAM's.
 
 ## Adding a backend later (not built)
 

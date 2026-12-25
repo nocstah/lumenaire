@@ -53,6 +53,8 @@ ShellRoot {
             content.screenUi = scrUi
             // The wallpaper page: ui.wallpaper = {theme, cursor, keys}.
             content.wallpaperUi = ui.wallpaper || null
+            // The Omarchy theme's page: ui.omarchy = {cursor, keys}.
+            content.omarchyUi = ui.omarchy || null
             content.savedOffer = ui.savedOffer || null
             if (ui.page) content.page = ui.page
             window.width = shot.width

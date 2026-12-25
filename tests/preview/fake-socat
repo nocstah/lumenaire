@@ -7,13 +7,29 @@
 #   daemon-instance   the current instance_id (a guard with another is refused)
 #   restart-after N   after the N-th recorded write the instance changes (a restart)
 #   daemon-error      every write fails with this message
+#   no-daemon         nobody answers at all; no-writes: no write is answered
 #   fail-devices      writes to these device ids (one a line) fail
 #   telemetry-after-writes "N STATE"   GetTelemetry: a screen that got N or more
 #                     SetLcdMedia writes reports generation + its write count and
 #                     STATE (ready, failed, waiting_for_device, preparing); none:
 #                     the telemetry never moves
 #   telemetry-states  "<device_id> <state> [error...]" lines: that screen's state
+#   stopped-screens   GetTelemetry: these screens' video has stopped (device ids,
+#                     one a line). RetryMedia is refused when there are none, and
+#                     starts them all when there is a file retry-works
+#   lcd-brightness    GetTelemetry says this about the brightness each screen was
+#                     sent (JSON), and SetLcdBrightness changes it
 #   deny-media        CheckMediaAccess: these paths (one a line) can't be read
+#   daemon-rules      the path of daemon-rules.py: lighting requests are held to
+#                     the real daemon's rules, and what it would refuse is
+#                     refused and kept in refused-rgb.jsonl
+#   heat-alert        the lights belong to a heat alert: lighting is refused
+#   settle-busy N     the next N questions of daemon_settled "expire"
+#   daemon-saves      a SetConfig is written to the fixture's config.json, with
+#                     the defaults spelled out as the real daemon does
+# A light loop is recorded as {device_id, interval_ms, frames: <count>, leds,
+# first: <frame 0>, sha}: 400 KB of colours help no one. What daemon_settled
+# asks changes nothing, so it goes to settles.log ("<requests recorded so far>").
 set -u
 sock=
 for a in "$@"; do case $a in UNIX-CONNECT:*) sock=${a#UNIX-CONNECT:} ;; esac; done
@@ -22,6 +38,7 @@ if [[ $sock != "$HOME/fake-lianli.sock" ]]; then
   echo "$sock" >>"$HOME/refused.log"
   exit 97
 fi
+[[ ! -f $HOME/no-daemon ]] || exit 1
 req=$(head -n1)
 m=$(jq -r '.method // empty' <<<"$req" 2>/dev/null)
 inst=$(cat "$HOME/daemon-instance" 2>/dev/null || echo test-instance-1)
@@ -43,7 +60,12 @@ case $m in
           | if $knob != "" and $c >= ($k[0] | tonumber) then
               .value += {generation: ($v.generation + $c), state: ($over[$v.device_id].state // $k[1]),
                          error: ($over[$v.device_id].error // null)}
-            else . end)' "$HOME/daemon/GetTelemetry.json" ;;
+            else . end)' "$HOME/daemon/GetTelemetry.json" |
+      jq -c --rawfile stop <(cat "$HOME/stopped-screens" 2>/dev/null || true) --slurpfile b <(cat "$HOME/lcd-brightness" 2>/dev/null || true) '
+        ($stop | split("\n") | map(select(length > 0))) as $s
+        | .data.media_preparation |= map_values(if .device_id as $d | $s | index($d)
+            then .runtime.stage = "failed" | .last_playback_error = "H.264 file transfer failed: LCD buffer did not drain; stopping H.264 playback" else . end)
+        | if $b[0] then .data.lcd_brightness = $b[0] else . end' ;;
   CheckMediaAccess)
     echo CheckMediaAccess >>"$HOME/reads.log"
     jq -c --rawfile deny <(cat "$HOME/deny-media" 2>/dev/null || true) '
@@ -52,17 +74,61 @@ case $m in
          | {owner: "LCD[serial:\(.serial)]", path, error: "Permission denied (os error 13)"}] as $issues
       | {status: "ok", data: {uid: 1000, checked: (.params.lcds | length), failed: ($issues | length), issues: $issues}}' <<<"$req" ;;
   Guarded)
+    [[ ! -f $HOME/no-writes ]] || exit 1
     inner=$(jq -c '.params.request' <<<"$req")
     if [[ $(jq -r '.params.guard.instance_id' <<<"$req") != "$inst" ]]; then
       echo "$inner" >>"$HOME/refused-guard.jsonl"
       echo '{"status":"error","message":"Request was not authorized"}'
       exit 0
     fi
+    im=$(jq -r '.method' <<<"$inner")
+    if [[ $im == SetLcdBrightness && $(jq -r '.params.device_id' <<<"$inner") == lumenaire:nothing ]]; then
+      { grep -c . "$HOME/requests.jsonl" 2>/dev/null || true; } | head -n1 >>"$HOME/settles.log"
+      busy=$(cat "$HOME/settle-busy" 2>/dev/null || echo 0)
+      if (( busy > 0 )); then
+        echo $((busy - 1)) >"$HOME/settle-busy"
+        echo '{"status":"error","message":"LCD brightness request expired"}'
+      else echo '{"status":"error","message":"LCD not found: lumenaire:nothing"}'; fi
+      exit 0
+    fi
+    rgberr=
+    case $im in
+      SetRgbEffect | SetRgbDirect | SetRgbFrames)
+        what=effect; [[ $im == SetRgbDirect ]] && what=direct; [[ $im == SetRgbFrames ]] && what=frames
+        if [[ -f $HOME/heat-alert ]]; then rgberr="RGB $what error: thermal alert currently controls RGB"
+        elif [[ -f $HOME/daemon-rules ]]; then
+          rq=$(mktemp); printf '%s\n' "$inner" >"$rq"
+          rgberr=$(python3 -I "$(<"$HOME/daemon-rules")" "$HOME/daemon/GetRgbCapabilities.json" "$rq" 2>&1); rm -f "$rq"
+        fi ;;
+      SetConfig)
+        if [[ -f $HOME/daemon-saves ]]; then
+          jq '.params.config | .rgb.devices[]? |= (
+              def full: {speed: 2, brightness: 4, direction: "Clockwise", scope: "All", disabled: false} + .;
+              .zones[]?.effect |= full | if .regions then .regions[].effect |= full else . end)' <<<"$inner" \
+            >"$HOME/.config/lianli/config.json.new" && mv "$HOME/.config/lianli/config.json.new" "$HOME/.config/lianli/config.json"
+        fi ;;
+    esac
+    if [[ $im == SetRgbFrames ]]; then
+      sha=$(jq -c .params.frames <<<"$inner" | sha256sum | cut -c1-16)
+      inner=$(jq -c --arg sha "$sha" '.params |= {device_id, interval_ms, frames: (.frames | length), leds: (.frames[0] | length), first: .frames[0], sha: $sha}' <<<"$inner")
+    fi
     echo "$inner" >>"$HOME/requests.jsonl"
+    if [[ -n $rgberr ]]; then
+      jq -c --arg e "$rgberr" '{error: $e, request: .}' <<<"$inner" >>"$HOME/refused-rgb.jsonl"
+      jq -nc --arg e "$rgberr" '{status: "error", message: $e}'
+      exit 0
+    fi
     if [[ -f $HOME/restart-after ]] && (( $(grep -c . "$HOME/requests.jsonl") >= $(cat "$HOME/restart-after") )); then
       echo test-instance-2 >"$HOME/daemon-instance"; rm -f "$HOME/restart-after"
     fi
     dev=$(jq -r '.params.device_id // empty' <<<"$inner")
+    if [[ $im == SetLcdBrightness && -f $HOME/lcd-brightness ]]; then
+      jq -c --argjson r "$inner" '.[$r.params.device_id] = {brightness: $r.params.brightness, pending: false, error: null, request_id: null}' \
+        "$HOME/lcd-brightness" >"$HOME/lcd-brightness.new" && mv "$HOME/lcd-brightness.new" "$HOME/lcd-brightness"
+    fi
+    if [[ $im == RetryMedia && ! -s $HOME/stopped-screens ]]; then
+      echo '{"status":"error","message":"No failed media is available to retry. Refresh its status"}'; exit 0
+    elif [[ $im == RetryMedia && -f $HOME/retry-works ]]; then rm -f "$HOME/stopped-screens"; fi
     if [[ -f $HOME/daemon-error ]]; then
       jq -nc --arg m "$(cat "$HOME/daemon-error")" '{status: "error", message: $m}'
     elif [[ -n $dev ]] && grep -qxF "$dev" "$HOME/fail-devices" 2>/dev/null; then

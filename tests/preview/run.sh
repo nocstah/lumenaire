@@ -6,7 +6,8 @@
 # change and never with a listing, blocked on the lock, the heat alert, a
 # daemon restart mid-batch, the hooks (pick, on, off, apply-openrgb yield;
 # the schedule defers; clips skip), the reaper (ui-gone, idle), SIGTERM, the
-# rgbconfig method, the unmeasured refusal and contract v1.2.
+# rgbconfig method, the unmeasured refusal and contract v1.2. Then moving.sh:
+# moving light, gradients and strands.
 #
 #   tests/preview/run.sh [engine]   (default: the repo's bin/lumenaire)
 #
@@ -29,6 +30,11 @@ jcheck() {
 source "$here/checks.sh"
 echo "engine: $engine"
 preview_suite "$engine" "$root"
+# The moving light has a case of its own (tests/lianli/case.sh).
+m=$("$here/moving.sh" "$engine" 2>&1) || true
+grep -E '^(ok|FAIL|     )' <<<"$m" || true
+read -r p f < <(sed -nE 's/^passed ([0-9]+), failed ([0-9]+)$/\1 \2/p' <<<"$m") || { bad "moving.sh" "$(tail -n3 <<<"$m")"; p=0 f=0; }
+passed=$((passed + p)) failed=$((failed + f))
 echo
 echo "passed $passed, failed $failed"
 (( failed == 0 ))

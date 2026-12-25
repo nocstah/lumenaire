@@ -9,7 +9,7 @@
         {
           "path": "/roles/strimers/colors",
           "level": "error",
-          "message": "roles.strimers.colors must be exactly 6 hex colours"
+          "message": "roles.strimers.colors must be a list of 1-6 colours, 6 hex digits each"
         },
         {
           "path": "/palette/accent",

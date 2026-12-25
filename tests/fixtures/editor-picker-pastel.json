@@ -39,7 +39,7 @@
         "@fans",
         "fans.bottom"
       ],
-      "picker": "field:fans.bottom:inner",
+      "picker": "field:fans.bottom:inner.colours/0",
       "pickerOriginal": "ff4a9a",
       "more": [
         "@fans"

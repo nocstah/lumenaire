@@ -7,13 +7,14 @@
 # Only defs, nothing runs at load time. It is not a jq module: jq 1.8.2
 # aborts (compile.c assertion) on any module that includes another one, so
 # the defs are spliced in after theme.jq's (editor.sh's ed_jq does this):
-#   jq -L "$PCL_LIB" 'include "theme"; '"$(cat editor.jq)"' editor_view(...)' ...
+#   jq -L "$PCL_LIB" 'include "theme"; '"$(cat theme-check.jq editor.jq)"' editor_view(...)' ...
 # The screens view also needs media.jq's media_fit and media_title (package
 # B1): editor.sh's ed_mjq splices media.jq (or stand-ins) in front of it.
 # It uses theme.jq's defs and never redefines any: resolution,
 # derivation and calibration are theme.jq's own (th_resolve, th_palette,
 # th_dpal, th_class, calibrate_hex, th_cal_classes, compile, th_screen_entry,
-# th_screen_out, th_fits), so the views show exactly what compile would send.
+# th_screen_out, th_fits, and light_kind and its kin for one lighting value),
+# so the views show exactly what compile would send.
 #
 # Owner: editor package A (lib/pc-lights/editor.sh); screens: package B2
 # Public entry points:
@@ -21,6 +22,7 @@
 #                         RFC 6901 pointers, /screens/@<role>/<field> aliases), then
 #                         normalised (ed_normalise); apply_ops($ops) without a profile
 #   editor_view($D; $S; $P; $M; $C; $modes; $refs)   the §1.4 view object
+#   ed_light_edit($where; $choice; $bar; $P; $L)   "theme light" on a theme: {theme, notes}
 #   led_hints($hex; $cls; $cal)   [{code, level, text, fix}] for one colour
 #   ed_show($cls; $cal)   a colour (or list) as the LEDs of class $cls get it
 #   ed_problem_path($T)   a validation message -> the pointer it is about (or null)
@@ -29,6 +31,8 @@
 #   ed_screens_view($D; $P; $M; $C; $X; $modes)   the "theme screens" view (plan §1.3a)
 #   ed_screens_sig($T)    the signature of a theme's screens and templates
 # $cal is the view's "calibration" object: {applies, classes, fix_classes}.
+# $modes: as v3_problems takes it (theme.jq): lianli-modes.json with .known, or
+# only that text, and then the view can't tell what a built-in mode takes.
 
 # ---- JSON Pointers (RFC 6901) -------------------------------------------------
 def ed_esc: tostring | gsub("~"; "~0") | gsub("/"; "~1");
@@ -139,11 +143,45 @@ def ed_alias_ops($o; $P): ($o.path | ed_tokens) as $t | . as $T
 
 # ---- patch ops (an RFC 6902 subset) and normalising ---------------------------
 def ed_fan_key: (th_group_kind // role_kind) == "fan";
-# A fan role or group written as one colour (or a per-fan list) becomes
-# {inner, outer} before one of the two is set.
-def ed_prep($t): if ($t | length) >= 3 and $t[0] == "roles" and ($t[2] | IN("inner", "outer")) and ($t[1] | ed_fan_key)
-    and (.roles | type) == "object" and ((.roles[$t[1]] | type) | IN("string", "array"))
-  then .roles[$t[1]] |= {inner: ., outer: .} else . end;
+# The parts of a light that can be set on their own.
+def ed_light_keys: ["colors", "period", "floor", "spread", "reverse", "speed", "direction", "brightness"];
+# A fan role or group written as one light (a colour, a per-fan list, an
+# effect, ...) becomes {inner, outer} before one of the two is set, and one
+# whose bars are the same becomes one light before a setting of both is.
+def ed_prep($t): if ($t | length) >= 3 and $t[0] == "roles" and ($t[1] | ed_fan_key) and (.roles | type) == "object"
+  then .roles[$t[1]] as $v
+    | if ($t[2] | IN("inner", "outer")) then (if $v | light_kind("fan") != null then .roles[$t[1]] |= {inner: ., outer: .} else . end)
+      elif ($t[2] | IN(ed_light_keys[])) and ($v | type) == "object" and $v.inner != null and $v.inner == $v.outer and ($v.inner | type) == "object"
+      then .roles[$t[1]] = $v.inner else . end
+  else . end;
+# What a light takes from the level above it: the group's value (one bar of
+# it), else the scene. null: a colour of the palette, or fields of its own.
+def ed_follows($R; $bar): . as $T | ($R | role_group // (if role_kind == "ram" then "ram" else . end)) as $g
+  | (if $g != $R then $T.roles[$g] else null end | if $bar != null then th_fanval[$bar] else . end)
+    // (if ($R | (th_group_kind // role_kind) | IN("fan", "strimer", "ring", "ram"))
+           and (($T.scene | objects | .roles | arrays) // light_groups | any(.[]; . == $R or . == $g))
+        then $T | scene_value else null end);
+# Setting one part of a light (its period, its colours, ...) that only follows
+# its group or the scene: the light it follows is written out here first, or
+# the part would stand alone and mean nothing.
+def ed_adopt($t): if ($t | length) < 3 or $t[0] != "roles" or ($t[-1] | IN(ed_light_keys[]) | not) or ((.roles // {}) | type) != "object" then .
+  else ($t[1] | (th_group_kind // role_kind)) as $k
+    | (if $k == "fan" and ($t[2] | IN("inner", "outer")) then $t[2] else null end) as $bar
+    | (["roles", $t[1]] + (if $bar then [$bar] else [] end)) as $at
+    | if ($t | length) != ($at | length) + 1 or ((try getpath($at) catch false) != null) then .
+      else ed_follows($t[1]; $bar) as $up
+        | if ($k | IN("fan", "strimer", "ring", "ram")) and ($up | type) == "object" and ($up | light_kind($k)) != null
+             and ($k != "strimer" or ($up | th_new("strimer")))
+          then setpath($at; $up) else . end end end;
+# The same for one colour of a list (/scene/colors/0): a light that says nothing
+# about its colours has the palette's, so those are written out first. Not for
+# a Strimer's own fields, which each come from the level below.
+def ed_adopt_colour($t): if ($t | length) < 3 or $t[-2] != "colors" or ($t[-1] | test("^[0-9]+$") | not) then .
+  else ed_adopt($t[:-1]) | (try ed_jqpath($t[:-2]) catch null) as $at
+    | (if $at == null then null else (try getpath($at) catch null) end) as $v
+    | if ($v | type) != "object" or $v.colors != null or $v.gradient != null or ($v.effect // $v.mode) == null
+         or ($v.effect == null and ($t | length) == 4 and ($t[1] | (th_group_kind // role_kind) == "strimer")) then .
+      else th_dpal(th_palette(.)) as $d | setpath($at + ["colors"]; [$d.primary, $d.accent, $d.secondary]) end end;
 def ed_op($o):
   if ($o | type) != "object" then error("each op must be an object, not \($o | tojson)") else . end
   | ($o.path | ed_tokens) as $t
@@ -152,7 +190,7 @@ def ed_op($o):
   | if $o.op == "remove" or (($o.op | IN("add", "replace")) and $o.value == null) then
       ((try ed_jqpath($t) catch null) as $p | if $p == null then . else delpaths([$p]) end)
     elif ($o.op | IN("add", "replace")) then
-      ed_prep($t) | ed_jqpath($t) as $p
+      ed_prep($t) | ed_adopt($t) | ed_adopt_colour($t) | ed_jqpath($t) as $p
       | if $o.op == "add" and ($p[-1] | type) == "number" and (getpath($p[:-1]) | type) == "array"
         then getpath($p[:-1]) as $a | setpath($p[:-1]; $a[:$p[-1]] + [$o.value] + $a[$p[-1]:])
         else setpath($p; $o.value) end
@@ -239,10 +277,10 @@ def ed_problem_path($T): (split(" ")[0] | split("/")[0] | rtrimstr(":")) as $w
          | max_by(length)) as $k
       | if $k then "/\($top)/" + ($k | ed_esc) + ($r[($k | length):] | if . == "" then "" else "/" + ed_dots end)
         else "/\($top)/" + ($r | ed_dots) end;
-  if $w == "roles" or $w == "screens" or $w == "palette" or $w == "motion" or $w == "led" or $w == "templates" or $w == "alert" then "/" + $w
+  if $w == "scene" or $w == "roles" or $w == "screens" or $w == "palette" or $w == "motion" or $w == "led" or $w == "templates" or $w == "alert" then "/" + $w
   elif $w | startswith("roles.") then keyed("roles"; $T.roles)
   elif $w | startswith("screens.") then keyed("screens"; $T.screens)
-  elif $w | test("^(palette|motion|led|alert)\\.") then "/" + ($w | ed_dots)
+  elif $w | test("^(scene|palette|motion|led|alert)\\.") then "/" + ($w | ed_dots)
   elif $w | test("^fans\\.(top|bottom)$") then "/roles/fans/" + ({"fans.top": "inner", "fans.bottom": "outer"}[$w])
   elif $w | test("^(strimers|rings|gpu|board|ram)(\\.|$)") then "/roles/" + ($w | ed_dots)
   else null end;
@@ -266,7 +304,80 @@ def ed_list_field($path; $value; $source; $spath; $cls; $cal):
   | {path: $path, value: $value, source: $source, source_path: $spath, shows: $shows, changed: ($shows != $value),
      hints: ($value | if type == "array" then map(led_hints(.; $cls; $cal)) else [] end)};
 
-def ed_role($R; $T; $P; $MM; $d; $mo; $cal):
+# What a role or group of kind $k shows, as one light or (a fan whose bars
+# differ) two, and the kinds it can have. $R null: the group $g itself.
+# A slot's "path" is where this very role (or group) would write the light,
+# "source_path" where it comes from now.
+def ed_lights_raw($R; $g; $k; $T; $offset; $d; $mo; $cls; $cal; $L):
+  ($T.roles | objects // {}) as $tr | ($R // $g) as $W | ("/roles/" + ($W | ed_esc)) as $wp
+  | (if $R then $tr[$R] else null end) as $own | (if $g then $tr[$g] else null end) as $grp
+  | (if $T.scene != null and (if $R then $R | scene_covers($T) else ($T.scene.roles // light_groups | any(.[]; . == $g)) end)
+     then $T | scene_value else null end) as $sv
+  | def from($own; $grp; $sub; $pal): if $own != null then {raw: $own, source: "role", sp: ("/roles/\($R | ed_esc)" + $sub.own)}
+      elif $grp != null then {raw: $grp, source: "group", sp: ("/roles/\($g)" + $sub.grp)}
+      elif $sv != null then {raw: $sv, source: "scene", sp: "/scene"} else {raw: $pal.raw, source: "palette", sp: $pal.sp} end;
+    def table: if $k == "ram" then {} else light_modes($L; $k) end;
+    def setting($slot; $n; $value; $range; $options): {($n): {path: ($slot.path + "/" + $n), value: $value,
+      source: (if $slot.raw[$n] != null then $slot.source else "default" end), range: $range, options: $options}};
+    def slot($tag; $path): . as $s | ($s.raw | light_kind($k)) as $kind | ($s.raw | light_fill($k; $d; $mo)) as $f
+      | ($s + {path: $path}) as $s | table[(($s.raw | objects | .mode) // "") | tostring] as $m | light_limits as $lim
+      | def cols($value; $sub; $min; $max; $own): ($value | if type == "array" then map(select(type == "string") | ltrimstr("#") | ascii_downcase) else [] end) as $v
+          | ed_list_field((if $sub == null then null else $path + $sub end); $v; (if $own then $s.source else "palette" end);
+                          (if $own then $s.sp + ($sub // "") else "/palette" end); $cls; $cal) + {min: $min, max: $max};
+        ($s.raw | type == "object" and .colors != null) as $has
+      | {slot: $tag, kind: ($kind // "colour"), name: null, path: $path, source: $s.source, source_path: $s.sp}
+      + (if $kind == "effect" then
+           ($f.colors | if type == "array" then length else 3 end) as $n
+           | {name: $s.raw.effect, colours: cols($f.colors; "/colors"; (if $s.raw.effect == "breathe" then 1 else $lim.colors[0] end); $lim.colors[1]; $has),
+              settings: (setting($s; "period"; $f.period; [light_least($s.raw.effect; $n), $lim.period[1]]; null)
+                + setting($s; "floor"; $f.floor; $lim.floor; null) + setting($s; "spread"; $f.spread; $lim.spread; null)
+                + setting($s; "reverse"; $f.reverse; null; null))}
+         elif $kind == "gradient" then
+           {name: null, colours: cols($s.raw.gradient; "/gradient"; $lim.colors[0]; $lim.colors[1]; $s.source != "palette"),
+            settings: (if $k == "ram" then {} else setting($s; "reverse"; $s.raw.reverse == true; null; null) end)}
+         elif $kind == "strands" then
+           {name: null, colours: cols([$f.strands[]? | .colors | arrays | .[0]]; null; 1; 6; true), settings: {}, strands: ($f.strands // [])}
+         elif $kind == "mode" then
+           {name: $s.raw.mode,
+            colours: cols(($s.raw.colors // $f.colors // []) | if $m then light_fit($m.min_colors; $m.max_colors) else . end; "/colors";
+                          ($m.min_colors // 1); ($m.max_colors // 6); $has),
+            settings: (if $k == "ram" or $s.raw.mode == "Off" then {} else
+              (if $m.speed != false then setting($s; "speed"; $s.raw.speed // $mo.speed // 2; [0, 4]; null) else {} end)
+              + (if $m == null or ($m.directions | length) > 0
+                 then ($m.directions // ["Clockwise", "CounterClockwise"]) as $o | setting($s; "direction"; $s.raw.direction // $mo.direction // $o[0]; null; $o) else {} end)
+              + setting($s; "brightness"; $s.raw.brightness // 4; [0, 4]; null) end)}
+         elif $kind == "list" then {name: null, colours: cols($s.raw; ""; 1; 4; $s.source != "palette"), settings: {}}
+         else {name: null, colours: (cols([$s.raw | strings]; ""; 1; 1; true) | .source = $s.source | .source_path = $s.sp), settings: {}} end)
+      + {offset: $offset, raw: $s.raw};
+    (if $k == "fan" then
+       ($own | th_fanval) as $o | ($grp | th_fanval) as $gv
+       | def sub($bar): def at: if type == "object" and light_kind("fan") == null then "/" + $bar else "" end; {own: ($own | at), grp: ($grp | at)};
+         def bar($bar; $other; $pal): from($o[$bar]; $gv[$bar]; sub($bar); {raw: $d[$pal], sp: "/palette/\($pal)"})
+           # Beside a built-in effect the scene leaves a bar alone (th_resolve).
+           | if .source == "scene" and (($o[$other] // $gv[$other]) | light_kind("fan")) == "mode" then {raw: $d[$pal], source: "palette", sp: "/palette/\($pal)"} else . end;
+         bar("inner"; "outer"; "primary") as $in | bar("outer"; "inner"; "secondary") as $out
+       | if $in.raw == $out.raw then [(if $out.source == "role" then $out else $in end) | slot("all"; $wp)]
+         else [($in | slot("inner"; $wp + "/inner")), ($out | slot("outer"; $wp + "/outer"))] end
+     elif $k == "strimer" then
+       def fields: type == "object" and (th_new("strimer") | not);
+       th_derive($R; $k; $d; $mo) as $dv
+       | if ($own // $grp // $sv) as $x | $x == null or ($x | fields) then
+           ($own | if fields then . else {} end) as $o | ($grp | if fields then . else {} end) as $gv
+           | def src($f): if $o[$f] != null then ["role", "\($wp)/\($f)"] elif $gv[$f] != null then ["group", "/roles/\($g)/\($f)"] else null end;
+             {raw: ({mode: ($o.mode // $gv.mode // $dv.mode), colors: ($o.colors // $gv.colors // $dv.colors)}
+                    + ({speed: ($o.speed // $gv.speed), direction: ($o.direction // $gv.direction), brightness: ($o.brightness // $gv.brightness)}
+                       | with_entries(select(.value != null)))),
+              source: (if $own != null then "role" elif $grp != null then "group" else "palette" end), sp: (src("mode") // [null, (if $mo.mode != null then "/motion/mode" else "/palette" end)])[1]}
+           | slot("all"; $wp)
+           | (src("colors") // ["palette", "/palette"]) as $c | .colours += {source: $c[0], source_path: $c[1]}
+           | .settings |= with_entries(.value.source = (src(.key)[0] // "default")) | [.]
+         else [from($own; $grp; {own: "", grp: ""}; null) | slot("all"; $wp)] end
+     else [from($own; $grp; {own: "", grp: ""}; {raw: th_derive($R; $k; $d; $mo), sp: (if $k == "ram" then "/palette" else "/palette/accent" end)}) | slot("all"; $wp)] end)
+  | {slots: ., choices: {effects: true, gradient: true, modes: (if $k == "ram" then null else $k end), strands: ($k == "strimer")}};
+def ed_lights($R; $g; $k; $T; $offset; $d; $mo; $cls; $cal; $L):
+  ed_lights_raw($R; $g; $k; $T; $offset; $d; $mo; $cls; $cal; $L) | del(.slots[].raw);
+
+def ed_role($R; $T; $P; $MM; $d; $mo; $cal; $offsets; $L):
   ($R | role_kind) as $k | ($R | role_group) as $g | ($R | th_role_dev($P)) as $dv
   | ($R | th_class($P; $MM)) as $cls
   | ($T.roles | objects // {}) as $tr | $tr[$R] as $own | (if $g then $tr[$g] else null end) as $grp
@@ -274,11 +385,18 @@ def ed_role($R; $T; $P; $MM; $d; $mo; $cal):
   | {role: $R, kind: $k, group: $g, label: ($P.roles[$R].label // null), device: ($dv._key // null),
      name: ($dv.name // null), present: (if $dv then $dv.present != false else false end),
      managed: ($P.roles[$R].managed != false), backend: ($dv.backend // null), class: $cls,
-     source: ed_src($own != null; $grp != null)} as $base
+     source: (ed_src($own != null; $grp != null) | if . == "palette" and ($R | scene_covers($T)) and ($T | scene_value) != null then "scene" else . end)}
+    # What Lumenaire or the device can move: Lian Li lights, and the RAM.
+    + (if $k == "ram" or (($k | IN("fan", "strimer", "ring")) and $dv.backend != "openrgb")
+       then {light: (try ed_lights($R; $g; $k; $T; $offsets[$R] // null; $d; $mo; $cls; $cal; $L) catch null)} else {} end) as $base
   | def ro($why; $f): $base + {form: "readonly", editable: false, readonly_reason: $why, fields: $f};
     def ok($form; $f): $base + {form: $form, editable: true, readonly_reason: null, fields: $f};
   try (
-    if $k == "fan" then
+    # A value "form" and "fields" have no words for: it is in "light".
+    if ($k | IN("fan", "strimer", "ring", "ram")) and (th_resolve($R; $T; $d; $mo).value
+         | if $k == "fan" then any(.inner, .outer; type == "object") elif $k == "ring" then type == "object" else th_new($k) end)
+    then ok("light"; {})
+    elif $k == "fan" then
       ($own | th_fanval) as $o | ($grp | th_fanval) as $gv | th_derive($R; "fan"; $d; $mo) as $dv2
       | def ff($f; $pal): ($o[$f] != null) as $a | ($gv[$f] != null) as $b
           | ed_colour_field("\($rp)/\($f)"; ($o[$f] // $gv[$f] // $dv2[$f]); ed_src($a; $b);
@@ -293,7 +411,8 @@ def ed_role($R; $T; $P; $MM; $d; $mo; $cal):
       if ($own != null and ($own | type) != "object") or ($grp != null and ($grp | type) != "object") then
         ro("Not a Strimer setting ({mode, colors, speed, direction}); see problems"; {})
       else
-        ($own | th_nounder // {}) as $o | ($grp | th_nounder // {}) as $gv | th_derive($R; "strimer"; $d; $mo) as $dv2
+        ($own | th_nounder // {}) as $o | (if $grp | th_new("strimer") then {} else $grp | th_nounder // {} end) as $gv
+        | th_derive($R; "strimer"; $d; $mo) as $dv2
         | def sf($f): ($o[$f] != null) as $a | ($gv[$f] != null) as $b
             | {path: "\($rp)/\($f)", value: ($o[$f] // $gv[$f] // $dv2[$f]), source: ed_src($a; $b),
                source_path: (if $a then "\($rp)/\($f)" elif $b then "\($gp)/\($f)"
@@ -342,6 +461,20 @@ def ed_palette($T; $cal; $classes):
              from: (if $p.alert != null then null elif $ac != null then "alert.color" else "alerts.json" end), hints: []},
      led_safe: {path: "/palette/led_safe", value: ($p.led_safe != false), set: ($p | has("led_safe"))}};
 
+# The scene: what it plays, which roles it drives now and which in its reach
+# the theme sets itself. $roles: the view's.
+def ed_scene($T; $d; $mo; $cal; $roles; $L):
+  ($T.scene | objects // {}) as $s | ($T | scene_value) as $v
+  | ($T | .scene = ((.scene | objects // {}) + {effect: "drift"})) as $reach
+  | [$roles[] | select(.light != null and (.role | scene_covers($reach)))] as $in
+  | [$in[] | select(any(.light.slots[]; .source == "role" or .source == "group")) | .role] as $own
+  | (($in[0].class) // "tl_fan") as $cls
+  | (if $v == null then {colours: (ed_list_field("/scene/colors"; [$d.primary, $d.accent, $d.secondary]; "palette"; "/palette"; $cls; $cal)
+                                   + {min: light_limits.colors[0], max: light_limits.colors[1]}), settings: {}}
+     else ed_lights(null; "ram"; "ram"; {scene: ($s | .roles = ["ram"])}; null; $d; $mo; $cls; $cal; $L).slots[0]
+       | {colours: (.colours | .path = "/scene/colors"), settings: (.settings | with_entries(.value.path = "/scene/" + .key))} end) as $x
+  | {path: "/scene", set: ($T.scene != null), effect: ($v.effect // null), colours: $x.colours, settings: $x.settings, roles: ($s.roles // null),
+     covers: (if $v == null then [] else [$in[].role] - $own end), own: $own};
 # editable: a v3 theme on a profile with managed screen roles ("theme screens"
 # and "theme media" edit it); sig: ed_screens_sig, so the UI can tell whether
 # its screens view is still current.
@@ -364,12 +497,14 @@ def ed_screens($T; $eff; $from; $P):
 # $refs {draft: bool, active, day, night, mapped_slugs, auto, problems: [messages], preview}
 def editor_view($D; $S; $P; $M; $C; $modes; $refs):
   ($P // {}) as $P | ($D.theme | objects // {}) as $T | models($M) as $MM
+  | (if ($modes | type) == "object" then $modes else {known: $modes} end) as $L
   | ed_calibration($T; $P; $C) as $cal
   | (try th_dpal(th_palette($T)) catch {primary: "ffffff", secondary: "ffffff", accent: "ffffff"}) as $d
   | ($T.motion | objects // {}) as $mo
   | (try compile($T; $P; $M; $C) catch null) as $eff
   | ed_view_roles($P) as $rl
-  | [$rl[] | ed_role(.; $T; $P; $MM; $d; $mo; $cal)] as $roles
+  | light_offsets($P) as $offsets
+  | [$rl[] | ed_role(.; $T; $P; $MM; $d; $mo; $cal; $offsets; $L)] as $roles
   | ([$roles[].class] | unique | sort_by(ed_class_rank)) as $classes
   | ($D.mode == "edit") as $edit
   | {v: 1, name: $D.name, mode: $D.mode, from: ($D.from // null), rev: ($D.rev // 0),
@@ -389,14 +524,147 @@ def editor_view($D; $S; $P; $M; $C; $modes; $refs):
      groups: [("fans", "strimers", "rings", "peripherals") as $g
               | [$roles[] | select(.group == $g) | .role] as $rs | select(($rs | length) > 0)
               | {group: $g, kind: ($g | th_group_kind), roles: $rs, set: (($T.roles | objects // {})[$g] != null),
-                 path: "/roles/\($g)", value: (($T.roles | objects // {})[$g] // null)}],
+                 path: "/roles/\($g)", value: (($T.roles | objects // {})[$g] // null)}
+                + (first($roles[] | select(.group == $g and .light != null)) // null
+                   | if . == null then {} else {light: (try ed_lights(null; $g; .kind; $T; null; $d; $mo; .class; $cal; $L) catch null)} end)],
      roles: $roles,
+     scene: ((try ed_scene($T; $d; $mo; $cal; $roles; $L) catch null) // null),
      screens: ed_screens($T; $eff; (if $D.mode == "duplicate" then $D.from else null end); $P),
      problems: [($refs.problems // [])[] | {path: ed_problem_path($T), level: "error", message: .}],
-     limits: {strimer_modes: ($modes | split(" ")), directions: ["Clockwise", "CounterClockwise"], speed: [0, 4],
+     # What the theme may have, but does otherwise than it says (v3_notes).
+     warnings: [((try [$T | v3_notes($L; $P)] catch []) - ($refs.problems // []))[] | {path: ed_problem_path($T), message: .}],
+     limits: {strimer_modes: (($L.known // "") | split(" ")), directions: ["Clockwise", "CounterClockwise"], speed: [0, 4],
               gradient_stops: {gpu: [2, 8], ram: [2, 8]}, ram_spans: ["across", "stick"], fan_list_max: 4,
-              name_pattern: "^[a-z0-9][a-z0-9._-]{0,47}$"},
+              name_pattern: "^[a-z0-9][a-z0-9._-]{0,47}$"}
+              + (effects_listing($L) | {effects, light: .limits, modes}),
      preview: ($refs.preview // null)};
+
+# ---- theme light: another kind of light in one step ------------------------------
+# The colours, once each time round: a cable's six of three say three.
+def ed_once: . as $c | length as $n
+  | if $n < 2 then . else first(range(1; $n + 1) | . as $k | select($n % $k == 0 and all(range($n); $c[.] == $c[. % $k]))) as $k | $c[:$k] end;
+# The light of $slots turned into $to ({kind, name, info}) for kind $k. What
+# the part has now is carried over: its colours, as many as the new kind takes,
+# and each setting the theme spells out that the new kind has too. Colours
+# that are the palette's stay unsaid where they can, so they keep following it.
+def ed_light_as($slots; $to; $k; $d):
+  # A cable set strand by strand has its colours and its pace in the strands.
+  def said: if .kind == "strands" then [.raw.strands[] | .colors | arrays | .[] | ltrimstr("#") | ascii_downcase] else .colours.value | ed_once end;
+  def paced: if .kind == "strands" then .raw.strands[] | {speed, direction, brightness} | with_entries(select(.value != null))
+    else .settings | with_entries(select(.value.source != "default") | .value |= .value) end;
+  [$d.primary, $d.accent, $d.secondary] as $pal | $to.info as $m
+  | all($slots[]; if .kind == "strands" then said == [] else .colours.source == "palette" end) as $plain
+  | (reduce ($slots[] | said[]) as $c ([]; if any(.[]; . == $c) then . else . + [$c] end)) as $has
+  | (if ($has | length) == 0 then $pal else $has end) as $cols
+  # A light that moves between two colours needs two: the palette lends one.
+  | def two: if length < 2 then . as $c | ($c + [first($pal[] | select(. != $c[0]))])[:2] | light_fit(2; 2) else . end;
+    def kept($names): reduce ($slots[] | paced | to_entries[] | select(.key | IN($names[]))) as $e ({};
+      if has($e.key) then . else .[$e.key] = $e.value end);
+    light_limits as $lim
+  | if $to.kind == "effect" then
+      (if $plain then {} else {colors: ($cols | (if $to.name == "breathe" then . else two end) | .[:$lim.colors[1]])} end) as $c
+      | {effect: $to.name} + $c + (kept(["period", "floor", "spread", "reverse"]) | if .reverse == false then del(.reverse) else . end)
+      | light_least(.effect; .colors // $pal | length) as $least
+      | if .period != null and .period < $least then .period = $least else . end
+    elif $to.kind == "gradient" then
+      {gradient: (if $plain then $pal else $cols end | two | .[:$lim.colors[1]])}
+      + (if $k == "ram" then {span: (($slots[0].raw | objects | .span) // "across")} else kept(["reverse"]) | if .reverse == false then {} else . end end)
+    elif $to.kind == "mode" then
+      {mode: $to.name}
+      + (if $plain or $m.max_colors == 0 then {}
+         else {colors: ($cols | (if ($m.min_colors // 1) >= 2 then two else . end) | light_fit($m.min_colors // 1; $m.max_colors // 6))} end)
+      + (kept(["speed", "brightness"]) | if $m.speed == false then del(.speed) else . end)
+      + (kept(["direction"]) | if $m == null or any($m.directions[]?; . == $m) or ((.direction // "") as $x | any($m.directions[]?; . == $x)) then . else {} end)
+    elif $to.kind == "strands" then
+      ($slots[0]) as $s | ($s.raw | objects // {}) as $r
+      | {strands: (if $s.kind == "strands" then $s.strands
+          elif $s.kind == "mode" and $to.strand[$s.name] != null then
+            $to.strand[$s.name] as $i | {mode: $s.name} + (if $i.max_colors == 0 then {} else {colors: ($cols | light_fit($i.min_colors; $i.max_colors))} end)
+            + (kept(["speed", "direction", "brightness"])) | [range(6) as $n | .]
+          else kept(["speed", "direction", "brightness"]) as $pace
+            | [range(6) as $n | {mode: "Static", colors: [$cols[$n % ($cols | length)]]} + $pace] end)}
+    else (if $plain then (if $k == "ring" then $d.accent else $d.primary end) else $cols[0] end) end;
+
+# "theme light <draft> <where> <choice> [--bar inner|outer]" on the theme (the
+# input): {theme, notes}. $where: a lighting role, a group, or "scene".
+# Always leaves a value the theme can have.
+def ed_light_edit($where; $choice; $bar; $P; $L): . as $T | ($P // {}) as $P
+  | (try th_dpal(th_palette($T)) catch {primary: "ffffff", secondary: "ffffff", accent: "ffffff"}) as $d | ($T.motion | objects // {}) as $mo
+  | [light_effects[].name] as $effects | ($choice | ascii_downcase) as $low
+  | def done($notes): {theme: ed_normalise, notes: $notes};
+    if $where == "scene" then
+      if $bar != null then error("usage: --bar is for fans")
+      elif $low == "off" then (if .scene == null then done(["There was no scene."]) else del(.scene) | done([]) end)
+      elif ($low | IN($effects[]) | not) then error("usage: the scene takes \($effects | th_or), or off")
+      else ($T.scene | objects // {}) as $was
+        | ({scene: ($was | .roles = ["ram"] | .effect = (.effect // $low))} | ed_lights_raw(null; "ram"; "ram"; .; null; $d; $mo; "ram"; {applies: false}; $L).slots) as $now
+        | (ed_light_as($now; {kind: "effect", name: $low}; "ram"; $d)
+           + ($was | with_entries(select((.key == "roles" or (.key | startswith("_"))) and .value != null)))) as $new
+        | .scene = $new
+        # What in its reach the theme sets itself: a role of this PC, or its group.
+        | . as $N | [($P.roles // {}) | to_entries[] | select(.value.managed != false) | .key | select(scene_covers($N)) | (., role_group)
+            | select(. != null and ($T.roles // {})[.] != null)] as $own
+        | done(if ($own | length) == 0 then [] else
+            [(reduce $own[] as $r ([]; if any(.[]; . == $r) then . else . + [$r] end)) as $o
+             | "\($o | join(", ")) \(if ($o | length) == 1 then "keeps a light of its" else "keep a light of their" end) own. Turn one \"off\" to let it follow the scene."] end) end
+    else
+      ($where | (th_group_kind // role_kind)) as $k | ($where | th_group_kind != null and . != "ram") as $isgroup
+      | if ($k | IN("fan", "strimer", "ring", "ram") | not) then
+          (if $k == null or $k == "screen" then error("no-role: \($where) is not a light: use a role of this PC, fans, strimers, rings, ram, or scene")
+           else error("usage: only the fans, Strimers, rings, the RAM and the scene have other kinds of light; \($where) takes a colour: theme set <draft> /roles/\($where) HEX") end)
+        elif ($isgroup or $where == "ram" or ($P.roles // {}) == {} or $P.roles[$where] != null) | not then error("no-role: \($where) is not a role of this PC")
+        elif $bar != null and $k != "fan" then error("usage: --bar is for fans") else . end
+      | (if $isgroup then null else $where end) as $R | (if $isgroup then $where else $where | role_group end) as $g
+      | (if $k == "ram" then {} else light_modes($L; $k) end) as $table
+      # Devices nobody measured may have a mode the table doesn't list.
+      | (if $k == "ram" or ([($P.roles // {}) | to_entries[] | .key | select(role_kind == $k and ($isgroup or . == $where)) | th_role_dev($P).family // ""]
+              | all(.[]; light_measured($k))) then [] else (($L.known // "") | split(" ")) end) as $others
+      # "off" gives a light back to what it follows; "dark" is the built-in Off.
+      | (if $low == "dark" and any(($table | keys_unsorted) + $others | .[]; . == "Off") then "Off" else $choice end) as $choice
+      | ((["colour", "gradient", "off"] + $effects + (if $k == "strimer" then ["strands"] else [] end) + ($table | keys_unsorted) + $others) as $all
+         | first($all[] | select(. == $choice)) // first($all[] | select(. != "Off" and ascii_downcase == ($low | if . == "color" then "colour" else . end)))
+           // error("usage: \($where) can't show \"\($choice)\"; it can be: \(["colour", "gradient"] + $effects + (if $k == "strimer" then ["strands"] else [] end) + ($table | keys_unsorted - ["Off"]) | join(", "))"
+              + (if $table.Off then ", dark (no light)" else "" end) + ", or off, to follow \(if $isgroup or $k == "ram" then "the scene or the palette" else "its group, the scene or the palette" end) again")) as $c
+      | {kind: (if $c | IN("colour", "gradient", "off", "strands") then $c elif $c | IN($effects[]) then "effect" else "mode" end),
+         name: $c, info: $table[$c], strand: ($L.strand // {})} as $to
+      | def of($slots; $b): first($slots[] | select(.slot == $b or .slot == "all"));
+        def lights($R; $g): . as $x | ed_lights_raw($R; $g; $k; $x; null; $d; $mo; "fan"; {applies: false}; $L).slots;
+        def ours: IN("effect", "gradient");
+        def clash($a; $b): ($a == "mode" and ($b | ours)) or ($b == "mode" and ($a | ours));
+        # The one colour bar $b shows: its own, the palette's for that bar, or, of a
+        # light on the whole fan, the first for the inner bar and the second for the outer.
+        def flat($slots; $b): of($slots; $b) | .kind as $x | .slot as $s | (.colours.value | ed_once) as $c
+          | if $x == "colour" then $c[0] elif .colours.source == "palette" then $d[if $b == "inner" then "primary" else "secondary" end]
+            elif $b == "outer" and $s == "all" and $x != "list" then $c[1] // $c[0] else $c[0] end;
+        def say: if .kind == "mode" then .name elif .kind == "effect" then .name else .kind end;
+        lights($R; $g) as $now | (if $bar == "inner" then "outer" else "inner" end) as $far
+      | ((.roles | objects // {})[$where]) as $own
+      | (if $to.kind == "off" then
+           if $own == null or ($bar != null and ($own | th_fanval)[$bar] == null)
+           then {t: ., n: ["\($where)\(if $bar then "'s \($bar) bar" else "" end) has no light of its own: it follows \(of($now; $bar // "inner").source as $s | {group: "the group \($g)", scene: "the scene"}[$s] // "the palette")."]}
+           elif $bar == null then {t: del(.roles[$where]), n: []}
+           else (.roles[$where] = ($own | th_fanval | {($far): .[$far]})) as $t | ($t | lights($R; $g)) as $s
+             | if clash(of($s; "inner").kind; of($s; "outer").kind)
+               then {t: ($t | del(.roles[$where])), n: ["Both bars follow the group now: a fan can't show an effect built into it beside a painted one."]} else {t: $t, n: []} end end
+         elif $k != "fan" then {t: (.roles[$where] = ed_light_as($now; $to; $k; $d)), n: []}
+         elif $bar == null then
+           {t: (.roles[$where] = (if $to.kind == "colour" then {inner: flat($now; "inner"), outer: flat($now; "outer")}
+                else ed_light_as($now; $to; $k; $d) end)), n: []}
+         else of($now; $bar) as $mine | of($now; $far) as $other
+           | (if $to.kind == "colour" then flat($now; $bar)
+              else ed_light_as([$mine]; $to; $k; $d) end) as $v
+           | if clash($to.kind; $other.kind) and $other.source != "scene"
+             then {t: (.roles[$where] = $v), n: ["The \($far) bar changed too: a fan can't show an effect built into it beside a painted one."]}
+             else {t: (.roles[$where] = (($own | th_fanval | {inner, outer}) + {($bar): $v})),
+                   n: (if $to.kind == "mode" and $other.source == "scene" then ["The \($far) bar leaves the scene and shows the palette's colour: a fan can't show an effect built into it beside a painted one."] else [] end)} end end) as $r
+      # A fan with one bar of its own beside the new light of its group.
+      | (if $where != "fans" then $r else reduce (($r.t.roles // {}) | to_entries[] | select((.key | role_kind) == "fan" and (.value | type) == "object" and (.value | light_kind("fan")) == null) | .key) as $f ($r;
+           . as $a | ($a.t | lights($f; "fans")) as $s
+           | if clash(of($s; "inner").kind; of($s; "outer").kind) | not then . else
+               ("inner", "outer") as $b | select($a.t.roles[$f][$b] == null)
+               | .t.roles[$f][$b] = of($T | lights($f; "fans"); $b).raw
+               | .n += ["\($f) keeps the \($b) bar it had: its other bar has a light that can't stand beside \($to | say)."] end) end) as $r
+      | $r.t | done($r.n) end;
 
 # ---- screens: clip lists, media and mode edits (screens plan §4.3-§4.5) --------
 def ed_clip_max: 64;

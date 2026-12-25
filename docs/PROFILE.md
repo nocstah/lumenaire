@@ -82,9 +82,10 @@ USB serials from sysfs):
 **OpenRGB** (the `--list-devices` output):
 - Type Motherboard: `board`, plus `board.argb` for zones named like ARGB,
   D_LED, ADD, JRAINBOW or Addressable. Their LED count comes from the sizes
-  you saved in OpenRGB's Resize dialog (`~/.config/OpenRGB/sizes.ors`): when
+  you saved in OpenRGB's Resize dialog (`~/.config/OpenRGB/Configuration.json`
+  since OpenRGB 1.1, `sizes.ors` before): when
   every header there has the same size, detect uses it (`"source":
-  "openrgb"`, sure). Without that file, or with headers of different sizes,
+  "openrgb"`, sure). Without such a file, or with headers of different sizes,
   the size is left alone (`"size": null`) unless you set one. A size you set
   (`profile set board.argb --argb-size N`) or `migrate` seeded always wins.
 - Type GPU: `gpu`. Type DRAM: `ram`, every stick in listing order.
@@ -154,7 +155,7 @@ Detect also records known problems and whether their fix is in place, under
 | Id | Means |
 | --- | --- |
 | `lianli.wake_fan_lcds` | TL fan LCDs present: after a shutdown their receivers keep them off USB. `lumenaire install --workarounds` installs the wake step. |
-| `lianli.fixed_binary` | a patched lianli-daemon is in use through a drop-in; flagged when its version differs from the installed package. See `workarounds/lianli/README-fixed-daemon.md`. |
+| `lianli.fixed_binary` | a patched lianli-daemon is in use through a drop-in. No longer needed since lian-li-linux 1.1.3; remove it. Flagged when its version differs from the installed package. See `workarounds/lianli/README-fixed-daemon.md`. |
 | `openrgb.lianli_detectors_off` | OpenRGB's Lian Li detectors are off, as they should be. |
 | `openrgb.smbus_lax` | RAM on an AMD SMBus that needs `acpi_enforce_resources=lax`. |
 

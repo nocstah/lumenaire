@@ -26,6 +26,10 @@
 G=$PCL_GOLDEN/inputs
 [[ -f $G/lianli/config.json ]] || { echo "frozen.sh: no capture at $PCL_GOLDEN" >&2; exit 97; }
 
+# status --json and sensors --json run without a temp dir of their own; the
+# scratch copies below need one (the engine's EXIT trap removes it).
+[[ -n $TMP ]] || TMP=$(mktemp -d)
+
 CFG_LIVE=$G/lianli/config.json CFG=$G/lianli/config.json
 TPL_LIVE=$G/lianli/lcd_templates.json TPL_FILE=$G/lianli/lcd_templates.json
 STATE_DIR=$G/state
@@ -49,6 +53,10 @@ golden_cache_wrap() {
   theme_eff() { local CACHE=$TMP/golden-cache; _golden_theme_eff "$@"; }
 }
 golden_cache_wrap
+# "status" tells what plays on the case now: the capture is from before that, so
+# there is nothing to tell (and the real case's records are not looked at).
+lights_scene_read() { LS_LOOPS='' LS_RAM='' LS_UNIT='' LS_START=''; }
+SCREENS_STOPPED=$TMP/golden-screens-stopped.json
 
 daemon_call() {
   local m

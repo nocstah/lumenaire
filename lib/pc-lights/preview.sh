@@ -29,6 +29,11 @@
 # SetRgbConfig of the rgb section (method "rgbconfig": persisted, so the
 # saved section is kept and must be sent back). GPU, board and RAM follow
 # through one OpenRGB call with the cached RAM ids, only when they changed.
+# A painted part (a gradient) goes as SetRgbDirect, zone by zone. Moving light
+# (docs/BACKENDS.md "Moving light") goes in two steps: its first picture with the
+# rest, at once, and the loop itself as SetRgbFrames once no newer edit has come
+# for a moment. So the case follows a slider while it is dragged and moves again
+# when it is let go, and no loop is drawn, packed and sent for nothing.
 # Nothing here writes busy.json or last-run.json. The method is chosen by the
 # one-time hardware check (tests/preview/measure.sh): $STATE_DIR/preview-method
 # or the profile's preview.method; with neither, preview refuses ("unmeasured").
@@ -67,7 +72,8 @@
 # ended.reverted: the lights were sent back; screens_reverted: the screens
 #   were (null: the session touched none).
 # The applied state ($CACHE/preview/): applied-rgb.json touched.json
-#   applied-orgb.args saved-rgb.json (lights); saved-lcds.json {config serial:
+#   applied-orgb.args saved-rgb.json, loops.json {device id: sha of the loop it
+#   plays now} (lights); saved-lcds.json {config serial:
 #   entry at first touch}, applied-lcds.json {config serial: entry last sent},
 #   touched-lcds.json {config serial: {role, media}} (screens).
 
@@ -81,6 +87,8 @@ PREVIEW_IDLE_TTL=600
 # (the pump's transcode takes longer).
 PV_SCREEN_WAIT=${PCL_PV_SCREEN_WAIT:-20}
 PV_SCREEN_WAIT_PUMP=${PCL_PV_SCREEN_WAIT_PUMP:-45}
+# How long an edit must stand, in tenths of a second, before its loops go out.
+PV_LOOP_REST=${PCL_PV_LOOP_REST:-4}
 # Set by a pass: SetLcdMedia requests the daemon took (each a config reload).
 SCREENS_MEDIA_SENT=0
 # Set while this process holds the main lock (take_lock, the clip tick's
@@ -232,6 +240,24 @@ pv_revert_lianli() {
   daemon_guarded_batch "$TMP/pv-revert.jsonl" "$TMP/pv-revert-res.jsonl" || return 1
   errs=$(jq -rs '[.[] | select(.ok | not) | "\(.device_id): \(.error)"] | unique | join("; ")' "$TMP/pv-revert-res.jsonl")
   [[ -z $errs ]] || { LIVE_ERR=$errs; return 1; }
+}
+
+# pv_revert_loops <now 1|"">: the saved look's moving light, on the devices the
+# session changed, once their saved pictures are back. "": an apply comes next
+# and brings its own; until it has, the record says the loops are owed, so the
+# tick brings them back if it fails.
+pv_revert_loops() {
+  local now=$1
+  [[ -f $LOOPS_DIR/state.json ]] || return 0
+  # Nothing changed on a device that plays one: they are all still at it.
+  jq -nc --slurpfile t <(cat "$PREVIEW_DIR/touched.json" 2>/dev/null || echo '[]') --slurpfile i "$LOOPS_DIR/index.json" \
+    '[$i[0][].device_id | select(. as $d | $t[0] | index($d))]' >"$TMP/pv-loops-back.json"
+  [[ $(<"$TMP/pv-loops-back.json") != '[]' ]] || return 0
+  if [[ -z $now ]]; then lianli_loops_stale; return 0; fi
+  # The screens (and, with rgbconfig, the lights) went back with a config that
+  # the daemon may still be busy with.
+  daemon_settled || true
+  lianli_loops_replay all "after a theme preview" "$TMP/pv-loops-back.json"
 }
 
 # The active theme's GPU, board and RAM, back (only when the session showed
@@ -462,13 +488,16 @@ preview_finish() {
       log "preview: the saved look did not reach every device: ${LIVE_ERR:-unknown}"
       err="${err:+$err; }the saved look did not reach every device: ${LIVE_ERR:-unknown}"
     fi
+    # Without <openrgb> the caller applies a look itself, right after this.
+    pv_revert_loops "$orgb" || true
     if [[ -n $orgb ]]; then pv_revert_openrgb || true; fi
   fi
   pv_upd "$id" --arg reason "$reason" --argjson by "$by" --argjson rev "$reverted" --argjson sr "$sr" --arg err "$err" '
     .state = "ended" | .worker = false | .ending = null | .blocked_by = null
     | .ended = {at: $now, reason: $reason, by: $by, reverted: $rev, screens_reverted: $sr}
     | .error = (if $err == "" then .error else $err end)' || true
-  rm -f "$PREVIEW_DIR"/applied-rgb.json "$PREVIEW_DIR"/applied-orgb.args "$PREVIEW_DIR"/touched.json "$PREVIEW_DIR"/saved-rgb.json
+  rm -f "$PREVIEW_DIR"/applied-rgb.json "$PREVIEW_DIR"/applied-orgb.args "$PREVIEW_DIR"/touched.json "$PREVIEW_DIR"/saved-rgb.json \
+    "$PREVIEW_DIR"/loops.json
   preview_stop_reaper
   # A saved or discarded draft's staged media the screens no longer show.
   if [[ -n $theme ]] && declare -F ed_gc_draft >/dev/null; then ed_gc_draft "$theme" || true; fi
@@ -589,6 +618,61 @@ pv_blocker() {
   echo '{"op":"busy","theme":null,"unit":null}'
 }
 
+# pv_newer <id> <rev>: a newer edit than <rev> waits, or the session is over.
+pv_newer() {
+  [[ -z ${PV_TERM:-} ]] || return 0
+  ! jq -e --arg id "$1" --argjson rev "${2:-0}" '.id == $id and (.state | IN("ending", "ended") | not)
+    and (.want_rev // 0) <= $rev' "$PREVIEW_FILE" >/dev/null 2>&1
+}
+
+# pv_touch: the device ids on stdin (one a line) were sent something: the end
+# sends their saved look back.
+pv_touch() {
+  jq -Rnc --slurpfile t <(cat "$PREVIEW_DIR/touched.json" 2>/dev/null || echo '[]') \
+    '($t[0] // []) + [inputs | select(length > 0)] | unique' | put_json "$PREVIEW_DIR/touched.json"
+}
+
+# pv_loops <id> <rev> <force.json>: the moving light of the pass's draft
+# ($TMP/pv-paint), for the devices whose loop is not the one they play already,
+# or was just painted over: those in <force>, and those the batch wrote to
+# ($TMP/pv-res.jsonl); not one that refused its still picture (a heat alert),
+# which the next pass sends in full. Gives way to a newer edit at any point: what
+# is left out then differs from loops.json, so the next pass has it. Leaves the results in
+# $TMP/pv-loops-res.jsonl {device_id, ok, error}.
+pv_loops() {
+  local id=$1 rev=$2 force=$3 n files=()
+  : >"$TMP/pv-loops-res.jsonl"
+  # What plays now: less what was painted over, or has no loop in this draft.
+  (cd "$TMP/pv-paint" 2>/dev/null && sha256sum loop-*.json 2>/dev/null) >"$TMP/pv-loops.sha" || true
+  jq -nc --slurpfile i <(cat "$TMP/pv-paint/index.json" 2>/dev/null || echo '[]') --rawfile sha "$TMP/pv-loops.sha" \
+    --slurpfile have "$TMP/pv-playing.json" --slurpfile f "$force" --slurpfile r "$TMP/pv-res.jsonl" '
+    ([$sha | split("\n")[] | select(length > 0) | {key: .[66:], value: .[:64]}] | from_entries) as $sha
+    | ([$i[0][] | {key: .device_id, value: {file, sha: $sha[.file]}}] | from_entries) as $want
+    | (($f[0] // []) + [$r[] | .device_id | strings] | unique) as $over
+    | [$r[] | select(.ok == false) | .device_id] as $no
+    | ($have[0] | with_entries(select(.value == $want[.key].sha and (.key as $k | $over | index($k)) == null))) as $on
+    | {on: $on, send: [$want | to_entries[] | select($on[.key] == null and (.key | IN($no[]) | not)) | .value + {device_id: .key}]}' >"$TMP/pv-loops.json" || return 0
+  jq -c .on "$TMP/pv-loops.json" | put_json "$PREVIEW_DIR/loops.json"
+  mapfile -t files < <(jq -r '.send[].file' "$TMP/pv-loops.json")
+  (( ${#files[@]} )) || return 0
+  for (( n = 0; n < PV_LOOP_REST; n++ )); do
+    if pv_newer "$id" "$rev"; then return 0; fi
+    sleep 0.1
+  done
+  jq -r '.send[].device_id' "$TMP/pv-loops.json" | pv_touch
+  # shellcheck disable=SC2317,SC2329 # loops_play calls it
+  (loops_go_on() { ! pv_newer "$id" "$rev"; }
+   loops_play "$TMP/pv-paint" "${files[@]}")
+  jq -Rnc --slurpfile p "$TMP/pv-loops.json" '
+    ([$p[0].send[] | {key: .file, value: .}] | from_entries) as $by
+    | inputs | split("\t") | $by[.[0]] + {ok: (.[1] == "1"), error: (.[3] | if . == "" then null else . end)}' \
+    "$TMP/loops.tsv" >"$TMP/pv-loops-res.jsonl"
+  # (the draft's own sha, also for a loop that had to be made smaller: the next
+  # pass draws it the same way again)
+  jq -sc --slurpfile p "$TMP/pv-loops.json" '$p[0].on + ([.[] | select(.ok) | {(.device_id): .sha}] | add // {})' \
+    "$TMP/pv-loops-res.jsonl" | put_json "$PREVIEW_DIR/loops.json"
+}
+
 # One pass (the lock is held): build the draft's rev, send the Lian Li part,
 # then OpenRGB if its arguments changed. 0 = done for this rev, 1 = failed or
 # blocked (the worker stops; the next edit, Resend or the reaper retries).
@@ -605,7 +689,11 @@ pv_pass() {
     pv_upd "$id" --arg e "$perr" '.state = "blocked" | .blocked_by = "invalid" | .worker = false | .error = ($e | split("\n")[0])' || true
     return 1
   fi
-  if ! eff=$( (editor_draft_eff "$theme") 2>"$TMP/pv-eff.err" ) || [[ ! -f $eff ]]; then
+  # A copy: the next edit drops the compiled draft of this one while this pass
+  # still reads it. (It can go before the copy is made, too: then once more.)
+  eff=$TMP/pv-eff.json
+  pv_eff() { local f; f=$(editor_draft_eff "$theme") && cp "$f" "$eff"; }
+  if ! ( pv_eff || pv_eff ) 2>"$TMP/pv-eff.err"; then
     pv_upd "$id" --arg e "could not build the draft: $(tail -n1 "$TMP/pv-eff.err" | sed 's/^pc-lights: //')" \
       '.state = "failed" | .worker = false | .error = $e' || true
     return 1
@@ -652,24 +740,43 @@ pv_pass() {
       # preview had sent goes again, in full.
       pv_wait_reload "$since_scr" || log "preview: no config reload showed within 8 s after the screens"
       # (the reload line comes before its RGB apply: let that land first)
-      sleep "${PCL_PV_RELOAD_SETTLE:-1}"
+      daemon_settled || sleep "${PCL_PV_RELOAD_SETTLE:-1}"
       if [[ -f $PREVIEW_DIR/applied-rgb.json ]]; then
         jq -c --slurpfile a "$PREVIEW_DIR/applied-rgb.json" '. + [($a[0] // [])[]? | .device_id | strings] | unique' \
           "$TMP/pv-force.json" >"$TMP/pv-force2.json" && mv -f "$TMP/pv-force2.json" "$TMP/pv-force.json"
       fi
     fi
+    # The loops the case plays now: the last pass's, or the saved look's.
+    if [[ -f $PREVIEW_DIR/loops.json ]]; then cp "$PREVIEW_DIR/loops.json" "$TMP/pv-playing.json"
+    else loops_playing "$LOOPS_DIR" >"$TMP/pv-playing.json"; fi
+    : >"$TMP/pv-loops-res.jsonl"
     local from=$CFG_LIVE
     if [[ $method == rgbconfig ]]; then
       jq --slurpfile s "$PREVIEW_DIR/saved-rgb.json" '.rgb = $s[0]' "$CFG_LIVE" >"$TMP/pv-from.json"; from=$TMP/pv-from.json
     fi
-    if ! ( lianli_effect_plan "$eff" "$base" "$TMP/pv-new.json" "$TMP/pv-reqs.jsonl" "$force" "$from" ) 2>"$TMP/pv-plan.err"; then
+    if ! ( lianli_effect_plan "$eff" "$base" "$TMP/pv-new.json" "$TMP/pv-reqs.jsonl" "$force" "$from" "$TMP/pv-playing.json" ) 2>"$TMP/pv-plan.err"; then
       lst=failed failed=$(jq -nc --arg e "$(tail -n1 "$TMP/pv-plan.err" | sed 's/^pc-lights: //')" '[{device_id: null, error: $e}]')
     elif [[ $method == rgbconfig ]]; then
       sent=$(grep -c . "$TMP/pv-reqs.jsonl" || true)
       if (( sent > 0 )); then
-        jq --slurpfile d "$TMP/pv-new.json" '.devices = $d[0]' "$PREVIEW_DIR/saved-rgb.json" >"$TMP/pv-rgb.json"
-        if pv_send_rgbconfig "$TMP/pv-rgb.json"; then cp "$TMP/pv-new.json" "$PREVIEW_DIR/applied-rgb.json"
+        jq --slurpfile d "$TMP/pv-new.json" '
+          .devices = $d[0] | if .merge_lighting.enabled? == true then .merge_lighting.enabled = false else . end' "$PREVIEW_DIR/saved-rgb.json" >"$TMP/pv-rgb.json"
+        if pv_send_rgbconfig "$TMP/pv-rgb.json"; then
+          cp "$TMP/pv-new.json" "$PREVIEW_DIR/applied-rgb.json"
+          jq -r '.params.device_id' "$TMP/pv-reqs.jsonl" | pv_touch
         else lst=failed failed=$(jq -nc --arg e "$LIVE_ERR" '[{device_id: null, error: $e}]'); fi
+      fi
+      if [[ $lst == ok ]]; then
+        # A device whose loop ends on the very picture that is saved for it:
+        # the daemon saw no change, so only a direct write stops the loop.
+        : >"$TMP/pv-res.jsonl"
+        if (( sent > 0 )); then
+          daemon_settled || true
+          jq -c 'select(.method == "SetRgbDirect")' "$TMP/pv-reqs.jsonl" >"$TMP/pv-direct.jsonl"
+          daemon_guarded_batch "$TMP/pv-direct.jsonl" "$TMP/pv-direct.out" || true
+          jq -c '{device_id: .params.device_id}' "$TMP/pv-reqs.jsonl" >"$TMP/pv-res.jsonl"
+        fi
+        pv_loops "$id" "$rev" "$force" || true
       fi
     elif ! daemon_guarded_batch "$TMP/pv-reqs.jsonl" "$TMP/pv-res.jsonl"; then
       lst=failed failed='[{"device_id":null,"error":"lianli-daemon did not answer"}]'
@@ -678,10 +785,17 @@ pv_pass() {
       failed=$(jq -sc '[.[] | select(.ok | not) | {device_id, error}] | unique_by(.device_id)' "$TMP/pv-res.jsonl")
       # What reached the case is the new plan; a failed device is re-sent in full next pass.
       cp "$TMP/pv-new.json" "$PREVIEW_DIR/applied-rgb.json"
-      jq -sc --slurpfile t <(cat "$PREVIEW_DIR/touched.json" 2>/dev/null || echo '[]') \
-        '($t[0] // []) + [.[].device_id | strings] | unique' "$TMP/pv-res.jsonl" | put_json "$PREVIEW_DIR/touched.json"
-      if jq -e 'any(.[]; .error | test("thermal alert"; "i"))' <<<"$failed" >/dev/null; then blk='"heat-alert"'
-      elif jq -e 'any(.[]; .error | test("RGB sync|merge"; "i"))' <<<"$failed" >/dev/null; then blk='"rgb-sync"'; fi
+      jq -r '.device_id | strings' "$TMP/pv-res.jsonl" | pv_touch
+      pv_loops "$id" "$rev" "$force" || true
+    fi
+    if [[ -s $TMP/pv-loops-res.jsonl ]]; then
+      sent=$((sent + $(jq -s '[.[] | select(.ok)] | length' "$TMP/pv-loops-res.jsonl")))
+      failed=$(jq -sc --argjson f "$failed" '$f + [.[] | select(.ok | not) | {device_id, error: ("moving light: " + .error)}] | unique_by(.device_id)' \
+        "$TMP/pv-loops-res.jsonl")
+    fi
+    if [[ $lst == ok ]]; then
+      if jq -e 'any(.[]; .error | test("(thermal|heat) alert"; "i"))' <<<"$failed" >/dev/null; then blk='"heat-alert"'
+      elif jq -e 'any(.[]; .error | test("RGB sync|merge|is synced"; "i"))' <<<"$failed" >/dev/null; then blk='"rgb-sync"'; fi
     fi
   fi
   ms=$(( (${EPOCHREALTIME/./} - t0) / 1000 ))
@@ -820,7 +934,8 @@ preview_request() {
     new=false
     if ! jq -e '.state != "ended"' "$PREVIEW_FILE" >/dev/null 2>&1; then
       new=true
-      rm -f "$PREVIEW_DIR"/applied-rgb.json "$PREVIEW_DIR"/applied-orgb.args "$PREVIEW_DIR"/touched.json "$PREVIEW_DIR"/saved-rgb.json
+      rm -f "$PREVIEW_DIR"/applied-rgb.json "$PREVIEW_DIR"/applied-orgb.args "$PREVIEW_DIR"/touched.json "$PREVIEW_DIR"/saved-rgb.json \
+        "$PREVIEW_DIR"/loops.json
       # Screens an earlier session couldn't send back keep their snapshot
       # (this session sends them back at its end); anything else is stale.
       [[ -s $PREVIEW_DIR/touched-lcds.json ]] || rm -f "$PREVIEW_DIR"/saved-lcds.json "$PREVIEW_DIR"/applied-lcds.json

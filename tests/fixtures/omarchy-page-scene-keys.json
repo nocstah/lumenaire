@@ -1,0 +1,21 @@
+{
+  "description": "Picked with the keyboard: the new choice shows at once, the engine makes the looks again.",
+  "base": "omarchy-row-auto",
+  "omarchyDetailPatch": [
+    {
+      "op": "replace",
+      "path": "/scene",
+      "value": "drift"
+    }
+  ],
+  "service": {
+    "omarchyBusy": "scene",
+    "sceneWant": "breathe"
+  },
+  "ui": {
+    "page": "omarchy",
+    "omarchy": {
+      "cursor": "scene"
+    }
+  }
+}

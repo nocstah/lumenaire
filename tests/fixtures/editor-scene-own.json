@@ -1,0 +1,20 @@
+{
+  "description": "Editor: Aurora for the whole case, but every part has a light of its own, so none follows it yet: Let every part follow.",
+  "base": "editor-role-override",
+  "editorPatch": [
+    {"op": "add", "path": "/theme/scene", "value": {"effect": "aurora"}},
+    {"op": "replace", "path": "/scene/set", "value": true},
+    {"op": "replace", "path": "/scene/effect", "value": "aurora"},
+    {
+      "op": "replace",
+      "path": "/scene/settings",
+      "value": {
+        "period": {"path": "/scene/period", "value": 40, "source": "default", "range": [8, 600], "options": null},
+        "floor": {"path": "/scene/floor", "value": 0.5, "source": "default", "range": [0, 1], "options": null},
+        "spread": {"path": "/scene/spread", "value": 0.5, "source": "default", "range": [0, 1], "options": null},
+        "reverse": {"path": "/scene/reverse", "value": false, "source": "default", "range": null, "options": null}
+      }
+    }
+  ],
+  "ui": {"page": "editor", "editor": {"cursor": "scene-follow"}}
+}

@@ -1,0 +1,23 @@
+theme sakura: v3, profile example-desktop, calibration off (calibrated_for example-desktop)
+palette: primary ff4a9a  secondary ff1a70  accent ff3a8a  alert ff0000
+coverage: full (18 theme, 0 palette, 0 none of 18)
+
+fans.side         group      inner ff4a9a outer ff1a70                                              UNI FAN TL V3 Wireless LCD [Right 3-fan LCD column]
+fans.bottom       group      inner ff4a9a outer ff1a70                                              UNI FAN TL V3 Wireless [3-fan group]
+fans.top          group      inner ff4a9a outer ff1a70                                              UNI FAN TL V3 Wireless LCD [2-fan LCD group]
+strimer.atx24     group      Drizzling ff4a9a,ff1a70,ff7ab6,ff2a80,ff4a9a,d4106a speed 1 Clockwise  Strimer Plus Wireless [24-pin Strimer]
+strimer.gpu       group      Drizzling ff4a9a,ff1a70,ff7ab6,ff2a80,ff4a9a,d4106a speed 1 Clockwise  Strimer Plus Wireless [GPU Strimer]
+pump.ring         group      ff3a8a                                                                 HydroShift II OLED Curve LED [HydroShift II pump ring]
+screen.main.ring  group      ff3a8a                                                                 Universal Screen 8.8" LED Ring [8.8" screen ring]
+gpu               theme      gradient ff6aa8,e0106a                                                 ASUS ROG ASTRAL GeForce RTX 5090 OC
+board             theme      ff2a80                                                                 X870E AORUS MASTER X3D
+board.argb        group      ff2a80                                                                 X870E AORUS MASTER X3D
+ram               theme      gradient ff7ab6,ff3a8a,c0105a span across                              ENE DRAM
+mouse             unmanaged  -                                                                      Razer Deathadder Elite
+screen.fan1       theme      video media/fan-a.mp4 @180 (model 0 + mount 180)                       TL Flex LCD [3-fan group, screen 1 (rotated 180)]
+screen.fan2       theme      video media/fan-c.mp4 @180 (model 0 + mount 180)                       TL Flex LCD [3-fan group, screen 2]
+screen.fan3       theme      video media/fan-e.mp4 @180 (model 0 + mount 180)                       TL Flex LCD [3-fan group, screen 3]
+screen.fan4       theme      video media/fan-b.mp4 @0 (model 0 + mount 0)                           TL Flex LCD [2-fan group, screen 1]
+screen.fan5       theme      video media/fan-d.mp4 @0 (model 0 + mount 0)                           TL Flex LCD [2-fan group, screen 2]
+screen.pump       theme      video media/pump.mp4 @90 (model 90 + mount 0) clips media/pump         HydroShift II OLED Curve [HydroShift II OLED Curve pump]
+screen.main       theme      custom us88-sakura @90 (model 90 + mount 0)                            Universal Screen 8.8" [8.8" Universal Screen]

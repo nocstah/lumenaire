@@ -1,0 +1,10 @@
+{
+  "description": "The menu on the theme made from the Omarchy theme's colours, while it is the one it goes with: no Use with.",
+  "base": "omarchy-row-auto",
+  "ui": {
+    "confirm": {
+      "kind": "menu",
+      "name": "omarchy-oxblood-parchment"
+    }
+  }
+}

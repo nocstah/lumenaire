@@ -12,6 +12,7 @@ ColumnLayout {
     id: root
     property string label: ""
     property string valueText: ""
+    property string tooltipText: ""          // what it does, a hover away from its label
     property real value: 0
     property real minimum: 0
     property real maximum: 100
@@ -50,6 +51,8 @@ ColumnLayout {
             font.pixelSize: Commons.Style.font.bodySmall
             wrapMode: Text.NoWrap
             Layout.alignment: Qt.AlignVCenter
+            HoverHandler { id: labelHover }
+            Ui.PanelToolTip { visible: labelHover.hovered && root.tooltipText !== ""; text: root.tooltipText }
         }
         Label {
             text: root.valueText

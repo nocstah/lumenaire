@@ -1,0 +1,70 @@
+{
+  "description": "Editor: Runway on the rings in one colour, which the device plays as a still one: one quiet line says so.",
+  "base": "editor-light-mode",
+  "editorPatch": [
+    {
+      "op": "replace",
+      "path": "/theme/roles/rings",
+      "value": {
+        "mode": "Runway",
+        "colors": [
+          "ff3a8a"
+        ],
+        "speed": 3
+      }
+    },
+    {
+      "op": "replace",
+      "path": "/groups/2/light/slots/0/name",
+      "value": "Runway"
+    },
+    {
+      "op": "replace",
+      "path": "/groups/2/light/slots/0/colours/value",
+      "value": [
+        "ff3a8a"
+      ]
+    },
+    {
+      "op": "replace",
+      "path": "/groups/2/light/slots/0/colours/hints",
+      "value": [
+        []
+      ]
+    },
+    {
+      "op": "replace",
+      "path": "/groups/2/light/slots/0/colours/shows",
+      "value": [
+        "ff3a8a"
+      ]
+    },
+    {
+      "op": "replace",
+      "path": "/groups/2/light/slots/0/colours/max",
+      "value": 2
+    },
+    {
+      "op": "remove",
+      "path": "/groups/2/light/slots/0/settings/direction"
+    },
+    {
+      "op": "add",
+      "path": "/warnings",
+      "value": [
+        {
+          "path": "/roles/rings/mode",
+          "message": "roles.rings.mode: Runway stands still in one colour; give it two or more"
+        }
+      ]
+    }
+  ],
+  "ui": {
+    "page": "editor",
+    "editor": {
+      "expanded": [
+        "@rings"
+      ]
+    }
+  }
+}

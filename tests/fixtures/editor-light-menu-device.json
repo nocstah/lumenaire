@@ -1,0 +1,18 @@
+{
+  "description": "Editor: the list of lights for a part that plays one of the device's own: they are unfolded, and it is in view.",
+  "base": "editor-light-mode",
+  "ui": {
+    "page": "editor",
+    "editor": {
+      "expanded": [
+        "@rings"
+      ],
+      "cursor": "field:@rings:all.kind",
+      "keys": [
+        {
+          "key": 16777220
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "description": "Editor: Rain on the RAM with \"How it moves\" open, without what does nothing in one part (Across the case).",
+  "base": "editor-light-ram",
+  "ui": {
+    "page": "editor",
+    "editor": {
+      "expanded": [
+        "ram"
+      ],
+      "settings": [
+        "ram/all"
+      ],
+      "cursor": "field:ram:all.more"
+    }
+  }
+}

@@ -5,8 +5,9 @@ Lumenaire for Omarchy is the Omarchy bar interface for `lumenaire` (alias
 desktop's case lighting: Lian Li TL fans, Strimer cables, the HydroShift pump
 ring and screen, the 8.8" screen, and the GPU, board and RAM through OpenRGB.
 People use it to pick a case theme, turn the lights or the LCD screens off and
-on, move the pump clip along, set how each theme's desktop wallpaper moves
-(with the Motion Wallpaper plugin), and glance at pump and coolant readings.
+on, move the pump clip along, choose what the case wears with each Omarchy
+theme, set how each theme's desktop wallpaper moves (with the Motion Wallpaper
+plugin), and glance at pump and coolant readings.
 
 `lumenaire` owns everything that changes the hardware: themes and their files,
 the lock, the Lian Li daemon and OpenRGB writes, the night schedule, the
@@ -43,13 +44,32 @@ and an editor with a live preview on the case. Every edit lands in an engine
 draft, so leaving never loses work, and nothing reaches the saved theme until
 Save.
 
+Light can move. A theme can have one moving light for the whole case (Drift,
+Breathe, Aurora, Ember or Rain, in its own colours), and any part can have a
+light of its own instead: a still colour, a gradient, one of the five, or an
+effect built into the device, down to one bar of a fan or one strand of a
+cable. The person picks what they want to see and gets only the settings that
+light has, in plain words, with a strip that plays it before the case does.
+The engine draws the light and knows what each part can take; the panel offers
+only that. A part that couldn't play its light holds still, and the main page
+says so.
+
 Each screen's media is edited from the same editor: a map of the case shows
 what every screen plays; a screen's page picks media from the theme, the
 library or your own files, crops anything that doesn't fit, sets brightness,
 and for the pump manages the clips it takes turns with. Preparing runs in
 the background with progress, and the case previews the change before Save.
 
-The panel leaves out editing the night hours or the Omarchy map (those stay
-on the `lumenaire` command line), trimming video and editing the 8.8"
+The case follows the desktop. The main page says which case theme goes with the
+Omarchy theme that is on and why: the person paired them, the theme brings a
+look of its own, or one was made from its colours. From there they can use the
+theme that is on the case, go back to automatic, hand the design to their own
+coding agent (whichever Omarchy opens), or put a look in the Omarchy theme so
+it travels with it. The looks made from colours can all have a moving light,
+one choice for every one of them. The engine decides the pairing; the panel only words it,
+and an engine too old to say shows the pairing without the ways to change it.
+
+The panel leaves out editing the night hours, or the pairing of an Omarchy
+theme that isn't on (those stay on the `lumenaire` command line), trimming video and editing the 8.8"
 screen's widgets (planned), telemetry history, and any direct write to the
 daemon or OpenRGB.

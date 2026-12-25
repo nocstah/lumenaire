@@ -1,0 +1,38 @@
+{
+  "description": "Long names on the page: the title and the subtitle cut off, the rows wrap to two lines.",
+  "base": "omarchy-page",
+  "statusPatch": [
+    {
+      "op": "replace",
+      "path": "/omarchy/current",
+      "value": "eldritch-colour-out-of-space-remastered-ultrawide"
+    },
+    {
+      "op": "replace",
+      "path": "/omarchy/maps_to",
+      "value": "the-last-lighthouse-before-the-storm-breaks"
+    },
+    {
+      "op": "replace",
+      "path": "/theme",
+      "value": "hellfire-of-the-seventh-circle-of-the-underworld"
+    },
+    {
+      "op": "replace",
+      "path": "/day_theme",
+      "value": "hellfire-of-the-seventh-circle-of-the-underworld"
+    }
+  ],
+  "ui": {
+    "page": "omarchy",
+    "omarchy": {}
+  },
+  "themeEdits": {
+    "sakura": {
+      "name": "the-last-lighthouse-before-the-storm-breaks"
+    },
+    "hellfire": {
+      "name": "hellfire-of-the-seventh-circle-of-the-underworld"
+    }
+  }
+}

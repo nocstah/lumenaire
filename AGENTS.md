@@ -1,0 +1,86 @@
+# Working on Lumenaire
+
+For agents changing this code. To *use* Lumenaire (design a case look, pair an
+Omarchy theme, switch the lights), follow
+[agents/skills/lumenaire/SKILL.md](agents/skills/lumenaire/SKILL.md) instead.
+
+This repo is an Omarchy shell plugin that carries its own engine. The engine
+drives real lights, and may be running from this very checkout: when
+`readlink -f ~/.local/bin/lumenaire` points here, a saved edit is live.
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `bin/lumenaire` | the engine: globals, lock, bookkeeping, schedule, Omarchy pairing, the dispatcher (`bin/pc-lights` is a wrapper) |
+| `lib/pc-lights/*.sh`, `*.jq` | its modules, sourced by the core; the list is in docs/ENGINE.md, "Layout of the code" |
+| `lib/pc-lights/theme.jq`, `theme-check.jq` | what a theme compiles to; and, apart so that `themes --json` stays quick, what checks and explains one. jq reads the second as text after `include "theme";` |
+| `lib/pc-lights/effects.py`, `js/Effects.js` | the maths of the moving light, twice: for the devices and for the panel's strip. A test holds them equal, so change both |
+| `lib/pc-lights/tools/auto-theme` | builds a case theme from an Omarchy theme, and checks a look that comes with one |
+| `service/`, `ui/`, `js/`, `manifest.json` | the plugin (Quickshell QML): a front end only, every change runs an engine command |
+| `hooks/`, `systemd/`, `workarounds/`, `examples/`, `agents/` | what `lumenaire install` puts in place |
+| `docs/`, `DESIGN.md`, `PRODUCT.md` | the engine's behaviour, the panel's design rules, what the product does |
+| `tests/` | below; `tests/fixtures/` holds frozen, made-up engine views |
+
+Read docs/ENGINE.md before touching the engine, docs/THEMES.md for themes and
+DESIGN.md before touching a view.
+
+## Hard rules
+
+- **No hardware in tests, and none by hand.** Never run `openrgb`, talk to the
+  lianli-daemon socket, or restart a service to try a change. Every engine
+  command honours `HOME`, so use a scratch one, with the stubs below.
+- **Never test on the person's own state**: `~/.config/pc-lights`,
+  `~/.cache/pc-lights`, `~/.config/lianli`, `~/.config/omarchy`.
+- **No symlinks in this repo**: Omarchy refuses a plugin folder with one.
+  `omarchy plugin validate .` must pass.
+- **Nothing personal in a committed file**: no real serial numbers, MAC
+  addresses, host names or `/home/<user>` paths. Fixtures use made-up ones
+  (`02:00:00:…`, `example-desktop`, `/home/you`).
+- **Goldens are byte-exact.** `render` output may only change on purpose, and
+  then you say so; never recapture to make a failure go away.
+- **Both names keep working**: `lumenaire` and `pc-lights`. The state folders,
+  units, journal tag and `PCL_*` variables keep the old one, and so do the
+  engine's own messages (docs/ENGINE.md, "Names").
+- **The JSON contract only grows.** Add keys and raise `v_minor`; never rename
+  or drop one. `status --json` has a budget of about 20 ms.
+- **The panel never works out engine logic**: it reads `status --json`, and
+  each change it makes is an engine command.
+- **Docs and `CHANGELOG.md` move with every change** a person can notice, the
+  agent skill too when a command it names changes.
+
+## Style
+
+Bash with `set -euo pipefail`, jq 1.7 or newer, clean under `shellcheck -x`.
+State files are written to a temp name and renamed. A change to the case takes
+the engine's lock; a read never waits for it. Comments explain why, not what.
+Plain words and short sentences in messages, docs and the panel.
+
+## Tests
+
+Each prints one line per check and exits non-zero on a failure. Run the ones
+your change touches, and `engine-contract.sh` after any change to the engine.
+Up to four at once is fine; they use scratch homes.
+
+| Suite | Covers | Takes |
+| --- | --- | --- |
+| `tests/engine-contract.sh <engine>` | the CLI and JSON contract, bookkeeping, `--detach` | 60 s |
+| `tests/golden/run.sh --engine <engine>` | `render`, byte for byte | 5 s |
+| `tests/theme/run.sh` | compile, calibration, coverage, moving light in a theme; every example in docs/THEMES.md | 2 s |
+| `tests/effects/run.sh` | the maths of the effects, the loops and that none flashes, `js/Effects.js` against `effects.py` | 6 s |
+| `tests/lianli/run.sh` | daemon helpers, screen templates, sending the loops and bringing them back, a screen whose video stopped | 40 s |
+| `tests/e2e/run.sh` | detect, render, JSON and `install` on three made-up PCs; the agent skill | 5 s |
+| `tests/detect/run.sh`, `tests/migrate/run.sh` | the hardware profile; v2 to v3 themes | 5 s each |
+| `tests/omarchy/run.sh` | the Omarchy pairing, `lumenaire omarchy`, looks that come with a theme, `undo` | 90 s |
+| `tests/desktop/run.sh` | the desktop wallpaper | 10 s |
+| `tests/editor/run.sh`, `tests/ramdrift/run.sh`, `tests/preview/run.sh` | theme editing; RAM drift and effects on the RAM; the live preview, moving light too | 50, 40 and 90 s |
+| `tests/media/run.sh` | screen media: finding, cropping, encoding | minutes |
+| `node tests/ui/<name>.mjs`, `tests/ui/*.sh` | the panel's helpers; its service against a fake engine | seconds; `queue-power.sh` 60 s |
+| `python tests/render.py` | offscreen pictures of the panel, to look at | minutes; `LUMENAIRE_ONLY=<fixture>` for one |
+
+`<engine>` is the full path of `bin/lumenaire` in this checkout: without it the
+first two test the *installed* engine. `golden`, `engine-contract`, `detect` and
+`migrate` read captures in `~/.cache/pc-lights/golden/` (tests/golden/README.md)
+and stop with a message on a PC that has none. `PCL_TEST_OVERRIDES=<file>` is
+sourced before a command runs, so a test can replace any engine function;
+`tests/e2e/overrides.sh` stands in for a whole machine.

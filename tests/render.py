@@ -23,7 +23,11 @@ are relative to tests/fixtures (tests/ui/thumbs/ holds the screen fixtures').
 The wallpaper (desktop --json) comes as desktopFile/desktopPatch (the page's
 theme) and desktopCurrentFile/desktopCurrentPatch (the theme the desktop
 follows, when the page shows another); ui.page "wallpaper" with
-ui.wallpaper = {theme, cursor, keys} opens its page.
+ui.wallpaper = {theme, cursor, keys} opens its page. The Omarchy theme's page
+(ui.page "omarchy", ui.omarchy = {cursor, keys}) reads omarchyEntryPatch on the
+current theme's row of omarchy.list.json and omarchyDetailPatch on
+omarchy.status.json (its `scene` is the moving light of automatic themes, out
+of effects.json); the pairing itself is status.omarchy.
 """
 import json
 import os
@@ -59,10 +63,13 @@ def rounding():
 
 only = [s for s in os.environ.get('LUMENAIRE_ONLY', '').split(',') if s]
 # Panel states are every fixture object except the theme lists (arrays) and
-# the engine contract files (profile.*, eff.*, and the frozen editor.*,
-# preview.*, screens.*, media.* and desktop.* views the fixtures build on).
+# the engine contract files (profile.*, eff.*, effects, and the frozen editor.*,
+# preview.*, screens.*, media.*, desktop.* and omarchy.* views the fixtures
+# build on).
 def is_state(p):
-    if p.stem.split('.')[0] in ('profile', 'eff', 'editor', 'preview', 'screens', 'media', 'desktop') and '.' in p.stem:
+    if p.stem == 'effects':
+        return False
+    if p.stem.split('.')[0] in ('profile', 'eff', 'editor', 'preview', 'screens', 'media', 'desktop', 'omarchy') and '.' in p.stem:
         return False
     return isinstance(json.loads(p.read_text()), dict)
 
@@ -129,6 +136,16 @@ def fixture(name):
             data[key] = patch(json.loads((fixtures / raw[key + 'File']).read_text()), raw.get(key + 'Patch'))
         elif raw.get(key + 'Patch'):
             data[key] = patch(data.get(key) or {}, raw[key + 'Patch'])
+    # The Omarchy theme's page (v1.5): the current theme's row of the frozen
+    # `omarchy list --json` and `omarchy status --json`, patched.
+    if (raw.get('ui') or {}).get('page') == 'omarchy':
+        slug = data['status']['omarchy']['current']
+        rows = json.loads((fixtures / 'omarchy.list.json').read_text())['themes']
+        row = next((r for r in rows if r['slug'] == slug), rows[0])
+        data['omarchyEntry'] = patch({**row, 'slug': slug}, raw.get('omarchyEntryPatch'))
+        detail = json.loads((fixtures / 'omarchy.status.json').read_text())
+        data['omarchyDetail'] = patch({**detail, 'current': slug}, raw.get('omarchyDetailPatch'))
+        data['effects'] = json.loads((fixtures / 'effects.json').read_text())
     # Media jobs (media.job.*.json records): [{"file", "patch"}] or records.
     if raw.get('jobs') is not None:
         data['jobs'] = [patch(json.loads((fixtures / j['file']).read_text()), j.get('patch')) if isinstance(j, dict) and j.get('file') else j

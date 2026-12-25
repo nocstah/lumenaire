@@ -7,8 +7,8 @@
       "expanded": [
         "@strimers"
       ],
-      "picker": "field:@strimers:colors/2",
-      "cursor": "field:@strimers:colors/2"
+      "picker": "field:@strimers:all.colours/2",
+      "cursor": "field:@strimers:all.colours/2"
     }
   }
 }

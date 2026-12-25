@@ -38,6 +38,7 @@ pc-lights`), the state folders `~/.config/pc-lights/` and
 - [Install](#install)
 - [First run](#first-run)
 - [Themes](#themes)
+- [Omarchy themes and your agent](#omarchy-themes-and-your-agent)
 - [The plugin](#the-plugin)
 - [Workarounds](#workarounds)
 - [Documentation](#documentation)
@@ -67,9 +68,9 @@ CPU and GPU temperatures come from hwmon or `nvidia-smi` on any PC.
   and putting your own pictures and videos on the screens, `inotify-tools`
   for the plugin (without it the panel polls every 5 s), and optionally
   `nvidia-smi` for an NVIDIA GPU temperature.
-- For Lian Li gear: the **lian-li-linux** user daemon (`lianli-daemon.service`,
-  on Arch the AUR package `lianli-linux-git`), running and with its udev rules
-  installed.
+- For Lian Li gear: the **lian-li-linux** user daemon (`lianli-daemon.service`)
+  1.1.3 or newer, on Arch the AUR package `lianli-linux` (releases) or
+  `lianli-linux-git`, running and with its udev rules installed.
 - For everything else: **OpenRGB** with its udev rules
   (`60-openrgb.rules`) and the `i2c-dev` module loaded
   (`echo i2c-dev | sudo tee /etc/modules-load.d/i2c-dev.conf`). On AMD, RAM
@@ -111,7 +112,8 @@ yay -S lianli-linux-git          # if you have Lian Li gear
    This links `~/.local/bin/lumenaire` (and its old name
    `~/.local/bin/pc-lights`) to the plugin's copy, installs the
    systemd user units (login re-apply, the day/night and clip timers), the
-   Omarchy theme-set hook and the example themes, then enables the timers.
+   Omarchy theme-set hook, the example themes and the agent skill, then
+   enables the timers.
 
 | Option | Does |
 | --- | --- |
@@ -119,11 +121,12 @@ yay -S lianli-linux-git          # if you have Lian Li gear
 | `--units` | the systemd user units, then `daemon-reload` and enable (the login unit is enabled, not started) |
 | `--hook` | `~/.config/omarchy/hooks/theme-set.d/pc-lights` |
 | `--examples` | copy the example themes, never over a theme of the same name |
+| `--agents` | the agent skill: a link in `~/.agents/skills`, and in the skills folder of each agent you have (`~/.claude`, `~/.codex`, `~/.pi/agent`, `~/.gemini`, `~/.hermes`) |
 | `--workarounds` | the TL fan LCD wake step, only if your profile has TL fan LCDs |
 | `--desktop` | the desktop wallpaper follows the theme (with the Motion Wallpaper plugin): `~/.local/bin/motion-wallpaper-theme`, its theme-set hook, `motion-wallpaper-theme.path` and `motion-wallpaper-monitors.service` (a theme's portrait clip on portrait monitors, followed across hot-plugs); prints a key binding for moving/still (docs/ENGINE.md, "Desktop wallpaper") |
-| `--all` | `--units --hook --examples` |
+| `--all` | `--units --hook --examples --agents` |
 | `--dry-run` | print every step and diff, write nothing |
-| `--replace` | replace a file that is in the way of a link (it is backed up first) |
+| `--replace` | replace a file or folder that is in the way of a link (it is backed up first) |
 | `--force` | replace a unit, hook or drop-in that differs from the shipped one (after showing the diff and a backup) |
 
 Nothing you already have is overwritten without `--replace` or `--force`, and
@@ -141,7 +144,8 @@ while lumenaire is in use.
 `systemctl --user disable --now pc-lights.service pc-lights-schedule.timer
 pc-lights-clips.timer`, and delete `~/.local/bin/lumenaire`,
 `~/.local/bin/pc-lights`, the units in
-`~/.config/systemd/user/pc-lights*` and the hook. The lighting stays as it is.
+`~/.config/systemd/user/pc-lights*`, the hook and the `lumenaire` link in each
+agent's skills folder. The lighting stays as it is.
 
 ## First run
 
@@ -189,14 +193,59 @@ Screen template on the LCDs. Screens are keyed by role (`screen.fan`,
 screen of the shape it was made for, so a theme made on one PC works on
 another. The panel's editor sets them too (see below).
 
+For light that moves, add a `scene`: `"scene": {"effect": "aurora"}` runs one
+slow light through the fans, Strimers, rings and RAM in the palette's colours.
+`lumenaire effects` lists the five, and a role can have its own.
+
 LEDs aren't monitors: green is much brighter, so warm colours need little
 green and pastels read white. [docs/THEMES.md](docs/THEMES.md) has the full
 schema and the colour rules, and [docs/CALIBRATION.md](docs/CALIBRATION.md)
 explains the per-PC colour correction.
 
-With the Omarchy hook, every Omarchy theme gets a matching case theme,
-generated in a few seconds from its palette and wallpaper, unless you map it
-to one of yours in `~/.config/pc-lights/omarchy-map.json`.
+## Omarchy themes and your agent
+
+With the hook installed, switching your Omarchy theme switches the case a few
+seconds later. The case theme is the first of these that exists:
+
+1. the one you paired with it: `lumenaire omarchy map tokyo-night glacier`
+2. the look the Omarchy theme brings, in a `lumenaire/` folder of its own
+3. your default for every theme, if you set one
+4. one made in a few seconds from its palette and wallpaper
+
+`lumenaire omarchy status` says which one you have and why (`status nord`: what
+you would get there), `lumenaire omarchy list` does so for every Omarchy theme,
+and `lumenaire omarchy unmap tokyo-night` goes back to automatic. During the
+night theme's hours the new look waits until morning. `lumenaire undo` takes the
+last change back, the pictures on the screens included.
+
+`lumenaire omarchy scene aurora` gives every look of the fourth kind a moving
+light; `lumenaire omarchy scene off` takes it out again.
+
+**Let your agent design it.** This opens your default Omarchy agent on the job,
+with your wishes in your own words:
+
+```bash
+lumenaire omarchy design tokyo-night -- "neon rain, and keep the pump calm"
+```
+
+`lumenaire install --agents` (part of `--all`) gives every agent on the PC that
+reads Agent Skills the [lumenaire skill](agents/skills/lumenaire/SKILL.md), so
+you can also just ask the one you use: "make my case match this theme", "use
+glacier whenever I'm on Nord", "lights off". It works from `lumenaire omarchy
+brief`, which holds the palette, the wallpapers, your lights and screens and
+the LED colour rules, and it checks a look with a dry run before anything
+reaches the case.
+
+**Put the look in the theme.** `lumenaire omarchy bundle my-look my-theme`
+copies a saved case theme into `~/.config/omarchy/themes/my-theme/lumenaire/`.
+Publish the Omarchy theme and everyone with Lumenaire gets its case look too:
+the colours fit any PC, and media goes to the screens of the shape it was made
+for. `lumenaire omarchy unbundle my-theme` takes it out again. A look from
+someone else's theme is checked first and can't run commands; one that fails the
+check is left out, and the case gets the automatic look.
+
+Don't add an `[rgb]` table to a theme's `colors.toml` instead: Omarchy reads
+the keys in a table as its own, so an `accent` in there changes the desktop's.
 
 ## The plugin
 
@@ -211,6 +260,13 @@ to one of yours in `~/.config/pc-lights/omarchy-map.json`.
   editor (Edit in the header, the pencil on a card, or its right-click menu)
   sets the three theme colours and each part of the case, with a live preview
   on the case; your changes are kept as a draft until you save.
+- **Moving light**: one light for the whole case, in your theme's colours:
+  Drift, Breathe, Aurora, Ember or Rain, with a strip in the editor that plays
+  it as you choose. Or give a part its own: a still colour, a gradient, one of
+  the five, or an effect built into the device (Meteor, Tide, Runway and the
+  rest), for all fans, one group of fans, one bar of a fan or one strand of a
+  Strimer. You see only the settings that light has: its colours, how long one
+  round takes, how dark it gets, whether the case moves as one.
 - **Screens**: the editor shows the case's LCDs as a small map. Click one to
   change what it shows: a video or picture from the theme, your other themes
   and L-Connect clips (Library) or your own Videos and Pictures folders (My
@@ -228,8 +284,12 @@ to one of yours in `~/.config/pc-lights/omarchy-map.json`.
 - **Live**: coolant, pump, the average fan speed (each group in its tooltip),
   CPU and GPU temperature; wireless devices that are out of range and screens
   missing from USB. Readings your PC doesn't have are hidden.
-- **Night theme**: the night theme and hours, on or off; the Omarchy pairing
-  is in its tooltip.
+- **Night theme**: the night theme and hours, on or off.
+- **Omarchy theme**: a row on the main page names the theme your desktop is on
+  and the case theme that goes with it. Its page pairs the two, hands the design
+  to your agent, adds a look of yours to the Omarchy theme, or goes back to
+  automatic. It also gives every look made from a theme's colours a moving
+  light, or none. "Use with …" in a card's right-click menu pairs that card.
 - **Wallpaper**: with the Motion Wallpaper plugin, each theme keeps its own
   desktop wallpaper settings: animated or still, holding still while you type
   or move the mouse, how soon it moves again, and whether it freezes or shows
@@ -254,13 +314,13 @@ or when the CPU or GPU reaches the heat-alert threshold.
 | Middle click | Next pump clip |
 | Tab (in the panel) | Move to the neighbouring bar panel |
 | Arrows, Enter | Move through the theme grid and apply |
-| e, n | Edit the theme under the cursor (or the active one), start a new theme |
-| Menu key | The card menu: Edit, Wallpaper, Duplicate, Rename, Delete |
+| e, n, o | Edit the theme under the cursor (or the active one), start a new theme, open the Omarchy theme's page |
+| Menu key | The card menu: Edit, Wallpaper, Use with (the Omarchy theme), Duplicate, Rename, Delete |
 | Escape | Close a menu or confirm, then the panel |
 
 In the editor, j/k walk every row (the screens on the case map too) and Enter
-opens one; a screen's page, its picker, its crop page and the wallpaper page
-have their own keys (DESIGN.md, "Keyboard").
+opens one; a screen's page, its picker, its crop page, the wallpaper page and
+the Omarchy theme's page have their own keys (DESIGN.md, "Keyboard").
 
 **How changes run.** Each change is started as its own short-lived systemd user
 unit (`lumenaire --detach …`) and the panel follows it through
@@ -332,8 +392,9 @@ If an update leaves old controls visible, close the panel and run
   --workarounds` adds a small wake step that runs before lianli-daemon starts
   (needs `uv`). It is only offered when your profile has TL fan LCDs.
 - **Changes land late, or no pump RPM/coolant on a HydroShift II OLED Curve**:
-  two lian-li-linux bugs with upstream fixes pending. Running a patched daemon
-  is optional and manual; lumenaire never installs one. See
+  update lian-li-linux. Both were bugs in 1.1.2 and older, fixed in 1.1.3
+  (September 2026). If you set up a patched daemon for them, remove its
+  drop-in: it keeps the old daemon running after every upgrade. See
   [workarounds/lianli/README-fixed-daemon.md](workarounds/lianli/README-fixed-daemon.md).
 
 **Known issue (not this plugin's):** writing into `~/.config/omarchy/plugins`
@@ -352,6 +413,9 @@ update plugins on an unlocked desktop.
 - [docs/BACKENDS.md](docs/BACKENDS.md): the backend interface, adding one
 
 ## Development and checks
+
+Changing the code with an agent? [AGENTS.md](AGENTS.md) has the layout, the
+hard rules and what each test suite covers.
 
 ```bash
 omarchy plugin validate .

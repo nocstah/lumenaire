@@ -1,0 +1,5 @@
+{
+  "description": "Editor: the list of lights for the rings, opened from the keyboard: still ones, our five with their strips, then the device's own.",
+  "base": "editor-role-override",
+  "ui": {"page": "editor", "editor": {"expanded": ["@rings"], "cursor": "field:@rings:all.kind", "keys": [{"key": 16777220}]}}
+}

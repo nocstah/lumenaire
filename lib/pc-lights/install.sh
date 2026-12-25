@@ -13,8 +13,8 @@
 # shellcheck shell=bash disable=SC2034,SC2153,SC2154
 
 # ---- install ------------------------------------------------------------------
-# lumenaire install [--dry-run] [--units] [--hook] [--examples] [--workarounds]
-#                   [--replace] [--force] [--all]
+# lumenaire install [--dry-run] [--units] [--hook] [--examples] [--agents]
+#                   [--workarounds] [--desktop] [--replace] [--force] [--all]
 #
 # Puts this checkout (the folder bin/ and lib/ sit in: the plugin folder, or a
 # clone) to work for the current user:
@@ -27,6 +27,10 @@
 #   --hook         the Omarchy theme-set hook (Omarchy only)
 #   --examples     copy examples/themes/* into the themes folder, never over a
 #                  theme of the same name
+#   --agents       the agent skill (agents/skills/lumenaire), so a coding agent on
+#                  this PC knows the commands: a link in ~/.agents/skills, and in
+#                  the skills folder of each harness that is here (~/.claude,
+#                  ~/.codex, ~/.pi/agent, ~/.gemini, ~/.hermes)
 #   --workarounds  the TL fan LCD wake drop-in for lianli-daemon, only when the
 #                  hardware profile has TL fan LCDs (run `pc-lights detect` first)
 #   --desktop      the desktop wallpaper follows the theme (Omarchy with the Motion
@@ -35,7 +39,7 @@
 #                  hook, motion-wallpaper-theme.path (+ .service, enabled),
 #                  motion-wallpaper-monitors.service (the monitor watcher, enabled),
 #                  and the suggested key binding, printed: bindings.lua is never edited
-#   --all          --units --hook --examples (not --workarounds, not --desktop)
+#   --all          --units --hook --examples --agents (not --workarounds, not --desktop)
 # Nothing that exists is overwritten by default: a file in the way of a link
 # needs --replace (it is backed up to ~/.cache/pc-lights/install-backup/ and
 # swapped atomically), a unit, hook or drop-in that differs from the shipped one
@@ -52,7 +56,7 @@
 # Exit: 0 done (or nothing to do), 1 a required tool is missing or something was
 # left alone that needs --replace/--force, 2 bad usage.
 
-INSTALL_USAGE="usage: pc-lights install [--dry-run] [--units] [--hook] [--examples] [--workarounds] [--desktop] [--replace] [--force] [--all]"
+INSTALL_USAGE="usage: pc-lights install [--dry-run] [--units] [--hook] [--examples] [--agents] [--workarounds] [--desktop] [--replace] [--force] [--all]"
 
 # The units systemd/ ships; the feeds pair only goes in when pc-lights-feeds
 # exists (bin/ or ~/.local/bin), the rest always.
@@ -66,6 +70,12 @@ INSTALL_DESKTOP_UNITS=(motion-wallpaper-theme.service motion-wallpaper-theme.pat
 # Services started with --now like the timers and path units: watchers, which
 # change nothing but the desktop wallpaper.
 INSTALL_START_NOW=(motion-wallpaper-monitors.service)
+# --agents: where each harness reads its skills, under $HOME, as "<the
+# harness's own folder>:<its skills folder>" (the folders Omarchy links its own
+# skills into, omarchy-agent-skills-link). ~/.agents/skills, which any harness
+# may read, always gets the link; these only when the harness's folder exists.
+INSTALL_SKILL_DIRS=(.claude:.claude/skills .codex:.codex/skills .pi/agent:.pi/agent/skills
+  .gemini:.gemini/config/skills .hermes:.hermes/skills)
 
 # Per run: dry run, overwrite switches, and what happened (for the summary).
 INST_DRY='' INST_REPLACE='' INST_FORCE='' INST_ROOT='' INST_CHANGES=0 INST_HELD=0 INST_MISSING=0
@@ -178,32 +188,37 @@ inst_requirements() {
   fi
 }
 
-# ---- links in ~/.local/bin ----------------------------------------------------
-# inst_link <src> <dest>: dest -> src as a symlink. An existing link to the same
-# file is fine; anything else in the way needs --replace, is backed up first,
-# and is swapped with one rename (a unit running the old engine keeps its open
-# file; bash reads a script as it goes, so it is never edited in place).
+# ---- links (~/.local/bin, the agent skill) ------------------------------------
+# inst_link <src> <dest> [backup name]: dest -> src as a symlink. An existing
+# link to the same file is fine; anything else in the way needs --replace, is
+# backed up first, and is swapped with one rename (a unit running the old engine
+# keeps its open file; bash reads a script as it goes, so it is never edited in
+# place). A folder in the way is moved to the backup: a rename can't replace it.
 inst_link() {
-  local src=$1 dest=$2 name tmp bak
+  local src=$1 dest=$2 name tmp bak what='a file'
   name=$(basename "$dest")
   if [[ -L $dest && $(readlink -f "$dest") == "$(readlink -f "$src")" ]]; then
     inst_say "ok" "$(inst_tilde "$dest") -> $src"; return 0
   fi
   if [[ -e $dest || -L $dest ]]; then
+    if [[ -L $dest ]]; then what="a link to $(readlink "$dest")"; elif [[ -d $dest ]]; then what='a folder'; fi
     if [[ -z $INST_REPLACE ]]; then
       INST_HELD=$((INST_HELD + 1))
-      inst_say "held" "$(inst_tilde "$dest") exists ($(if [[ -L $dest ]]; then echo "a link to $(readlink "$dest")"; else echo "a file"; fi)); --replace swaps it for a link to $src"
+      inst_say "held" "$(inst_tilde "$dest") exists ($what); --replace swaps it for a link to $src"
       return 0
     fi
-    if [[ $name == pc-lights || $name == lumenaire ]] && ! inst_engine_idle; then
+    if [[ $src == */bin/lumenaire ]] && ! inst_engine_idle; then
       INST_HELD=$((INST_HELD + 1))
       inst_say "held" "$(inst_tilde "$dest"): a pc-lights run is busy or queued; try again when it is idle"
       return 0
     fi
-    bak=$CACHE/install-backup/$name.pre-install
+    bak=$CACHE/install-backup/${3:-$name}.pre-install
     if [[ -L $dest ]]; then
       inst_do "save the old link target of $(inst_tilde "$dest") in $(inst_tilde "$bak.link")" \
         inst_write_text "$bak.link" "$(readlink "$dest")"
+    elif [[ -d $dest ]]; then
+      while [[ -e $bak ]]; do bak+=.old; done
+      inst_do "move $(inst_tilde "$dest") to $(inst_tilde "$bak")" inst_move "$dest" "$bak"
     else
       inst_do "back up $(inst_tilde "$dest") to $(inst_tilde "$bak")" inst_backup "$dest" "$bak"
     fi
@@ -216,6 +231,7 @@ inst_swap_link() {   # <src> <tmp> <dest>: ln -s to a temp name, then one rename
   mkdir -p "$(dirname "$3")" && ln -sfn "$1" "$2" && mv -Tf "$2" "$3"
 }
 inst_backup() { mkdir -p "$(dirname "$2")" && cp -p "$1" "$2"; }
+inst_move() { mkdir -p "$(dirname "$2")" && mv -T "$1" "$2"; }
 inst_write_text() { mkdir -p "$(dirname "$1")" && printf '%s\n' "$2" >"$1"; }
 
 # Replacing the engine is only safe when nothing is running or queued (plan
@@ -330,7 +346,7 @@ inst_hook() {
   fi
   inst_file "$INST_ROOT/hooks/omarchy/theme-set.d/pc-lights" "$dir/pc-lights" 755 || true
   if [[ ! -f $STATE_DIR/omarchy-map.json ]]; then
-    inst_say "note" "no ~/.config/pc-lights/omarchy-map.json: every Omarchy theme gets an auto-generated case theme; map slugs to your own themes there"
+    inst_say "note" "every Omarchy theme gets the case look it brings, or one made from its colours; to pair one with a theme of yours: lumenaire omarchy map <omarchy-theme> <case-theme>"
   fi
 }
 
@@ -345,6 +361,25 @@ inst_examples() {
       continue
     fi
     inst_do "copy example theme $n to $(inst_tilde "$THEME_DIR/$n")" inst_copy_dir "$d" "$THEME_DIR/$n"
+  done
+}
+
+# The agent skill: every harness reads the same file, from this checkout, so an
+# update of the plugin updates what the agents know. A skill of the user's own
+# by that name stays without --replace, like anything else in the way.
+inst_agents() {
+  local src=$INST_ROOT/agents/skills/lumenaire d own dest
+  inst_head "agent skill"
+  [[ -f $src/SKILL.md ]] || die "install: missing $src/SKILL.md"
+  inst_link "$src" "$HOME/.agents/skills/lumenaire" agents-skill-lumenaire
+  for d in "${INSTALL_SKILL_DIRS[@]}"; do
+    own=$HOME/${d%%:*} dest=$HOME/${d#*:}/lumenaire
+    if [[ -d $own ]]; then
+      d=${d%%:*} d=${d#.}
+      inst_link "$src" "$dest" "${d//\//-}-skill-lumenaire"
+    else
+      inst_say "skip" "$(inst_tilde "$dest") (no $(inst_tilde "$own"))"
+    fi
   done
 }
 
@@ -402,21 +437,22 @@ inst_workarounds() {
     if inst_file "$conf" "$dropin/wake-fan-lcds.conf"; then INST_RELOAD=1 INST_DROPIN=1; fi
   fi
   if [[ $(jq -r '.workarounds["lianli.fixed_binary"].present // false' "$prof" 2>/dev/null) == true ]]; then
-    inst_say "note" "a patched lianli-daemon drop-in is in use; remove it when lian-li-linux is upgraded (workarounds/lianli/README-fixed-daemon.md)"
+    inst_say "note" "a patched lianli-daemon drop-in is in use; lian-li-linux 1.1.3 has both fixes, so remove it (workarounds/lianli/README-fixed-daemon.md)"
   fi
 }
 
 install_cmd() {
-  local a want_units='' want_hook='' want_examples='' want_workarounds='' want_desktop=''
+  local a want_units='' want_hook='' want_examples='' want_agents='' want_workarounds='' want_desktop=''
   for a in "$@"; do
     case $a in
       --dry-run) INST_DRY=1 ;;
       --units) want_units=1 ;;
       --hook) want_hook=1 ;;
       --examples) want_examples=1 ;;
+      --agents) want_agents=1 ;;
       --workarounds) want_workarounds=1 ;;
       --desktop) want_desktop=1 ;;
-      --all) want_units=1 want_hook=1 want_examples=1 ;;
+      --all) want_units=1 want_hook=1 want_examples=1 want_agents=1 ;;
       --replace) INST_REPLACE=1 ;;
       --force) INST_FORCE=1 ;;
       -h | --help) echo "$INSTALL_USAGE"; return 0 ;;
@@ -435,6 +471,7 @@ install_cmd() {
   if [[ -n $want_units ]]; then inst_units; fi
   if [[ -n $want_hook ]]; then inst_hook; fi
   if [[ -n $want_examples ]]; then inst_examples; fi
+  if [[ -n $want_agents ]]; then inst_agents; fi
   if [[ -n $want_workarounds ]]; then inst_workarounds; fi
   if [[ -n $want_desktop ]]; then inst_desktop; fi
   inst_activate

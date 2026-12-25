@@ -341,12 +341,12 @@ Scope {
         if (!editorOpen() || !editorName() || !role || !editorService) return false
         draftQueue = draftQueue.concat([{ role: String(role), words: words }])
         mediaNote = null
-        if (!editorService.flushBusy && !draftBusy && editorService.pendingOps.length === 0) pumpDraft()
+        if (!editorService.flushBusy && !editorService.lightNow && !draftBusy && editorService.pendingOps.length === 0) pumpDraft()
         else if (editorService.pendingOps.length && !editorService.flushBusy) { editorService.stopFlush(); editorService.flushEdits() }
         return true
     }
     function pumpDraft() {
-        if (!editorService || draftBusy || editorService.flushBusy || draftQueue.length === 0 || !editorName()) return
+        if (!editorService || draftBusy || editorService.flushBusy || editorService.lightNow || draftQueue.length === 0 || !editorName()) return
         if (editorService.pendingOps.length) { editorService.flushEdits(); return }
         const op = draftQueue[0]
         draftQueue = draftQueue.slice(1)
@@ -388,9 +388,10 @@ Scope {
                     } else {
                         staleRetries = 0
                         draftQueue = draftQueue.slice(1)
-                        if (editorService.editorState === "syncing") editorService.editorState = "idle"
                         const w = Format.mediaEditError(v && v.code ? v.code : "")
                         mediaNote = { role: op.role, text: w.text, level: w.level, tip: v && v.error ? Format.cleanError(v.error) : Format.cleanError(e2) }
+                        editorService.stopSave(mediaNote.tip)
+                        if (editorService.editorState === "syncing") editorService.editorState = "idle"
                         if (draftQueue.length) pumpDraft()
                         else editorService.afterFlush()
                     }
@@ -398,13 +399,15 @@ Scope {
                 return
             } else {
                 staleRetries = 0
-                if (editorService.editorState === "syncing") editorService.editorState = "idle"
                 const w = Format.mediaEditError(r && r.code ? r.code : "")
                 mediaNote = { role: op.role, text: w.text, level: w.level, tip: r && r.error ? Format.cleanError(r.error) : Format.cleanError(e) }
+                editorService.stopSave(mediaNote.tip)
+                if (editorService.editorState === "syncing") editorService.editorState = "idle"
                 console.warn("[lumenaire] theme media exit " + c + ": " + String(e).slice(0, 2000))
                 screensSoon.restart()
             }
             if (editorService.pendingOps.length) editorService.scheduleFlush()
+            else if (editorService.lightQueue.length) editorService.pumpLight()
             else if (draftQueue.length) pumpDraft()
             else editorService.afterFlush()
         })

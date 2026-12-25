@@ -10,6 +10,7 @@ pragma ComponentBehavior: Bound
 //   EditorService   theme draft edits, save/revert/rename/delete, live preview
 //   MediaService    screen editor view, media picker, frame grabber, prepare jobs
 //   DesktopService  animated desktop wallpaper state & settings
+//   OmarchyService  which case theme goes with the desktop's Omarchy theme
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -118,10 +119,15 @@ Scope {
     readonly property string editorState: editorSvc.editorState
     readonly property string editorError: editorSvc.editorError
     readonly property string editorErrorCode: editorSvc.editorErrorCode
+    readonly property string editorErrorDetail: editorSvc.editorErrorDetail
     readonly property string editorName: editorSvc.editorName
     readonly property bool editorOpen: editorSvc.editorOpen
     readonly property bool editPending: editorSvc.editPending
+    readonly property bool saveWaiting: editorSvc.saveWaiting
     readonly property var drafts: editorSvc.drafts
+    readonly property var lightNow: editorSvc.lightNow
+    readonly property var lightQueue: editorSvc.lightQueue
+    readonly property var lightNote: editorSvc.lightNote
 
     readonly property var preview: editorSvc.preview
     readonly property bool previewEnabled: editorSvc.previewEnabled
@@ -162,6 +168,20 @@ Scope {
     readonly property bool desktopBusy: desktopSvc.desktopBusy
     readonly property var desktop: desktopSvc.desktop
     readonly property var desktopCurrent: desktopSvc.desktopCurrent
+
+    // ---- the Omarchy theme and the case (v1.5) ----------------------------
+    readonly property bool omarchyAvailable: omarchySvc.omarchyAvailable
+    readonly property bool omarchyAgent: omarchySvc.omarchyAgent
+    readonly property var omarchyEntry: omarchySvc.omarchyEntry
+    readonly property var omarchyDetail: omarchySvc.omarchyDetail
+    readonly property string omarchyBusy: omarchySvc.omarchyBusy
+    readonly property string omarchyError: omarchySvc.omarchyError
+    readonly property string omarchyErrorTip: omarchySvc.omarchyErrorTip
+    readonly property string omarchyReplace: omarchySvc.omarchyReplace
+    readonly property var omarchyAdded: omarchySvc.omarchyAdded
+    readonly property var omarchyDone: omarchySvc.omarchyDone
+    readonly property string omarchyScene: omarchySvc.omarchyScene
+    readonly property var effects: omarchySvc.effects
 
     // ---- actions ----------------------------------------------------------
     function pick(name) {
@@ -281,6 +301,7 @@ Scope {
     function editSet(path, value) { return editorSvc.editSet(path, value) }
     function editReset(path) { return editorSvc.editReset(path) }
     function editPatch(ops) { return editorSvc.editPatch(ops) }
+    function setLight(where, choice, bar) { return editorSvc.setLight(where, choice, bar) }
     function setPreviewEnabled(on) { editorSvc.setPreviewEnabled(on) }
     function previewNow() { return editorSvc.previewNow() }
     function keepPreviewing() { editorSvc.keepPreviewing() }
@@ -318,6 +339,15 @@ Scope {
     function setDesktop(key, value, theme) { return desktopSvc.setDesktop(key, value, theme) }
     function resetDesktop(theme) { return desktopSvc.resetDesktop(theme) }
 
+    // Omarchy pairing forwarding
+    function openOmarchy() { return omarchySvc.openOmarchy() }
+    function closeOmarchy() { omarchySvc.closeOmarchy() }
+    function mapOmarchy(theme) { return omarchySvc.mapOmarchy(theme) }
+    function unmapOmarchy() { return omarchySvc.unmapOmarchy() }
+    function bundleOmarchy(theme, replace) { return omarchySvc.bundleOmarchy(theme, replace) }
+    function designOmarchy() { return omarchySvc.designOmarchy() }
+    function setOmarchyScene(name) { return omarchySvc.setOmarchyScene(name) }
+
     // ---- internals --------------------------------------------------------
     property bool previewsCheck: false
     property var clipsWant: null
@@ -344,6 +374,8 @@ Scope {
         launchArgv(engineState.cmd(args), done, true)
     }
     function launch(args, done) { launchArgv(engineState.cmd(args), done, false) }
+    // Something of its own that outlives the panel and the shell (a terminal).
+    function startDetached(args) { if (pclBin) Quickshell.execDetached(engineState.cmd(args)) }
     function launchArgv(argv, done, quiet) {
         const p = launcherComp.createObject(root, { command: argv })
         if (!p) { console.warn("[lumenaire] could not create a launcher"); if (done) done(-1, "", "launcher unavailable"); return }
@@ -385,7 +417,7 @@ Scope {
         interval: 1000
         repeat: true
         running: root.started && (root.panelOpenCount > 0 || root.inFlight || engineState.opsSettling
-                                  || engineState.resultFresh || engineState.flash !== null)
+                                  || engineState.resultFresh || (engineState.flash !== null && !engineState.flashFailed))
         onTriggered: engineState.tick()
     }
 
@@ -538,6 +570,18 @@ Scope {
         runner: root
         onStatusDirty: statusSoon.restart()
         onFlashMessage: (key, text) => engineState.showFlash(key, text)
+    }
+
+    OmarchyService {
+        id: omarchySvc
+        status: root.status
+        activeTheme: root.activeTheme
+        hasEngine: root.pclBin !== ""
+        changing: engineState.opsInFlight
+        runner: root
+        onStatusDirty: statusSoon.restart()
+        onThemesDirty: themesSoon.restart()
+        onFlashMessage: (key, text, failed) => engineState.showFlash(key, text, failed)
     }
 
     onHasLianliChanged: {

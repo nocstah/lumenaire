@@ -1,0 +1,21 @@
+{
+  "description": "The case has a moving light: the Lights tile says which.",
+  "base": "normal",
+  "statusPatch": [
+    {
+      "op": "replace",
+      "path": "/v_minor",
+      "value": 6
+    },
+    {
+      "op": "add",
+      "path": "/lights_scene",
+      "value": {
+        "effect": "aurora",
+        "theme": "sakura",
+        "playing": 6,
+        "failed": []
+      }
+    }
+  ]
+}

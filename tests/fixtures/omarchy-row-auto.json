@@ -1,0 +1,41 @@
+{
+  "description": "No pairing and no look in the theme: one made from the theme's colours.",
+  "base": "wallpaper-row",
+  "statusPatch": [
+    {
+      "op": "replace",
+      "path": "/v_minor",
+      "value": 5
+    },
+    {
+      "op": "add",
+      "path": "/omarchy",
+      "value": {
+        "current": "oxblood-parchment",
+        "requested": "oxblood-parchment",
+        "maps_to": "omarchy-oxblood-parchment",
+        "mapping": "default-auto",
+        "paired": true,
+        "generating": false,
+        "source": "auto",
+        "bundled": false,
+        "agent": true
+      }
+    },
+    {
+      "op": "replace",
+      "path": "/theme",
+      "value": "omarchy-oxblood-parchment"
+    },
+    {
+      "op": "replace",
+      "path": "/day_theme",
+      "value": "omarchy-oxblood-parchment"
+    },
+    {
+      "op": "replace",
+      "path": "/screens_show",
+      "value": "omarchy-oxblood-parchment"
+    }
+  ]
+}

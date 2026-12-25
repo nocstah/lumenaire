@@ -630,7 +630,7 @@ check "four syncs at once: one playAll" test "$(grep -c $'\tplayAll\t' "$H/mw/ca
 fresh
 reset_calls
 s=$(lum status --json)
-jcheck "status: v_minor 4, the desktop block before any sync" '.v == 1 and .v_minor == 4 and (.desktop | keys) == ["at","available","playing","portrait","settings","theme"]
+jcheck "status: the desktop block (since v_minor 4) before any sync" '.v == 1 and .v_minor >= 5 and (.desktop | keys) == ["at","available","playing","portrait","settings","theme"]
   and .desktop.portrait == false
   and .desktop.available == null and .desktop.playing == null and .desktop.at == null and .desktop.theme == "sakura"
   and .desktop.settings == {animated: true, pause_while_active: true, resume_after_idle: 5, while_active: "freeze"}' "$s"

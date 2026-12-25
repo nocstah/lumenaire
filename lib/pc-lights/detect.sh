@@ -26,8 +26,11 @@ DETECT_VERSION=1
 MODELS=${PCL_MODELS:-$PCL_LIB/models.json}
 # ORGB_LIST (the listing cache every real apply refreshes) is backend-openrgb.sh's.
 ORGB_JSON=$HOME/.config/OpenRGB/OpenRGB.json
-# OpenRGB's saved zone sizes (the GUI's "Resize" writes it; OpenRGB applies it
-# at start): where detect reads an addressable header's LED count from.
+# OpenRGB's saved zone sizes (the GUI's "Resize" writes them; OpenRGB applies
+# them at start): where detect reads an addressable header's LED count from.
+# 1.1 keeps them in Configuration.json, and renamed the file 1.0 had to
+# sizes.ors.bak: that one is history, and never read.
+ORGB_CONFIG=$HOME/.config/OpenRGB/Configuration.json
 ORGB_SIZES=$HOME/.config/OpenRGB/sizes.ors
 LIANLI_DROPINS=$HOME/.config/systemd/user/lianli-daemon.service.d
 PCL_SYSFS=/sys
@@ -136,6 +139,15 @@ detect_openrgb_parse() {
                 zones: ((.Zones // "") | toks), leds: ((.LEDs // "") | toks | length)})' "$1"
 }
 
+# detect_openrgb_config <Configuration.json>: the same as detect_openrgb_sizes
+# below, from what OpenRGB 1.1 saves; [] when the file is missing or broken.
+detect_openrgb_config() {
+  [[ -s $1 ]] || { echo '[]'; return 0; }
+  jq -c '[.controllers | arrays[] | objects | {name, location: (.location | strings) // "",
+      zones: [.zones | arrays[] | objects | {name, min: .leds_min, max: .leds_max, count: .leds_count}
+              | select([.min, .max, .count] | all(type == "number"))]}]' "$1" 2>/dev/null || echo '[]'
+}
+
 # detect_openrgb_sizes <sizes.ors>: the zone sizes OpenRGB saved, as one JSON
 # array [{name, location, zones: [{name, min, max, count}]}]; [] when the
 # file is missing or unreadable. The file is an OpenRGB profile
@@ -145,7 +157,7 @@ detect_openrgb_parse() {
 # its size, and a parse error drops the whole file (null size, never a guess).
 detect_openrgb_sizes() {
   [[ -s $1 ]] || { echo '[]'; return 0; }
-  python3 - "$1" <<'PY' 2>/dev/null || echo '[]'
+  python3 -I - "$1" <<'PY' 2>/dev/null || echo '[]'
 import json, struct, sys
 d = open(sys.argv[1], 'rb').read()
 out = []
@@ -509,7 +521,7 @@ detect_devices() {
 #             minus the model's default (so compile reproduces today's
 #             orientations), kept from the old profile once a role has one.
 #   openrgb:  board (+ board.argb for addressable headers, with the size
-#             OpenRGB saved in sizes.ors: source "openrgb", sure; without
+#             OpenRGB saved: source "openrgb", sure; without
 #             one, size null: never resized unless the user sets one), gpu, ram, peripherals
 #             (managed:false), Lian Li devices -> ignore.
 detect_roles() {
@@ -584,12 +596,16 @@ detect_roles() {
     | ([$O[] | select(.value.kind == "ram")]) as $rams
     | (if $board then [$board.value.zones // [] | to_entries[] | select(.value | test("ARGB|D_LED|ADD|JRAINBOW|Addressable"; "i")) | .key]
        else [] end) as $argb
-    # The header size, when OpenRGB saved one (sizes.ors): the same count
-    # on every addressable zone, each resizable (min != max) and non-zero.
+    # The header size, when OpenRGB saved one: the same count on every
+    # addressable zone, each resizable (min != max) and non-zero. A HID
+    # device can get another number at every boot, so its place only tells two
+    # boards of the same name apart, as in OpenRGB itself.
     | def normloc: gsub("\\s+"; " ");
       (if $board then
          ([$sz[0][] | select(.name == $board.value.name)]
-          | if $board.value.match.location != null then map(select((.location | normloc) == ($board.value.match.location | normloc))) else . end
+          | if $board.value.match.location == null then .
+            else map(select((.location | normloc) == ($board.value.match.location | normloc))) as $there
+              | if ($there | length) > 0 then $there else (map(.location) | unique) as $l | if ($l | length) == 1 then . else [] end end end
           | first) as $sd
          | if $sd == null then null
            else [$argb[] as $i | ($board.value.zones[$i]) as $zn
@@ -688,7 +704,7 @@ detect_cmd() {
   progress profile
   detect_devices "$d" "$old"
   # a file read, not a probe: done with --no-openrgb too, so the role holds
-  detect_openrgb_sizes "$ORGB_SIZES" >"$d/orgb-sizes.json"
+  { detect_openrgb_config "$ORGB_CONFIG"; detect_openrgb_sizes "$ORGB_SIZES"; } | jq -sc add >"$d/orgb-sizes.json"
   detect_roles "$d" "$old"
   detect_sensors_json "$d/devices.json" >"$d/sensors.json"
   detect_workarounds "$d" "$d/devices.json"

@@ -152,6 +152,7 @@ Controls.Popup {
                             text: String(row.modelData.label || "")
                             tone: row.modelData.danger ? "urgent" : "text"
                             wrapMode: Text.NoWrap
+                            elide: Text.ElideRight
                             Layout.fillWidth: true
                             Accessible.ignored: true
                         }

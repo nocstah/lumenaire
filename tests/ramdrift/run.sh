@@ -13,7 +13,8 @@
 #    stops the unit before OpenRGB and starts it after, with its params; its
 #    static colours are frame 0; a theme without drift, and the lights off,
 #    leave it stopped; render never touches it; a preview's restore and a
-#    detect probe start it again; a held openrgb.lock refuses OpenRGB.
+#    detect probe start it again; a held openrgb.lock refuses OpenRGB. One of
+#    our effects on the RAM (a scene) goes the same way.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
@@ -218,7 +219,37 @@ jq -e '.roles.ram == {"gradient": ["ff6a2a", "ff2a80", "9020d8", "ff4a9a"], "spa
 jq -e '[.. | objects | select(.shape?.path? == "/roles/ram" and .shape.value == "gradient" and .span.value == "across")] | length == 1' "$T/ed1" >/dev/null 2>&1 &&
   ok "editor: shows the drifting ram as a gradient" || bad "editor: the ram view: $(head -c 300 "$T/ed1")"
 grep -q systemctl "$H/stub.log" 2>/dev/null && bad "editor: touched a unit" || ok "editor: no unit touched"
-rm -f "$C/profile.json"
+
+# One of our effects on the RAM: a scene covers it. The apply writes its frame
+# 0, the unit moves on from there, and status --json counts it.
+mkdir -p "$C/themes/coals"
+flock -w 15 "$K/openrgb.lock" true    # (the stray animator above still sleeps on it)
+echo '{"v": 3, "palette": {"primary": "ff5a30", "secondary": "ff1a70"}, "scene": {"effect": "ember", "roles": ["ram"]}}' >"$C/themes/coals/theme.json"
+echo coals >"$C/scheme"; reset; rm -f "$K/ram-drift.json"
+eng apply-openrgb >/dev/null 2>"$T/err" || bad "effect: apply-openrgb failed: $(tail -2 "$T/err")"
+jq -e '.effect.effect == "ember" and .count == 2 and .fps <= 10 and .period == 20' "$K/ram-drift.json" >/dev/null 2>&1 &&
+  ok "effect: ram-drift.json has it" || bad "effect: ram-drift.json: $(cat "$K/ram-drift.json" 2>&1)"
+want=$(python3 -c "
+import json, sys; sys.path.insert(0, '$LIB'); import ramdrift
+f = ramdrift.frames(json.load(open('$K/ram-drift.json')), 2, 0.0)
+print(' '.join('-d %d -m direct -c %s' % (i, ','.join('%02X%02X%02X' % tuple(c) for c in s)) for i, s in enumerate(f)))")
+[[ -n $want ]] && grep -q -- "$want" "$H/stub.log" && ok "effect: the apply wrote its first frame" || bad "effect: RAM args differ from frame 0: $(grep -- '-d 0' "$H/stub.log" | head -c 300)"
+[[ $(tail -n1 "$H/stub.log") == "systemctl --user start --no-block lumenaire-ram-drift.service" ]] && ok "effect: the unit is started last" || bad "effect: $(tail -n1 "$H/stub.log")"
+eng status --json | jq -e '.lights_scene == {effect: "ember", theme: "coals", playing: 1, failed: []}' >/dev/null &&
+  ok "effect: status --json says it plays" || bad "effect: lights_scene $(eng status --json | jq -c .lights_scene)"
+[[ $(eng status 2>/dev/null | grep '^moving light') == "moving light: ember on 1 device" ]] && ok "effect: ... and status in words" || bad "effect: status: $(eng status 2>&1 | grep moving)"
+# As the panel runs it: with nothing replaced, only the modules this command loads.
+bare() { env -i HOME="$H" PATH="$PATH" "$engine" status --json 2>"$T/bare.err"; }
+bare | jq -e '.lights_scene == {effect: "ember", theme: "coals", playing: 1, failed: []}' >/dev/null && [[ ! -s $T/bare.err ]] &&
+  ok "effect: ... and as the panel runs it, without a word on stderr" || bad "effect: bare: $(bare | jq -c .lights_scene) $(head -c 300 "$T/bare.err")"
+mv "$H/.config/systemd/user/lumenaire-ram-drift.service" "$T/unit.bak"
+bare | jq -e '.lights_scene == {effect: "ember", theme: "coals", playing: 0, failed: [{role: "ram", reason: "the RAM helper isn\u0027t installed"}]}' >/dev/null && [[ ! -s $T/bare.err ]] &&
+  ok "effect: without the unit it says that it doesn't" || bad "effect: bare: $(bare | jq -c .lights_scene) $(head -c 300 "$T/bare.err")"
+[[ $(eng status 2>/dev/null | grep '^moving light') == "moving light: ember holds still: the RAM helper isn't installed" ]] &&
+  ok "effect: ... in words too" || bad "effect: status: $(eng status 2>&1 | grep moving)"
+mv "$T/unit.bak" "$H/.config/systemd/user/lumenaire-ram-drift.service"
+eng render coals 2>/dev/null | grep -q '^# ram light: ember .* over 2 sticks' && ok "effect: the render line" || bad "effect: no render line"
+rm -f "$C/profile.json"; echo drift >"$C/scheme"
 
 # ram-drift status
 eng ram-drift status >"$T/st" 2>&1

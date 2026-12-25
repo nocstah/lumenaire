@@ -9,7 +9,9 @@
 # Owner: WP4 (backends)
 # Public: be_lianli_{probe,detect,validate,build,render,apply,screens,kinds} be_lianli_bind
 #         lianli_lights lianli_screens write_lianli_rgb screens_config fetch_caps build_lianli apply_live_or_restart apply_lianli live_install daemon_call daemon_guarded push_lcd_brightness nudge_new_image_lcds usb_serial_map thermal_alert_json apply_scheme_screens follow_usb_moves rewrite_config start_daemon_checked daemon_stop daemon_start missed_devices
+#         lianli_screens_tick lianli_screens_named (a stopped video); constant SCREENS_STOPPED;
 #         lianli_effect_plan lianli_effect_requests lianli_screen_plan daemon_guarded_batch daemon_guard_json (the theme preview);
+#         daemon_settled (the daemon has worked off what it was sent); the moving light is in loops.sh;
 #         constants rgb_jq brightness_jq LIANLI_RGB_JQ LIANLI_EFFECT_REQ_JQ DAEMON_BATCH_TIMEOUT; state LIVE_ERR SCREENS_RESET
 # The whole engine is checked from bin/pc-lights; checked alone, a module
 # can't see the globals it shares with the core, hence the disables.
@@ -36,17 +38,21 @@ daemon_call() {
 # guard copied from GetDaemonInfo: {client_version: <daemon version>,
 # protocol_version, instance_id}. It is a compatibility stamp, not a secret
 # (lianli-shared daemon.rs WriteGuard); instance_id changes on every daemon
-# restart, so it is read fresh for each write. Requests travel via files:
-# a whole config is too big for a jq --argjson argument.
+# restart, so it is read fresh for each write. Requests travel via files, never
+# as an argument: a whole config or a light loop (400 KB) is too big for one.
+#
+# daemon_wrap <guard> <request file>: the guarded request, in $TMP/guarded.json.
+# The daemon reads one line per request, and a line break in JSON is only ever
+# layout, so the request goes in as it is, without them.
+daemon_wrap() {
+  { printf '{"method":"Guarded","params":{"guard":%s,"request":' "$1"; tr -d '\n' <"$2"; printf '}}\n'; } >"$TMP/guarded.json"
+}
 LIVE_ERR=
 daemon_guarded() {
-  local req=$1 info resp
+  local req=$1 guard resp
   LIVE_ERR=
-  info=$(daemon_call '{"method":"GetDaemonInfo"}' 2>/dev/null) || { LIVE_ERR=transport; return 1; }
-  jq -e '.status == "ok" and (.data.capabilities | index("guarded_writes"))' <<<"$info" >/dev/null 2>&1 ||
-    { LIVE_ERR=transport; return 1; }
-  jq -nc --argjson i "$(jq -c '.data | {client_version: .version, protocol_version, instance_id}' <<<"$info")" \
-    --slurpfile r "$req" '{method: "Guarded", params: {guard: $i, request: $r[0]}}' >"$TMP/guarded.json"
+  guard=$(daemon_guard_json) || { LIVE_ERR=transport; return 1; }
+  daemon_wrap "$guard" "$req"
   # -t: after sending, keep waiting up to 60 s for the reply (default 0.5 s).
   resp=$(timeout 90 socat -t 60 - "UNIX-CONNECT:$SOCK" <"$TMP/guarded.json" 2>/dev/null) || { LIVE_ERR=transport; return 1; }
   if jq -e '.status == "ok"' <<<"$resp" >/dev/null 2>&1; then return 0; fi
@@ -73,17 +79,19 @@ daemon_guard_json() {
 # sent), else 0 however many requests failed.
 DAEMON_BATCH_TIMEOUT=10
 daemon_guarded_batch() {
-  local reqs=$1 out=$2 guard line resp i=0 reread= lines=()
+  local reqs=$1 out=$2 guard f resp i=0 reread="" d=$TMP/gb files=()
   LIVE_ERR=
   : >"$out"
-  mapfile -t lines < <(grep -v '^[[:space:]]*$' "$reqs" 2>/dev/null || true)
-  (( ${#lines[@]} )) || return 0
+  rm -rf "$d"; mkdir -p "$d"
+  grep -v '^[[:space:]]*$' "$reqs" 2>/dev/null | split -l 1 -a 5 - "$d/r" || true
+  for f in "$d"/r*; do [[ -f $f ]] && files+=("$f"); done
+  (( ${#files[@]} )) || return 0
   guard=$(daemon_guard_json) || { LIVE_ERR=transport; return 1; }
   : >"$TMP/gb-raw.tsv"
-  for line in "${lines[@]}"; do
+  for f in "${files[@]}"; do
     while :; do
-      jq -nc --argjson g "$guard" --argjson r "$line" '{method: "Guarded", params: {guard: $g, request: $r}}' >"$TMP/gb-req.json"
-      resp=$(timeout "$DAEMON_BATCH_TIMEOUT" socat -t 5 - "UNIX-CONNECT:$SOCK" <"$TMP/gb-req.json" 2>/dev/null | head -n1) || resp=
+      daemon_wrap "$guard" "$f"
+      resp=$(timeout "$DAEMON_BATCH_TIMEOUT" socat -t 5 - "UNIX-CONNECT:$SOCK" <"$TMP/guarded.json" 2>/dev/null | head -n1) || resp=
       if [[ -z $reread && $resp != *'"status":"ok"'* ]] &&
          { [[ -z $resp ]] || jq -e '.message // "" | test("authori|guard|instance"; "i")' <<<"$resp" >/dev/null 2>&1; }; then
         reread=1
@@ -95,13 +103,31 @@ daemon_guarded_batch() {
     printf '%s\t%s\n' "$i" "${resp:-null}" >>"$TMP/gb-raw.tsv"
     i=$((i + 1))
   done
-  jq -nc --rawfile raw "$TMP/gb-raw.tsv" --slurpfile q <(printf '%s\n' "${lines[@]}") '
+  jq -nc --rawfile raw "$TMP/gb-raw.tsv" --slurpfile q <(cat "${files[@]}") '
     [$raw | split("\n")[] | select(length > 0) | split("\t") | (try (.[1:] | join("\t") | fromjson) catch null)] as $r
     | range(0; $q | length) as $i | $q[$i] as $req | ($r[$i] // null) as $resp
     | {i: $i, method: $req.method, device_id: ($req.params.device_id // null), zone: ($req.params.zone // null),
        ok: (($resp | objects | .status) == "ok"),
        error: (if ($resp | objects | .status) == "ok" then null
                else (($resp | objects | .message) // "no reply from lianli-daemon") end)}' >"$out"
+}
+
+# daemon_settled: wait until the daemon has worked off every config it was sent.
+# It answers a SetConfig (or SetLcdMedia) at once and applies it later, from
+# its main loop, so whatever is sent straight after can be painted over by the
+# saved look. Brightness goes through that same queue and is answered from the
+# loop itself: asked for a screen there is not, it changes nothing and comes
+# back once all before it is done. 1 = it never answered (busy for 20 s, or gone).
+DAEMON_SETTLE_TRIES=5
+daemon_settled() {
+  local n
+  echo '{"method":"SetLcdBrightness","params":{"device_id":"lumenaire:nothing","brightness":100}}' >"$TMP/req-settle.json"
+  for (( n = 0; n < DAEMON_SETTLE_TRIES; n++ )); do
+    daemon_guarded "$TMP/req-settle.json" && return 0
+    # "expired" and "not confirmed": the loop was busy for 3-4 s. Ask again.
+    [[ $LIVE_ERR =~ expired|"not confirmed" ]] || break
+  done
+  [[ $LIVE_ERR == *"not found"* ]]
 }
 
 # Send the built scratch config (and template file) to the running daemon.
@@ -130,17 +156,30 @@ missed_devices() {
 # again rather than a daemon restart.
 # A live config reload saves each screen's brightness but never sends it to
 # the panel (2026-09-25: "off screens" left all 7 at full brightness while the
-# daemon's own GetConfig said 0), so send SetLcdBrightness to every screen
-# ourselves: once right after the reload, and once more after the streams
-# restart (about 2 s apart, up to ~5 s), in case a panel re-init resets it.
+# daemon's own GetConfig said 0), so send SetLcdBrightness ourselves: once right
+# after the reload, and once more after the streams restart (about 2 s apart, up
+# to ~5 s), in case a panel re-init resets it.
+# Only to a screen that needs it: each of these makes the daemon stop a video
+# and begin it again (2026-12-25), and a screen keeps what it had been sent
+# before. Three starts in seven seconds left so much of a light video waiting in
+# the panel that the daemon gave up on it 30 s later. The daemon's telemetry
+# says what it last sent each screen; one it says nothing about gets it.
 # Best effort: a failure is logged, never fatal.
 LCD_BRIGHTNESS_SETTLE=5
+LCD_WAITED=1   # 0: push_lcd_brightness had nothing to send, so it didn't wait either
 push_lcd_brightness() {
   local n
-  jq -c '.lcds[]? | select(.serial | type == "string")
-    | {method: "SetLcdBrightness", params: {device_id: .serial, brightness: (.brightness // 100)}}' \
+  LCD_WAITED=0
+  daemon_call '{"method":"GetTelemetry"}' >"$TMP/lcd-bri-now.json" 2>/dev/null || true
+  jq -c --rawfile now "$TMP/lcd-bri-now.json" '
+    ((try ($now | fromjson | .data.lcd_brightness | objects) catch null) // {}) as $b
+    | .lcds[]? | select(.serial | type == "string")
+    | (.brightness // 100) as $want
+    | select($b[.serial] as $h | ($h | type) != "object" or $h.brightness != $want or $h.pending == true or $h.error != null)
+    | {method: "SetLcdBrightness", params: {device_id: .serial, brightness: $want}}' \
     "$CFG_LIVE" >"$TMP/lcd-bri.jsonl" 2>/dev/null || return 0
   [[ -s $TMP/lcd-bri.jsonl ]] || return 0
+  LCD_WAITED=1
   for n in 1 2; do
     (( n == 1 )) || sleep "$LCD_BRIGHTNESS_SETTLE"
     if ! daemon_guarded_batch "$TMP/lcd-bri.jsonl" "$TMP/lcd-bri.out"; then
@@ -159,7 +198,8 @@ push_lcd_brightness() {
 # never sent again (a video recovers on its next frame). Re-sending the same
 # entry is a no-op (the daemon sees no change), so nudge each such screen:
 # SetLcdMedia with the orientation turned 90°, then the real entry. Run after
-# the streams settle (push_lcd_brightness waits for that). Best effort.
+# the streams settle (push_lcd_brightness waits for that, when it has anything
+# to send). Best effort.
 LCD_NUDGE_GAP=3
 nudge_new_image_lcds() {
   local old=$TMP/built-from.json new=$TMP/work-config.json e turn f=$TMP/nudge-req.json
@@ -168,6 +208,7 @@ nudge_new_image_lcds() {
     ([$o[0].lcds[]? | {(.serial // ""): .type}] | add // {}) as $was
     | .lcds[]? | select(.type == "image" and (.serial | type == "string")
                         and ($was[.serial] // "image") != "image")' "$new" >"$TMP/nudge.jsonl" 2>/dev/null || return 0
+  if [[ -s $TMP/nudge.jsonl && $LCD_WAITED == 0 ]]; then sleep "$LCD_BRIGHTNESS_SETTLE"; fi
   while IFS= read -r e; do
     [[ -n $e ]] || continue
     for turn in 90 0; do
@@ -184,6 +225,7 @@ nudge_new_image_lcds() {
 apply_live_or_restart() {
   local what=$1 since journal try; shift
   build_lianli "$@"
+  rm -f "$SCREENS_STOPPED"   # the reload begins every stopped video again
   since=$(date '+%Y-%m-%d %H:%M:%S')
   if live_install; then
     # The daemon persists a SetConfig at once, but applies it from its main
@@ -200,11 +242,13 @@ apply_live_or_restart() {
         RUN_FALLBACK=1; progress "restarting daemon"
         daemon_stop
         start_daemon_checked "$what"
+        [[ $what != lights ]] || lianli_loops_apply restarted || true
         return 0
       fi
       sleep 1; waited=$((waited + 1))
     done
     log "applied live (no daemon restart)"
+    [[ $what != lights ]] || lianli_loops_apply || true
     push_lcd_brightness
     nudge_new_image_lcds
     [[ $what == lights ]] || return 0
@@ -219,6 +263,7 @@ apply_live_or_restart() {
       progress "retrying wireless"
       since=$(date '+%Y-%m-%d %H:%M:%S')
       daemon_guarded "$TMP/req-cfg.json" || break
+      lianli_loops_missed || true
     done
     log "some device may still be missing its lighting (weak RF); it keeps its previous look"
     return 0
@@ -228,6 +273,7 @@ apply_live_or_restart() {
   RUN_FALLBACK=1; progress "restarting daemon"
   apply_lianli "$@"
   start_daemon_checked "$what"
+  [[ $what != lights ]] || lianli_loops_apply restarted || true
 }
 
 # Replace $CFG (a scratch copy while building) with the output of a jq filter,
@@ -255,6 +301,7 @@ rewrite_config() {
 # Build a new config (and template file) against scratch copies while the
 # daemon keeps running: "$@" is the builder (write_lianli_rgb, screens_config).
 build_lianli() {
+  [[ -f $CFG_LIVE ]] || die "lian-li-linux has written no config yet ($CFG_LIVE): open its app once, then try again"
   cp "$CFG_LIVE" "$TMP/built-from.json"
   if [[ -f $TPL_LIVE ]]; then cp "$TPL_LIVE" "$TMP/built-from-tpl.json"; else echo '{"templates":[]}' >"$TMP/built-from-tpl.json"; fi
   cp "$TMP/built-from.json" "$TMP/work-config.json"
@@ -382,6 +429,20 @@ brightness_jq='
   def theme_brightness($sc): if $scr == "off" then {brightness: 0}
     elif $sc.brightness != null then {brightness: $sc.brightness} else {} end;'
 
+# lianli_template <theme folder> <file>: a theme's screen template as the
+# daemon gets it: its own files by their absolute path. Fails on one the
+# engine can't read; omarchy.sh asks that before it pairs with a stranger's.
+# shellcheck disable=SC2016 # jq, not shell
+lianli_template() {
+  jq --arg root "$1" '
+    def abs: if . == null or startswith("/") then . else $root + "/" + . end;
+    .background.path |= abs
+    | .widgets |= map(.kind.font.path |= abs
+        | reduce ("numbers_font", "axis_label_font") as $f (.; if .kind[$f].path then .kind[$f].path |= abs else . end)
+        | if .kind.path then .kind.path |= abs else . end)
+    | del(.widgets[].kind.font | select(.path == null))' "$1/$2"
+}
+
 # Apply the theme's "screens" (media per LCD, keyed by USB serial) and
 # install its "templates" into lcd_templates.json, into $CFG/$TPL_FILE (the
 # scratch copies build_lianli points them at). $1 = the EFF (default: the
@@ -422,17 +483,42 @@ apply_scheme_screens() {
   while IFS= read -r t; do
     [[ -n $t ]] || continue
     [[ -f $root/$t ]] || die "theme template $root/$t not found"
-    jq --arg root "$root" '
-      def abs: if . == null or startswith("/") then . else $root + "/" + . end;
-      .background.path |= abs
-      | .widgets |= map(.kind.font.path |= abs | if .kind.path then .kind.path |= abs else . end)
-      | del(.widgets[].kind.font | select(.path == null))' "$root/$t" >"$TMP/newtpl.json"
+    lianli_template "$root" "$t" >"$TMP/newtpl.json"
     jq --slurpfile n "$TMP/newtpl.json" '.templates = ([.templates[] | select(.id != $n[0].id)] + $n)' "$tf" >"$TMP/tpl.json"
     [[ -s $TMP/tpl.json ]] || die "template merge produced an empty file"
     cp "$TMP/tpl.json" "$tf"
   done < <(jq -r '.templates[]?' "$sf")
   # Every screen is back on its "path": the clip rotation starts over (after the apply).
   SCREENS_RESET=1
+}
+
+# screens_back <eff>: for "undo". $SCREENS_BACK is what bin/lumenaire kept
+# before the change (before.json): every screen <eff> does not set itself gets
+# its entry back, unless the file it showed is gone, and with it a template
+# that was replaced since.
+screens_back() {
+  local map p
+  map=$(usb_serial_map)
+  while IFS= read -r p; do
+    if [[ -n $p && ! -f $p ]]; then printf '%s\n' "$p"; fi
+  done < <(jq -r '.lcds[]? | objects | .path | strings' "$SCREENS_BACK") | jq -R . | jq -s . >"$TMP/back-gone.json"
+  jq --slurpfile s "$1" --slurpfile m "$map" --slurpfile gone "$TMP/back-gone.json" --slurpfile c "$CFG" "$USB_MOVED_JQ"'
+    ([$c[0].lcds[].serial]) as $now | ($m[0] // {}) as $paths
+    | ([$s[0].screens[]? | .serial | ., ($paths[.] // empty)]) as $own
+    | .screens as $was
+    | [.lcds[]? | objects | select(.serial | type == "string") | .serial |= usb_moved($now)
+       | select((.serial as $i | $own | index($i)) == null)
+       | select(.path == null or ((.path as $p | $gone[0] | index($p)) == null))
+       | if $was == "off" then del(.brightness) else . end]' "$SCREENS_BACK" >"$TMP/back.json" || return 0
+  rewrite_config --slurpfile b "$TMP/back.json" --arg scr "$(screens_state)" '
+    (reduce $b[0][] as $o ({}; .[$o.serial] = $o)) as $was
+    | .lcds |= map(if $was[.serial] then $was[.serial] + (if $scr == "off" then {brightness: 0} else {} end) else . end)'
+  [[ -f $TPL_FILE ]] || echo '{"templates":[]}' >"$TPL_FILE"
+  jq --slurpfile b "$TMP/back.json" --slurpfile k "$SCREENS_BACK" '
+    ([$b[0][] | .template_id | strings]) as $ids
+    | ([($k[0].templates // [])[] | objects | select(.id as $i | $ids | index($i))]) as $t
+    | .templates = ([(.templates // [])[] | select(.id as $i | ($t | map(.id) | index($i)) == null)] + $t)' "$TPL_FILE" >"$TMP/tpl.json"
+  if [[ -s $TMP/tpl.json ]]; then cp "$TMP/tpl.json" "$TPL_FILE"; fi
 }
 
 # Heat warning: the daemon's thermal_alert repaints all Lian Li gear one colour
@@ -542,40 +628,98 @@ be_lianli_bind() {
 # builds the very same device entries: moved here verbatim from
 # write_lianli_rgb, which tests/golden/run.sh proves byte for byte. Inputs:
 # $c (GetRgbCapabilities), $s (the EFF), $ta (thermal_alert), $bind
-# (be_lianli_bind), $state (on|off).
+# (be_lianli_bind), $still (what effects.py painted, loops.sh; or nothing),
+# $state (on|off).
+#
+# A role's value is a colour (or one per fan), {mode, colors, speed, direction,
+# brightness} for an effect built into the device, or a painted device's
+# colours LED by LED. What a built-in effect takes (how many colours, which
+# directions) differs per device and even per part of it, so the daemon's own
+# region_parameters decide, not a list of ours.
 # shellcheck disable=SC2016 # jq, not shell
 LIANLI_RGB_JQ='
     ($s[0] // {}) as $sc
     | ($bind[0] // {}) as $bind
+    | ($still[0] // {}) as $still
     | (.rgb.devices // []) as $old
     | .thermal_alert = $ta[0]
     | .rgb = (.rgb // {enabled: true, openrgb_server: false, openrgb_port: 6743})
+    # "RGB sync" in the Lian Li app draws one effect over the wireless lights,
+    # whatever is saved for each: with it on, not even Off would reach them.
+    | (if .rgb.merge_lighting.enabled? == true then .rgb.merge_lighting.enabled = false else . end)
     | .rgb.devices = [ ($c[0].data // $c[0])[]
         | (.device_name // .name // "") as $name
         | (($bind[.device_id] // {}) | if .role != null then . else {} end) as $b
         | .device_id as $id
         | if $state == "on" and $b.role == "ignore" then empty
           elif $state == "on" and $b.managed == false then ($old[] | select(.device_id == $id))
+          # Painted (a gradient, or the first frame of a loop): no regions, or
+          # the daemon would draw those instead.
+          elif $state == "on" and $still[$id] != null then
+            {device_id, mb_rgb_sync: false,
+             zones: [ $still[$id].zones | to_entries[]
+               | {zone_index: .key, swap_lr: false, swap_tb: false,
+                  effect: {mode: "Direct", colors: .value, speed: 2, brightness: 4, disabled: false}} ]}
           else
           ($sc + ($sc._roles[$b.role // ""] // {})) as $sc
+          | . as $cap
           # TL Static takes colors[fan] per fan (unfilled slots fall back to the
           # renderer defaults, which showed as green/blue fans), so fill all 4.
           # A list gives one colour per fan in the group (fan 1..4; the last one
           # repeats for fans beyond the list): e.g. a bright-to-dark column.
           | def static($hex): (if ($hex | type) == "array" then [$hex[] | rgb] else [$hex | rgb] end) as $l
               | {mode: "Static", colors: [range(0; 4) as $i | $l[[$i, ($l | length) - 1] | min]], speed: 2, brightness: 4, disabled: false};
+          # What this device can do on one part of it ("All", "Top", "Segment1");
+          # null: the daemon does not list that effect there.
+          def takes($scope; $mode): first($cap.region_parameters[]? | select(.scope == $scope) | .effects[]? | select(.mode == $mode)) // null;
+          # An effect built into the device, its colours fitted: repeated up to
+          # the least it takes, cut at the most. One it has not (a theme from
+          # another PC) becomes a still colour, marked for lianli_mode_notes.
+          def builtin($v; $scope): takes($scope; $v.mode) as $p
+            | ([$v.colors // [] | .[] | rgb] | if length == 0 then [[255, 255, 255]] else . end) as $l | ($l | length) as $n
+            | def each_fan: [range(0; 4) as $i | $l[[$i, $n - 1] | min]];
+              if $p == null and any($cap.region_parameters[]?; .scope == $scope) then
+                {mode: "Static", colors: each_fan, speed: 2, brightness: ($v.brightness // 4), disabled: false, _no_mode: $v.mode}
+              else
+                {mode: $v.mode,
+                 colors: (if $p == null then $l elif $p.per_fan_colors then each_fan
+                          elif $n < $p.min_colors then [range(0; $p.min_colors) as $i | $l[$i % $n]]
+                          else $l[:[$p.max_colors, 1] | max] end),
+                 speed: ($v.speed // 2), brightness: ($v.brightness // 4),
+                 direction: ($v.direction // "Clockwise" | . as $d | ($p.directions // []) as $can
+                             | if ($can | length) == 0 or ($can | index($d)) then $d else $can[0] end),
+                 disabled: false} end;
+          def light($v; $scope): if ($v | type) == "object" then builtin($v; $scope) else static($v) end;
+          # A Strimer strand by strand. All strands are written, always: the
+          # daemon turns a missing one into a rainbow. A whole cable set to an
+          # effect only strands have needs none of this: the daemon gives a saved
+          # one to every strand itself (it does not for a preview request).
+          def strands: $sc.strimers.strands | arrays // [];
+          def strand_regions: [strands[]] as $l
+            | [$cap.effect_regions[]? | select(startswith("Segment"))] as $seg
+            | if ($l | length) == 0 then [] else
+                [range(0; $seg | length) as $i | $seg[$i] as $scope
+                 | {effect: (builtin($l[[$i, ($l | length) - 1] | min]; $scope) + {scope: $scope}), flip: false}] end;
           def on_effect:
             if test("Strimer") then
-              {mode: $sc.strimers.mode, colors: [$sc.strimers.colors[] | rgb], speed: $sc.strimers.speed,
-               brightness: ($sc.strimers.brightness // 4), direction: $sc.strimers.direction, disabled: false}
-            elif test("HydroShift|Universal Screen") then static($sc.rings)
-            else static($sc.fans.bottom)
+              (first(strands[]) // null) as $first
+              | if $first != null then builtin($first; "Segment1")
+                elif ($sc.strimers.colors | length) != 6
+                     or (any($cap.region_parameters[]?; .scope == "All") and takes("All"; $sc.strimers.mode) == null
+                         and takes("Segment1"; $sc.strimers.mode) == null) then
+                  builtin($sc.strimers; if takes("All"; $sc.strimers.mode) == null and takes("Segment1"; $sc.strimers.mode) != null
+                                        then "Segment1" else "All" end)
+                # Six colours: what a theme has always had, and every effect takes.
+                else {mode: $sc.strimers.mode, colors: [$sc.strimers.colors[] | rgb], speed: $sc.strimers.speed,
+                      brightness: ($sc.strimers.brightness // 4), direction: $sc.strimers.direction, disabled: false} end
+            elif test("HydroShift|Universal Screen") then light($sc.rings; "All")
+            else light($sc.fans.bottom; "All")
             end;
           # The wired TL receivers are the same fans seen over USB (V1 dongle) and
           # drive no visible LEDs, so "on" leaves them to the RF path.
           def tl_regions:
-            [ {effect: (static($sc.fans.top) + {scope: "Top"}), flip: false},
-              {effect: (static($sc.fans.bottom) + {scope: "Bottom"}), flip: false} ];
+            [ {effect: (light($sc.fans.top; "Top") + {scope: "Top"}), flip: false},
+              {effect: (light($sc.fans.bottom; "Bottom") + {scope: "Bottom"}), flip: false} ];
           # A bound device picks its effect by role (a name on_effect maps to
           # that class); inner/outer regions go to fan roles whose device has
           # Top/Bottom scopes. Unbound: by device name, as before.
@@ -592,9 +736,29 @@ LIANLI_RGB_JQ='
                            else
                              ($ename | on_effect)
                            end)} ]}
-          + (if $state == "on" and $tl then {regions: tl_regions} else {} end)
+          + (if $state != "on" then {} elif $tl then {regions: tl_regions}
+             elif $ename | test("Strimer") then (strand_regions | if length > 0 then {regions: .} else {} end)
+             else {} end)
           end ]
       + [ $old[] | select(.device_id as $d | [($c[0].data // $c[0])[].device_id] | index($d) | not) ]'
+
+# lianli_rgb <state> <eff or /dev/null> <still.json or /dev/null>: that filter
+# on $CFG, with $TMP/{caps,alert,bind}.json. An apply and the preview both come
+# through here, so they can't differ.
+lianli_rgb() {
+  rewrite_config --slurpfile c "$TMP/caps.json" --slurpfile s "$2" --slurpfile ta "$TMP/alert.json" \
+    --slurpfile bind "$TMP/bind.json" --slurpfile still "$3" --arg state "$1" "$rgb_jq$LIANLI_RGB_JQ"
+  if grep -q '"_no_mode"' "$CFG"; then lianli_mode_notes; fi
+}
+# Say which effects a device hasn't got, and drop the marks.
+lianli_mode_notes() {
+  local line
+  while IFS= read -r line; do log "$line"; done < <(jq -r --slurpfile b "$TMP/bind.json" '
+    [.rgb.devices[] | (($b[0][.device_id] // {}).role // "a Lian Li device") as $who
+     | (.regions[]?.effect, .zones[]?.effect) | ._no_mode | strings
+     | "\($who) has no \"\(.)\" effect built in; it shows a still colour"] | unique[]' "$CFG")
+  rewrite_config 'del(.rgb.devices[] | (.regions[]?, .zones[]?).effect._no_mode)'
+}
 
 # Rewrite .rgb and .thermal_alert (and, for "on", the screens and templates)
 # for $state from $TMP/caps.json, into $CFG/$TPL_FILE: scratch copies, via
@@ -611,57 +775,88 @@ write_lianli_rgb() {
   [[ $state == on ]] && sf=${2:-$(scheme_file)}
   thermal_alert_json "$state" "$sf" >"$TMP/alert.json"
   be_lianli_bind
-  rewrite_config --slurpfile c "$TMP/caps.json" --slurpfile s "${sf:-/dev/null}" \
-    --slurpfile ta "$TMP/alert.json" --slurpfile bind "$TMP/bind.json" --arg state "$state" "$rgb_jq$LIANLI_RGB_JQ"
-  [[ $state == on ]] && apply_scheme_screens "$sf"
+  lianli_paint "$sf" "$TMP/paint"
+  if jq -e '.rgb.merge_lighting.enabled? == true' "$CFG" >/dev/null 2>&1; then
+    log "RGB sync is on in the Lian Li app and draws over the lights; this turns it off"
+  fi
+  lianli_rgb "$state" "${sf:-/dev/null}" "$PAINT_STILL"
+  if [[ $state == on ]]; then
+    apply_scheme_screens "$sf"
+    if [[ -n ${SCREENS_BACK:-} ]]; then screens_back "$sf"; fi
+  fi
   return 0
 }
 
 # ---- the theme preview's Lian Li plan (plan §1.5) ----------------------------
-# lianli_effect_plan <eff> <base.json> <out-devices.json> <out-requests.jsonl> [force.json] [from-config.json]
+# lianli_effect_plan <eff> <base.json> <out-devices.json> <out-requests.jsonl> [force.json] [from-config.json] [playing.json]
 # The .rgb.devices "on" would write for <eff>, built exactly as
 # write_lianli_rgb builds them (LIANLI_RGB_JQ, one GetRgbCapabilities, the
 # profile binding) on a scratch copy of <from-config> (default CFG_LIVE),
 # without the screens and with the heat alert left as it is; then the
-# SetRgbEffect requests that turn <base.json> (a .rgb.devices list: what the
-# case shows now) into it. Pure: scratch files and read-only daemon calls.
+# requests that turn <base.json> (a .rgb.devices list: what the case shows
+# now) into it. Its loops are left in $TMP/pv-paint (loops.sh). <playing.json>
+# {device_id: ...} names the devices that play a loop now: one that has none in
+# <eff> is sent whole, since only that stops a loop. Pure: scratch files and
+# read-only daemon calls.
 lianli_effect_plan() {
-  local eff=$1 base=$2 out=$3 reqs=$4 force=${5:-/dev/null} from=${6:-$CFG_LIVE}
+  local eff=$1 base=$2 out=$3 reqs=$4 force=${5:-/dev/null} from=${6:-$CFG_LIVE} playing=${7:-/dev/null}
   cp "$from" "$TMP/pv-config.json"
   CFG=$TMP/pv-config.json
   fetch_caps 1
   jq -c '.thermal_alert // null' "$TMP/pv-config.json" >"$TMP/alert.json"
   be_lianli_bind
-  rewrite_config --slurpfile c "$TMP/caps.json" --slurpfile s "$eff" \
-    --slurpfile ta "$TMP/alert.json" --slurpfile bind "$TMP/bind.json" --arg state on "$rgb_jq$LIANLI_RGB_JQ"
+  lianli_paint "$eff" "$TMP/pv-paint"
+  lianli_rgb on "$eff" "$PAINT_STILL"
   CFG=$CFG_LIVE
   jq '.rgb.devices // []' "$TMP/pv-config.json" >"$out"
+  if [[ -s $playing ]]; then
+    jq -nc --slurpfile f "$force" --slurpfile p "$playing" --slurpfile x <(cat "$TMP/pv-paint/index.json" 2>/dev/null || echo '[]') '
+      ($f[0] // []) + (($p[0] | keys) - [$x[0][].device_id]) | unique' >"$TMP/pv-stop.json"
+    force=$TMP/pv-stop.json
+  fi
   lianli_effect_requests "$out" "$base" "$force" >"$reqs"
 }
 
-# lianli_effect_requests <devices.json> <base.json> [force.json]: one
-# SetRgbEffect a line for every zone or region of <devices> that differs
-# from <base> (/dev/null: every one), and for every zone or region of the
-# device ids listed in <force>. A device with regions (TL fans: Top/Bottom)
-# sends one per region on zone 0, the region's effect carrying its scope;
-# any other device one per zone, on its zone_index.
+# lianli_effect_requests <devices.json> <base.json> [force.json]: one request a
+# line for every zone or region of <devices> that differs from <base>
+# (/dev/null: every one), and for every zone or region of the device ids listed
+# in <force>. A device with regions (TL fans: Top/Bottom; a Strimer's strands)
+# sends one SetRgbEffect per region on zone 0, the region's effect carrying its
+# scope; any other device one per zone, on its zone_index; a painted zone is a
+# SetRgbDirect. Regions and zones don't mix: a device that goes from one to the
+# other is sent whole. The daemon saves a config with every default spelled out,
+# so the two are compared that way. A Strimer set as a whole to an effect only
+# its strands have gets one request per strand: the daemon spreads a saved one
+# over them, but refuses it here ("unsupported whole-Strimer RGB mode").
 # shellcheck disable=SC2016 # jq, not shell
 LIANLI_EFFECT_REQ_JQ='
+  def full: {speed: 2, brightness: 4, direction: "Clockwise", scope: "All", disabled: false} + .;
+  def same($a; $b): ($a | objects | full) == ($b | objects | full);
+  def regional: (.regions | type) == "array" and (.regions | length) > 0;
+  def in_scope($cap; $scope; $mode): any($cap.region_parameters[]? | select(.scope == $scope) | .effects[]?; .mode == $mode);
   (($b[0] // []) | map({key: .device_id, value: .}) | from_entries) as $base
+  | ([($c[0].data // $c[0] // [])[]? | {key: .device_id, value: .}] | from_entries) as $caps
   | (($f[0] // []) | map(strings)) as $force
   | ($n[0] // [])[] | . as $d | ($base[$d.device_id] // null) as $o
-  | ($force | index($d.device_id) != null) as $all
-  | if ($d.regions | type) == "array" and ($d.regions | length) > 0 then
-      $d.regions | to_entries[]
-      | select($all or $o == null or (($o.regions // [])[.key] // null) != .value)
+  | ($o == null or ($force | index($d.device_id)) != null or ($o | regional) != ($d | regional)) as $all
+  | if regional then
+      .regions | to_entries[]
+      | select($all or ([same($o.regions[.key].effect; .value.effect)] != [true]))
       | {method: "SetRgbEffect", params: {device_id: $d.device_id, zone: 0, effect: .value.effect}}
     else
       ($d.zones // [])[] | . as $z
-      | select($all or $o == null or ([($o.zones // [])[] | select(.zone_index == $z.zone_index)] | first) != $z)
-      | {method: "SetRgbEffect", params: {device_id: $d.device_id, zone: $z.zone_index, effect: $z.effect}}
+      | select($all or ([same(first($o.zones[]? | select(.zone_index == $z.zone_index)) | .effect; $z.effect)] != [true]))
+      | if $z.effect.mode == "Direct" then
+          {method: "SetRgbDirect", params: {device_id: $d.device_id, zone: $z.zone_index, colors: $z.effect.colors}}
+        elif $caps[$d.device_id] | in_scope(.; "Segment1"; $z.effect.mode) and (in_scope(.; "All"; $z.effect.mode) | not) then
+          $caps[$d.device_id].effect_regions[]? | select(startswith("Segment"))
+          | {method: "SetRgbEffect", params: {device_id: $d.device_id, zone: $z.zone_index, effect: ($z.effect + {scope: .})}}
+        else {method: "SetRgbEffect", params: {device_id: $d.device_id, zone: $z.zone_index, effect: $z.effect}} end
     end'
 lianli_effect_requests() {
-  jq -nc --slurpfile n "$1" --slurpfile b "$2" --slurpfile f "${3:-/dev/null}" "$LIANLI_EFFECT_REQ_JQ"
+  # An apply and a plan have read the capabilities; a preview that ends has not.
+  [[ -s $TMP/caps.json ]] || daemon_call '{"method":"GetRgbCapabilities"}' >"$TMP/caps.json" || true
+  jq -nc --slurpfile n "$1" --slurpfile b "$2" --slurpfile f "${3:-/dev/null}" --slurpfile c "$TMP/caps.json" "$LIANLI_EFFECT_REQ_JQ"
 }
 
 # ---- the theme preview's screens part (screens plan §3.1) --------------------
@@ -770,11 +965,81 @@ screens_config() {
                        then . + theme_brightness($sc) else . end))'
 }
 
+# lianli_screens_back <theme>: an "undo" with the lights off: only the screens.
+lianli_screens_back() {
+  if backend_skipped lianli; then return 0; fi
+  if ! systemctl --user is-active -q lianli-daemon; then
+    log "lianli-daemon is not running: the screens keep what they show"; return 0
+  fi
+  THEME=$1
+  apply_live_or_restart screens screens_back "$(scheme_file)"
+  THEME=
+}
+
 lianli_screens() {
   local state=$1
   if backend_skipped lianli; then log "lianli: skipped ($(jq -r '.message // .state' <<<"${BE_STATE[lianli]}"))"; return 0; fi
   [[ $state == on ]] && validate_theme "$(theme_name)"
   be_lianli_screens "$state"
+}
+
+# ---- a screen whose video stopped -----------------------------------------------
+# lianli-daemon gives up on a video when the screen doesn't take the next piece
+# within 30 s ("LCD buffer did not drain; stopping H.264 playback"), and leaves
+# the last picture standing until something makes it load the media again. Its
+# RetryMedia starts just the screens that stopped: no config is written, the
+# others play on. So the per-minute tick asks what each screen does and sends
+# one. Not at first sight: the daemon tries for half a minute itself after a
+# broken transfer. Then after 2, 5, 15 and 30 minutes, and then no more, until
+# all have played for ten minutes or a look is applied.
+#   $SCREENS_STOPPED  {v: 1, seen, tries, next_at, screens: [{serial, error}]}
+#     seen: when one last stood still; screens: those that do now ([]: all play)
+SCREENS_STOPPED=$CACHE/screens-stopped.json
+SCREENS_RETRY_FIRST=45
+SCREENS_RETRY_WAITS=(120 300 900 1800)
+SCREENS_WELL=600
+lianli_screens_tick() {
+  local now=$EPOCHSECONDS stopped seen=0 tries=0 next=0 were=0 told
+  [[ $(screens_state) == on ]] && grep -qs '"serial"' "$CFG_LIVE" || return 0
+  if preview_open; then return 0; fi
+  stopped=$(daemon_call '{"method":"GetTelemetry"}' 2>/dev/null | jq -ce '
+    .data.media_preparation | objects | [.[] | objects | select(.state == "ready" and .runtime.stage? == "failed")
+      | {serial: (.device_id // "" | sub("^serial:"; "")), error: (.last_playback_error // .runtime.fallback_reason // null)}]' 2>/dev/null) || return 0
+  if [[ -f $SCREENS_STOPPED ]]; then
+    read -r seen tries next were < <(jq -r '"\(.seen // 0) \(.tries // 0) \(.next_at // 0) \(.screens | length)"' "$SCREENS_STOPPED" 2>/dev/null) || true
+  fi
+  if [[ $stopped == "[]" ]]; then
+    [[ -f $SCREENS_STOPPED ]] || return 0
+    if (( now - seen >= SCREENS_WELL )); then rm -f "$SCREENS_STOPPED"
+    elif (( were > 0 )); then
+      log "screens: all videos play again"
+      jq -c '.screens = [] | .next_at = 0' "$SCREENS_STOPPED" | put_json "$SCREENS_STOPPED"
+    fi
+    return 0
+  fi
+  if (( next == 0 )); then next=$((now + SCREENS_RETRY_FIRST))
+  elif (( now >= next && tries <= ${#SCREENS_RETRY_WAITS[@]} )); then
+    told=$(lianli_screens_named "$stopped")
+    echo '{"method":"RetryMedia"}' >"$TMP/req-retry.json"
+    if daemon_guarded "$TMP/req-retry.json"; then log "screens: a video had stopped, started again: $told"
+    elif [[ $LIVE_ERR == transport ]]; then return 0
+    else log "screens: a video has stopped and lianli-daemon would not start it again ($LIVE_ERR): $told"; fi
+    next=$((now + ${SCREENS_RETRY_WAITS[tries]:-0})) tries=$((tries + 1))
+    if (( tries > ${#SCREENS_RETRY_WAITS[@]} )); then
+      log "screens: that was the last try; put the theme on again to start them once more (lumenaire pick $(active_name))"
+    fi
+  fi
+  jq -nc --argjson t "$now" --argjson n "$next" --argjson k "$tries" --argjson s "$stopped" \
+    '{v: 1, seen: $t, tries: $k, next_at: $n, screens: $s}' | put_json "$SCREENS_STOPPED"
+}
+
+# lianli_screens_named <[{serial}]>: "3-fan group, screen 2; 8.8\" Universal Screen",
+# by the labels in the profile, or the daemon's own names.
+lianli_screens_named() {
+  jq -r --slurpfile m "$(usb_serial_map)" --rawfile p <(cat "$(profile_file)" 2>/dev/null || true) '
+    ((try ($p | fromjson | .roles | objects) catch null) // {}) as $r
+    | ([$m[0] | to_entries[] | {key: .value, value: .key}] | from_entries) as $usb
+    | [.[] | .serial as $s | ([$r[] | objects | select(.device == "lianli:lcd:\($usb[$s] // $s)") | .label // empty] | first) // $s] | join("; ")' <<<"$1"
 }
 
 # ---- the §8 interface -----------------------------------------------------------
@@ -821,7 +1086,8 @@ be_lianli_validate() {
     | select($e._roles != null and ($r | test("^(fans|strimers?|pump)\\.|\\.ring$")))
     | ($e + ($e._roles[$r] // {})) as $sc
     | if ($r | test("^fans\\.")) and ($sc.fans.top == null or $sc.fans.bottom == null) then "\($r): no fan colours (fans.top/bottom)"
-      elif ($r | test("^strimers?\\.")) and ($sc.strimers.colors | type) != "array" then "\($r): no strimer effect"
+      elif ($r | test("^strimers?\\.")) and ([$sc.strimers | objects | (.colors, .strands | arrays)] | length) == 0
+           and ($sc.strimers.mode? | type) != "string" then "\($r): no strimer effect"
       elif ($r | test("^pump\\.|\\.ring$")) and $sc.rings == null then "\($r): no ring colour"
       else empty end' "$1"
 }
@@ -834,8 +1100,16 @@ be_lianli_build() {
   build_lianli write_lianli_rgb "$@"
 }
 
+# A painted zone's colours are told, not listed: 800 LEDs would fill the screen.
 be_lianli_render() {
-  echo "# .rgb"; jq '.rgb' "$TMP/work-config.json"
+  local rgb=.rgb
+  # shellcheck disable=SC2016 # jq, not shell
+  if [[ $PAINT_STILL != /dev/null ]]; then
+    rgb='def hex: map("0123456789abcdef"[(. / 16 | floor):(. / 16 | floor) + 1] + "0123456789abcdef"[(. % 16):(. % 16) + 1]) | add;
+      .rgb | (.devices[].zones[].effect | select(.mode == "Direct" and (.colors | length) > 0) | .colors)
+        |= "\(length) LEDs, \([.[0], .[length / 2 | floor], .[-1]] | map(hex) | join(" ... "))"'
+  fi
+  echo "# .rgb"; jq "$rgb" "$TMP/work-config.json"
   echo "# .lcds"; jq '.lcds' "$TMP/work-config.json"
   echo "# .thermal_alert"; jq -c '.thermal_alert' "$TMP/work-config.json"
   echo "# templates installed: $(jq -r --slurpfile o "$TMP/built-from-tpl.json" \

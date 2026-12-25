@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# systemctl for the moving-light tests (first in PATH): only a made-up
+# lianli-daemon exists, kept in files of the fixture $HOME:
+#   daemon-unit   "<ActiveEnterTimestampMonotonic> <since when, epoch>"
+#   daemon-down   it is not running
+#   on-ask        a program, run once when somebody asks whether it runs
+# Every call goes to systemctl.log, so a test can see that none was made.
+echo "$*" >>"$HOME/systemctl.log"
+case " $* " in
+  *" show lianli-daemon "*)
+    read -r mono since <"$HOME/daemon-unit"
+    if [[ -f $HOME/daemon-down ]]; then echo ActiveState=inactive; else echo ActiveState=active; fi
+    printf 'ActiveEnterTimestamp=@%s\nActiveEnterTimestampMonotonic=%s\n' "$since" "$mono" ;;
+  *" is-active "*lianli-daemon*)
+    if [[ -x $HOME/on-ask ]]; then mv "$HOME/on-ask" "$HOME/on-ask.ran"; "$HOME/on-ask.ran" >/dev/null 2>&1 || true; fi
+    [[ ! -f $HOME/daemon-down ]] ;;
+  *" is-active "*) exit 3 ;;
+  *" stop lianli-daemon "*) : >"$HOME/daemon-down" ;;
+  *" start lianli-daemon "*)
+    read -r mono _ <"$HOME/daemon-unit"
+    echo "$((mono + 1000)) $(cat "$HOME/now")" >"$HOME/daemon-unit"
+    echo "instance-$mono" >"$HOME/daemon-instance"
+    rm -f "$HOME/daemon-down" "$HOME/no-daemon" "$HOME/no-writes" ;;
+esac

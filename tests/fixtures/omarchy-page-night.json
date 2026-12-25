@@ -1,0 +1,30 @@
+{
+  "description": "The night theme is on and the pairing is in place: nothing to pair, the card says when it is on again.",
+  "base": "omarchy-row",
+  "statusPatch": [
+    {
+      "op": "replace",
+      "path": "/theme",
+      "value": "stealth"
+    },
+    {
+      "op": "replace",
+      "path": "/schedule/period",
+      "value": "night"
+    },
+    {
+      "op": "replace",
+      "path": "/schedule/last_boundary",
+      "value": "2026-09-24T00:00"
+    },
+    {
+      "op": "replace",
+      "path": "/schedule/next_boundary",
+      "value": "2026-09-24T07:00"
+    }
+  ],
+  "ui": {
+    "page": "omarchy",
+    "omarchy": {}
+  }
+}

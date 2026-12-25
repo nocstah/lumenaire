@@ -58,6 +58,20 @@ function fromHsv(h, s, v) {
     return [c[0] * 255, c[1] * 255, c[2] * 255]
 }
 
+// The three colours a theme is drawn in (th_palette, th_dpal): one it leaves out
+// comes from the others, and each is pushed to what an LED can show unless the
+// theme says not to. `raw`: as they are written.
+function drawn(palette, raw) {
+    const p = palette || {}, pr = norm(p.primary) || "ffffff", se = norm(p.secondary) || pr, ac = norm(p.accent) || mix(pr, se, 0.5)
+    const f = raw === true || p.led_safe === false ? c => c : ledSafe
+    return { primary: f(pr), secondary: f(se), accent: f(ac) }
+}
+// The order a moving light goes through them.
+function moving(palette) {
+    const d = drawn(palette)
+    return [d.primary, d.accent, d.secondary]
+}
+
 function hexToHsv(hex) { return isHex(hex) ? hsv(rgb(hex)) : [0, 0, 0] }
 function hsvToHex(h, s, v) {
     const hh = Math.max(0, Math.min(359.999, Number(h) || 0))

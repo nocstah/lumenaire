@@ -100,17 +100,24 @@ ecall() { T_CALL=$1 eng status; }
 # ej <filter>: jq with theme.jq + editor.jq (the way ed_jq loads them) and $P/$M/$C.
 ej() {
   jq -n -L "$LIB" --slurpfile p "$PROF" --slurpfile c "$LIB/calibration-presets.json" --slurpfile m "$LIB/models.json" \
-    "${@:1:$#-1}" 'include "theme"; '"$(<"$LIB/editor.jq")"' $p[0] as $P | $m[0] as $M | $c[0] as $C | '"${*: -1}"
+    "${@:1:$#-1}" 'include "theme"; '"$(<"$LIB/theme-check.jq") $(<"$LIB/editor.jq")"' $p[0] as $P | $m[0] as $M | $c[0] as $C | '"${*: -1}"
 }
 sha() { sha256sum <"$1" | cut -c1-64; }
 MODES=$(sed -n "s/^STRIMER_MODES='\(.*\)'$/\1/p" "$LIB/theme.sh")
 
 # The §1.4 schema every view must hold.
 SCHEMA='
-  def colourf: (.path | type == "string") and has("value") and (.source | IN("role", "group", "palette"))
+  def from: IN("role", "group", "scene", "palette");
+  def colourf: (.path | type == "string") and has("value") and (.source | from)
     and has("source_path") and has("shows") and (.changed | type == "boolean") and (.hints | type == "array");
   def listf: (.path | type == "string") and (.value | type == "array") and (.shows | type == "array")
     and (.hints | type == "array" and all(.[]; type == "array"));
+  def slot: (.slot | IN("all", "inner", "outer")) and (.kind | IN("colour", "list", "gradient", "effect", "mode", "strands"))
+    and has("name", "source_path", "offset") and (.path | startswith("/roles/")) and (.source | from)
+    and (.colours | has("path", "value", "source", "source_path", "shows", "changed", "hints", "min", "max")
+         and (.value | type == "array") and (.shows | length) == (.value | length) and (.hints | length) == (.value | length))
+    and all(.settings[]; has("path", "value", "source", "range", "options") and .value != null);
+  def light: (.slots | length | IN(1, 2)) and all(.slots[]; slot) and (.choices | has("effects", "gradient", "modes", "strands"));
   def hint: (.code | type == "string") and (.level | IN("warn", "info")) and (.text | type == "string") and has("fix");
   .v == 1 and (.name | type == "string") and (.mode | IN("edit", "new", "duplicate", "saved"))
   and (.rev | type == "number") and (.dirty | type == "boolean") and (.draft | type == "boolean")
@@ -127,7 +134,10 @@ SCHEMA='
   and (.roles | type == "array" and length > 0)
   and all(.roles[]; has("role", "kind", "form", "group", "label", "device", "present", "managed", "backend", "class",
                         "source", "editable", "readonly_reason", "fields")
-                    and (.form | IN("fan", "strimer", "colour", "gradient", "readonly")) and (.source | IN("role", "group", "palette")))
+                    and (.form | IN("fan", "strimer", "colour", "gradient", "readonly", "light")) and (.source | from))
+  and all(.roles[] | select(.kind | IN("fan", "strimer", "ring", "ram")); .light | light) and all(.roles[] | select(.kind | IN("gpu", "board")); has("light") | not)
+  and all(.groups[] | select(.group != "peripherals"); .light | light)
+  and (.scene | has("path", "set", "effect", "colours", "settings", "roles", "covers", "own"))
   and all(.roles[] | select(.form == "fan") | .fields | .inner, .outer; colourf and all(.hints[]; hint))
   and all(.roles[] | select(.form == "strimer") | .fields; has("mode", "speed", "direction", "colors")
           and (.colors | listf) and (.colors.value | length == 6) and (.colors.hints | length == 6))
@@ -135,21 +145,22 @@ SCHEMA='
   and all(.roles[] | select(.form == "gradient") | .fields; (.shape.value | IN("solid", "gradient"))
           and (if .shape.value == "gradient" then (.stops | listf) else (.colour | colourf) end))
   and (.screens | has("editable", "coverage", "summary")) and (.problems | type == "array")
-  and all(.problems[]; has("path", "level", "message"))
-  and (.limits | has("strimer_modes", "directions", "speed", "gradient_stops", "fan_list_max")) and has("preview")'
+  and all(.problems[]; has("path", "level", "message")) and all(.warnings[]; has("path", "message"))
+  and (.limits | has("strimer_modes", "directions", "speed", "gradient_stops", "fan_list_max", "effects", "light", "modes")) and has("preview")'
 
 echo "engine:  $PCL"
 echo "fixture: $T"
 
 echo "# the frozen fixture (tests/fixtures/editor.sakura.json)"
-jc "editor.sakura.json holds the §1.4 schema" "$SCHEMA" "$(cat "$FX/editor.sakura.json")"
+# The fixture may be from before a light could move: what that added is left out here.
+OLD='del(.roles[].light, .groups[].light, .scene, .limits.effects, .limits.light, .limits.modes, .warnings)'
 jq '.theme' "$FX/editor.sakura.json" >"$T/fx-theme.json"
 if out=$(ej --slurpfile t "$T/fx-theme.json" --arg modes "$MODES" '
     editor_view({v: 1, name: "sakura-2", mode: "duplicate", from: "sakura", rev: 3, created: 1790000000, updated: 1790000400,
                  base_sha256: null, media_root: "/home/you/.config/pc-lights/themes/sakura", theme: $t[0]};
                 {exists: false, sha256: null, theme: null}; $P; $M; $C; $modes;
                 {draft: true, active: false, day: false, night: false, mapped_slugs: [], auto: false, problems: [], preview: null})' 2>&1) &&
-   diff <(jq -S . <<<"$out") <(jq -S . "$FX/editor.sakura.json") >"$T/d"; then
+   diff <(jq -S "$OLD" <<<"$out") <(jq -S "$OLD" "$FX/editor.sakura.json") >"$T/d"; then
   ok "editor_view still gives exactly the frozen fixture"
 else bad "editor_view still gives exactly the frozen fixture" "$(head -40 "$T/d" 2>/dev/null) $out"; fi
 
@@ -259,6 +270,137 @@ run th set mine /roles/gpu '{"mode": "Rainbow"}' --json
 jc "OpenRGB {mode} value: read-only" '(.roles[] | select(.role == "gpu")) | .form == "readonly" and (.readonly_reason | test("OpenRGB mode Rainbow"))'
 run th set mine /roles/gpu null --json
 
+echo "# theme light: another kind of light in one step; the light and scene parts of the view"
+th new lit --palette primary=ff2020,secondary=20ff80,accent=2040ff >/dev/null
+lit() { jc "$1" "def role(\$r): .roles[] | select(.role == \$r); def slots(\$r): role(\$r).light.slots; $2"; }
+run th show lit --json
+lit "a new theme: every light follows the palette, each fan bar its own colour" '
+  (slots("fans.side") | map([.slot, .kind, .source, .source_path, .path, .colours.value, .colours.max])) == [["inner", "colour", "palette", "/palette/primary", "/roles/fans.side/inner", ["ff0000"], 1], ["outer", "colour", "palette", "/palette/secondary", "/roles/fans.side/outer", ["00ff6e"], 1]]
+  and (slots("strimer.gpu")[0] | .kind == "mode" and .name == "Drizzling" and .colours.source == "palette" and .colours.min == 6 and (.settings | keys) == ["brightness", "direction", "speed"] and all(.settings[]; .source == "default"))
+  and role("ram").light.choices == {effects: true, gradient: true, modes: null, strands: false} and (slots("ram")[0] | .kind == "gradient" and .settings == {})
+  and role("strimer.gpu").light.choices.strands and role("fans.side").light.choices.modes == "fan" and (role("gpu") | has("light") | not)'
+lit "no scene: what it could be, what would follow" '.scene == {path: "/scene", set: false, effect: null, colours: (.scene.colours), settings: {}, roles: null, covers: [], own: []} and .scene.colours.path == "/scene/colors" and (.scene.colours.value | length) == 3 and .scene.colours.max == 8'
+lit "limits: the effects, their limits and the modes of \"effects --json\"" '(.limits.effects | map(.name)) == ["drift", "breathe", "aurora", "ember", "rain"] and .limits.light.period == [8, 600] and (.limits.modes | map_values(length)) == {fan: 30, ring: 20, strimer: 35, strand: 7} and (.limits.strimer_modes | length) > 90'
+run th light lit scene drift --json
+rcis "theme light scene drift: exit 0" 0
+lit "the scene drives every light it reaches; the draft holds one line" '.theme.scene == {effect: "drift"} and .notes == [] and .rev == 2 and .problems == [] and (.theme | has("roles") | not)
+  and .scene.effect == "drift" and .scene.covers == ["fans.side", "fans.bottom", "fans.top", "strimer.atx24", "strimer.gpu", "pump.ring", "screen.main.ring", "ram"] and .scene.own == []
+  and (.scene.settings | map_values([.path, .value, .source, .range])) == {period: ["/scene/period", 60, "default", [8, 600]], floor: ["/scene/floor", 1, "default", [0, 1]], spread: ["/scene/spread", 0.5, "default", [0, 1]], reverse: ["/scene/reverse", false, "default", null]}
+  and (role("fans.side") | .source == "scene" and .form == "light" and .fields == {} and .editable) and (slots("fans.side") | length == 1 and .[0].slot == "all" and .[0].kind == "effect" and .[0].name == "drift" and .[0].source_path == "/scene" and .[0].path == "/roles/fans.side" and .[0].settings.period.path == "/roles/fans.side/period")
+  and ([slots("fans.side", "strimer.gpu", "ram")[0].offset] | . == sort and (unique | length) == 3) and (.groups[0].light.slots[0].name == "drift") and role("gpu").source == "palette"'
+run th set lit /scene/period 90 /scene/colors '["ff0000", "0000FF"]' /scene/roles '["fans", "ram"]' --json
+lit "the scene's settings and reach" '.problems == [] and .scene.settings.period.value == 90 and .scene.settings.period.source == "scene" and .scene.colours.value == ["ff0000", "0000ff"] and .scene.colours.source == "scene" and .scene.covers == ["fans.side", "fans.bottom", "fans.top", "ram"] and role("pump.ring").source == "palette"'
+run th light lit scene breathe --json
+lit "another effect keeps the scene's colours, period and reach" '.theme.scene == {effect: "breathe", colors: ["ff0000", "0000ff"], period: 90, roles: ["fans", "ram"]}'
+run th set lit /roles/fans.side/period 30 --json
+lit "a setting of a light that follows the scene writes that light out first" '.problems == [] and .theme.roles["fans.side"] == {effect: "breathe", colors: ["ff0000", "0000ff"], period: 30} and .scene.own == ["fans.side"] and .scene.covers == ["fans.bottom", "fans.top", "ram"]'
+run th light lit fans.side Meteor --bar inner --json
+lit "one bar built in: the painted bar beside it changes too, and that is said" '.theme.roles["fans.side"] == {mode: "Meteor", colors: ["ff0000", "0000ff"]} and (.notes | length == 1 and (.[0] | startswith("The outer bar changed too"))) and .problems == []'
+run th light lit fans.side colour --bar outer --json
+lit "a plain colour may stand beside it" '.theme.roles["fans.side"].inner.mode == "Meteor" and .theme.roles["fans.side"].outer == "0000ff" and .notes == [] and .problems == [] and (slots("fans.side") | map(.kind)) == ["mode", "colour"] and (slots("fans.side")[0].settings | keys) == ["brightness", "direction", "speed"]'
+run th set lit --unset /roles/fans.side/outer --json
+lit "the scene leaves a bar beside a built-in effect to the palette" '.problems == [] and (slots("fans.side")[1] | .source == "palette" and .kind == "colour")'
+run th light lit fans ember --json
+lit "its group gets an effect: the bar that can't stand beside it keeps what it had, and that is said" '.theme.roles.fans.effect == "ember" and .theme.roles["fans.side"].outer == "00ff6e" and .problems == [] and .notes == ["fans.side keeps the outer bar it had: its other bar has a light that can'"'"'t stand beside ember."]'
+run th set lit --unset /roles/fans.side/outer --json
+lit "a hand edit that can't be is kept and said, with its path" '.problems == [{path: "/roles/fans.side", level: "error", message: "roles.fans.side: both bars must be the same kind, or one a plain colour: a fan can'"'"'t show a built-in mode beside an effect or a gradient"}]'
+run th light lit fans.side off --json
+lit "off: back to its group" '(.theme.roles | keys) == ["fans"] and role("fans.side").source == "group" and .problems == []'
+run th light lit strimers strands --json
+lit "strands: the look it has, spelled out" '(.theme.roles.strimers.strands | length) == 6 and (slots("strimer.gpu")[0] | .kind == "strands" and .strands[0].mode == "Static" and .strands[0].speed == 2 and .settings == {}) and .problems == []'
+run th set lit /roles/strimers/strands/2/mode Wave --json
+lit "one strand on its own" '.problems == [] and .theme.roles.strimers.strands[2].mode == "Wave" and .theme.roles.strimers.strands[1].mode == "Static"'
+run th light lit strimers wave --json
+lit "a mode by any spelling, with as many colours as the cable takes" '.theme.roles.strimers.mode == "Wave" and (.theme.roles.strimers.colors | length) == 6 and role("strimer.gpu").form == "strimer" and .problems == []'
+run th light lit ram rain --json
+lit "the RAM can move too" '.theme.roles.ram.effect == "rain" and slots("ram")[0].name == "rain" and role("ram").form == "light"'
+run th set lit /roles/pump.ring '{"effect": "drift", "colors": ["ffd0e6", "ffc048"]}' --json
+lit "colours of an effect: what the LEDs get, and the hints" 'slots("pump.ring")[0].colours | .path == "/roles/pump.ring/colors" and .source == "role" and (.hints | map(map(.code))) == [["pastel", "pink_green"], ["warm_green"]] and .shows != .value and .changed'
+run th light lit gpu drift --json; rcis "the GPU can't: 2 usage" 2 usage
+run th light lit fans.sid drift --json; rcis "a role this PC hasn't: 2 no-role" 2 no-role
+run th light lit rings Drizzling --json; rcis "a mode a ring hasn't: 2 usage" 2 usage
+jc "... and it says what a ring can be" '.error | test("rings can.t show \"Drizzling\"; it can be: colour, gradient, drift, .*Tide")'
+run th light lit rings drift --bar inner; rcis "--bar is for fans" 2
+run th light lit rings; rcis "a choice is needed" 2
+run th light lit rings Racing --base-rev 1 --json; rcis "a stale --base-rev: 2 stale-rev" 2 stale-rev
+run th light lit /roles/rings Tide; if [[ $rc == 0 && $out == "lit: draft rev "* ]]; then ok "without --json: the line \"set\" prints; a pointer is a place too"; else bad "theme light in words" "$out $err"; fi
+run th light lit scene off --json; lit "scene off" '(.theme | has("scene") | not) and .scene.set == false'
+run th light lit scene aurora; if [[ $out == *"keep a light of their own"* ]]; then ok "a scene says which lights it does not move"; else bad "a scene says which lights it does not move" "$out"; fi
+run th show lit; if [[ $out == *"scene: aurora "*"period 40"* && $out == *"fans.side [group]: ember "* && $out == *"pump.ring [role]: drift ffd0e6"* ]]; then ok "theme show has them in words"; else bad "theme show has them in words" "$out"; fi
+run th save lit --no-apply --json; rcis "a theme with all of it saves" 0
+if ecall 'validate_theme lit && echo VALID' 2>&1 | grep -q VALID && jq -e '.scene.effect == "aurora" and .roles.ram.effect == "rain"' "$TD/lit/theme.json" >/dev/null; then ok "and is valid like any other"; else bad "and is valid like any other" "$(ecall 'validate_theme lit' 2>&1)"; fi
+run th duplicate lit lit-2 --json; lit "a duplicate has the same lights" '.theme.scene.effect == "aurora" and .problems == [] and slots("ram")[0].name == "rain"'
+th discard lit-2 >/dev/null; rm -rf "$TD/lit"
+# One colour of a list that is still the palette's: the rest is written out with it.
+th new lit --palette primary=ff2020,secondary=20ff80,accent=2040ff >/dev/null; th light lit scene aurora >/dev/null
+run th set lit /scene/colors/1 00ff00 --json
+lit "one colour of a scene that has the palette's: the others stay as they were" '.problems == [] and .theme.scene == {effect: "aurora", colors: ["ff0000", "00ff00", "00ff6e"]}'
+run th set lit /roles/pump.ring/colors/0 0000ff '/roles/fans.side/outer' '{"mode": "Meteor"}' /roles/fans.side/outer/colors/2 0000ff --json
+lit "the same for a part that follows the scene, and for a built-in effect" '.problems == [] and .theme.roles["pump.ring"] == {effect: "aurora", colors: ["0000ff", "00ff00", "00ff6e"]}
+  and (.theme.roles["fans.side"].outer.colors | length == 3 and .[0] == "ff0000" and .[2] == "0000ff")'
+th discard lit >/dev/null
+# There and back: a cable's colours and pace go into its strands and come out again.
+th new lit --palette primary=ff2020,secondary=20ff80,accent=2040ff >/dev/null
+th set lit /roles/strimers '{"mode": "Wave", "colors": ["ff0000", "00ff00", "0000ff"], "speed": 1, "direction": "CounterClockwise", "brightness": 3}' >/dev/null
+th light lit strimers strands >/dev/null; run th light lit strimers Wave --json
+lit "a cable to strands and back keeps its colours and its pace" '.theme.roles.strimers == {mode: "Wave", colors: ["ff0000", "00ff00", "0000ff"], speed: 1, brightness: 3, direction: "CounterClockwise"}
+  or (.theme.roles.strimers | del(.colors)) == {mode: "Wave", speed: 1, brightness: 3, direction: "CounterClockwise"} and (.theme.roles.strimers.colors | length == 6 and .[:3] == ["ff0000", "00ff00", "0000ff"])'
+th light lit strimers Drizzling >/dev/null; th light lit strimers strands >/dev/null; run th light lit strimers Drizzling --json
+lit "... also by way of strands that stand still" '.theme.roles.strimers | .mode == "Drizzling" and (.colors | unique) == ["0000ff", "00ff00", "ff0000"] and .speed == 1 and .direction == "CounterClockwise"'
+run th set lit /roles/strimers '{"strands": [{"mode": "Rainbow", "speed": 3}, {"mode": "Wave", "colors": ["ff0000", "0000ff"], "speed": 1}]}'; run th show lit
+if [[ $out == *'strimer.gpu [group]: strands Rainbow speed 3 direction Clockwise | Wave ff0000,0000ff speed 1 direction Clockwise'* ]]; then ok "theme show: each strand by its mode, and no colours where the mode takes none"; else bad "theme show names the strands" "$out"; fi
+# A plain colour: each bar its own.
+run th light lit fans drift --bar inner --json; run th light lit fans colour --json
+lit "fans to plain colours: the outer bar keeps the palette's outer colour" '.theme.roles.fans == {inner: "ff0000", outer: "00ff6e"}'
+th set lit /roles/fans '{"effect": "drift", "colors": ["112233", "445566", "778899"]}' >/dev/null; run th light lit fans colour --json
+lit "... and an effect over the whole fan leaves its first colour inside, its second outside" '.theme.roles.fans == {inner: "112233", outer: "445566"}'
+# One calm colour can breathe.
+th set lit /roles/rings 00aa66 >/dev/null; run th light lit rings breathe --json
+lit "one colour breathes as one colour" '.theme.roles.rings == {effect: "breathe", colors: ["00aa66"]} and .problems == [] and .warnings == [] and (slots("pump.ring")[0].colours | .value == ["00aa66"] and .min == 1)'
+run th light lit rings drift --json; lit "... and gets the palette's for an effect that needs two" '.theme.roles.rings.colors == ["00aa66", "ff0000"] and (slots("pump.ring")[0].colours.min) == 2'
+# off, and dark.
+run th light lit rings dark --json; lit "dark is the light that is out" '.theme.roles.rings.mode == "Off" and .problems == []'
+run th light lit rings off --json; lit "... and off gives it back" '(.theme.roles | has("rings") | not) and role("pump.ring").source == "palette"'
+run th light lit rings Disco --json; jc "the list says which is which" '.error | endswith(", dark (no light), or off, to follow the scene or the palette again")'
+# What a light does otherwise than it says is a note, and no reason to refuse it.
+run th set lit /roles/fans '{"inner": {"effect": "rain", "period": 8}, "outer": {"effect": "drift"}}' /roles/rings '{"mode": "Runway", "colors": ["ff0000"]}' /scene '{"effect": "aurora", "roles": ["fans", "strimer.cpu"]}' --json
+lit "a round too short, bars with two periods, one colour that can't move, a scene role that isn't here: said, not refused" '.problems == [] and (.warnings | map(.message)) == [
+  "roles.fans.inner.period: 8 s is too short for rain with 3 colours: a round takes 14 s, or it would flash",
+  "roles.rings.mode: Runway stands still in one colour; give it two or more", "scene.roles: there is no strimer.cpu on this PC",
+  "roles.fans: a fan'"'"'s two bars go round in the same time, the slower one'"'"'s: 60 s, not 14 s for the inner bar"]
+  and .warnings[0].path == "/roles/fans/inner/period" and (slots("fans.side")[0].settings.period | .value == 14 and .range == [14, 600])'
+run th show lit; if [[ $out == *"  note: roles.rings.mode: Runway stands still"* && $out != *"problem:"* ]]; then ok "... in words too"; else bad "theme show says the notes" "$out"; fi
+th discard lit >/dev/null
+# A theme from before the table of modes: what it has may stay, what is new may not.
+mkdir -p "$TD/old"
+echo '{"v": 3, "palette": {"primary": "ff2020"}, "motion": {"mode": "Neon", "pace": 1}, "roles": {"strimer.gpu": {"mode": "CoverCycle"}}}' >"$TD/old/theme.json"
+th edit old >/dev/null; run th set old /palette/primary 2020ff --json
+lit "an older theme with modes this cable lacks can still be edited" '.problems == [] and (.warnings | map(.message) | length == 3 and any(.[]; . == "roles.strimer.gpu.mode \"CoverCycle\" is not built into this cable; \"lumenaire effects\" lists what is") and any(.[]; startswith("motion.pace is not a key of motion")))'
+run th save old --no-apply --json; rcis "... and saved" 0
+th edit old >/dev/null; run th set old /roles/strimers/mode CoverCycle --json
+lit "a mode it lacks that is newly set is a problem" '(.problems | map(.path)) == ["/roles/strimers/mode"] and (.warnings | length) == 3'
+th discard old >/dev/null; run th duplicate old old-2 --json; lit "a copy of it can be saved too" '.problems == []'
+th discard old-2 >/dev/null; rm -rf "$TD/old"
+# Every kind of light, from every other, for every part: what comes out is
+# always a theme the engine takes, and the light that was asked for.
+out=$(ej --slurpfile l "$LIB/lianli-modes.json" --arg known "$MODES" '($l[0] + {known: $known, strict: true}) as $L
+  | {v: 3, palette: {primary: "ff2020", secondary: "20ff80", accent: "2040ff"}} as $base
+  | [ $base, $base + {scene: {effect: "breathe", colors: ["ff0000", "00ff00", "0000ff", "ffff00"], period: 12, roles: ["fans", "ram"]}},
+      $base + {roles: {fans: {inner: "ff0000", outer: "0000ff"}, "fans.side": {outer: {mode: "Meteor"}}, strimers: {mode: "Drizzling", colors: ["ff0000", "00ff00", "0000ff", "ff0000", "00ff00", "0000ff"], speed: 3}, rings: "ff00ff", ram: {gradient: ["ff0000", "0000ff"], span: "stick"}}},
+      $base + {scene: {effect: "aurora"}, roles: {fans: {mode: "Runway", brightness: 1}, "fans.side": {inner: {mode: "Wave", colors: ["ff0000"], speed: 4}, outer: "123456"}, "fans.top": ["ff0000", "00ff00"], strimers: {strands: [{mode: "Wave"}, {mode: "Static", colors: ["ff0000"]}]}, "strimer.gpu": {speed: 1}, "pump.ring": {effect: "breathe", period: 9}, ram: {effect: "rain"}}} ] as $themes
+  | ["colour", "gradient", "drift", "breathe", "rain"] as $all
+  | [ range($themes | length) as $i | $themes[$i] as $t | ("fans", "fans.side", "strimers", "strimer.gpu", "rings", "pump.ring", "ram", "scene") as $w
+      | ($w | (th_group_kind // role_kind)) as $k
+      | (if $w == "scene" then ["drift", "breathe"] else $all + {fan: ["Static", "Meteor", "Tide"], strimer: ["strands", "Wave", "Static", "Endless", "Meteor"], ring: ["Runway", "Tide", "Rainbow"], ram: []}[$k] end + ["off"])[] as $c
+      | (if $k == "fan" then (null, "inner", "outer") else null end) as $b
+      | (try ($t | ed_light_edit($w; $c; $b; $P; $L)) catch {err: .}) as $r
+      | (if $r.err or ([$r.theme | v3_problems($L; $P)] != []) then [$i, $w, $c, $b, $r.err, $r.theme.roles[$w]] else empty end),
+        (if $c == "off" or $r.err or $w == "scene" then empty
+         else ($r.theme.roles[$w] | if $k == "fan" then th_fanval[$b // "inner"] else . end) as $v
+           | select(($v | if type == "string" then "colour" elif .strands then "strands" else .effect // .mode // "gradient" end) != $c) | [$i, $w, $c, $b, $v] end),
+        1 ] | {tried: (map(select(. == 1)) | length), wrong: map(select(. != 1))}' 2>&1)
+jc "theme light, $(jq -r .tried <<<"$out" 2>/dev/null) ways: always valid, always the light asked for" '.tried > 400 and .wrong == []'
+
 echo "# the functions package B consumes"
 out=$(ecall 'editor_draft_file mine; editor_draft_rev mine; editor_media_root mine; echo "[$(editor_media_root nope)]"; editor_draft_rev nope || echo "no-rev $?"' 2>&1)
 if [[ $out == "$C/drafts/mine.json"$'\n'[0-9]*$'\n[]\nno-rev 1' ]]; then ok "editor_draft_file / _rev / editor_media_root"
@@ -271,12 +413,12 @@ eff2=$(ecall 'editor_draft_eff mine' 2>&1)
 check "editor_draft_eff: same key for the same draft" test "$eff2" = "$eff"
 if [[ -z $(ecall 'editor_draft_problems mine' 2>&1) ]]; then ok "editor_draft_problems: a valid draft prints nothing"
 else bad "editor_draft_problems: a valid draft prints nothing" "$(ecall 'editor_draft_problems mine' 2>&1)"; fi
-th set mine /roles/strimers/colors '["ff0000"]' >/dev/null 2>&1
+th set mine /roles/strimers/colors '["ff0000", "red"]' >/dev/null 2>&1
 out=$(ecall 'editor_draft_problems mine' 2>&1)
-if [[ $out == "roles.strimers.colors must be exactly 6 hex colours" ]]; then ok "editor_draft_problems: one line per problem"
+if [[ $out == "roles.strimers.colors must be a list of 1-6 colours, 6 hex digits each" ]]; then ok "editor_draft_problems: one line per problem"
 else bad "editor_draft_problems: one line per problem" "$out"; fi
 out=$(ecall 'editor_draft_problems mine --fast' 2>&1)
-check "editor_draft_problems --fast: the same schema problems" test "$out" = "roles.strimers.colors must be exactly 6 hex colours"
+check "editor_draft_problems --fast: the same schema problems" test "$out" = "roles.strimers.colors must be a list of 1-6 colours, 6 hex digits each"
 check "no draft file for a theme without one" test ! -e "$C/drafts/sakura.json"
 out=$(ecall 'editor_drafts_json'); jc "editor_drafts_json: [{name, mode, from, rev, updated}]" 'length == 1 and .[0].name == "mine" and .[0].mode == "new" and (.[0] | keys) == ["from", "mode", "name", "rev", "updated"]'
 run th drafts --json; jc "theme drafts --json: {drafts: [...]}" '.drafts | length == 1'
@@ -284,7 +426,7 @@ run th drafts --json; jc "theme drafts --json: {drafts: [...]}" '.drafts | lengt
 echo "# save: problems, new folder"
 run th save mine --json
 rcis "save a draft with problems: 2 invalid" 2 invalid
-jc "save problems carry pointers" '.problems == [{path: "/roles/strimers/colors", level: "error", message: "roles.strimers.colors must be exactly 6 hex colours"}]'
+jc "save problems carry pointers" '.problems == [{path: "/roles/strimers/colors", level: "error", message: "roles.strimers.colors must be a list of 1-6 colours, 6 hex digits each"}]'
 check "nothing saved" test ! -e "$TD/mine"
 th set mine /roles/strimers/colors null >/dev/null
 run th save mine --json
@@ -303,7 +445,7 @@ jc "duplicate view: mode duplicate, from sakura, media root sakura, screens from
 th set sakura-2 /palette/primary ffd0e6 /roles/fans.side '{"inner":"ffc048"}' /roles/fans.top '{"outer":"ff2bd6"}' /led null >/dev/null
 run th show sakura-2 --json
 jq --arg r "/home/you/.config/pc-lights/themes/sakura" '.media_root = $r | .rev = 3 | .created = 1790000000 | .updated = 1790000400' <<<"$out" >"$T/view.json"
-if diff <(jq -S . "$T/view.json") <(jq -S . "$FX/editor.sakura.json") >"$T/d"; then ok "engine view of the same draft == the frozen fixture (bar paths and times)"
+if diff <(jq -S "$OLD" "$T/view.json") <(jq -S "$OLD" "$FX/editor.sakura.json") >"$T/d"; then ok "engine view of the same draft == the frozen fixture (bar paths and times)"
 else bad "engine view of the same draft == the frozen fixture" "$(head -30 "$T/d")"; fi
 cp "$TD/sakura/src/prompts.json" "$T/prompts.before"
 echo '{"generator": "hand"}' >"$TD/sakura/src/source.json"
@@ -384,6 +526,13 @@ rmdir "$TD/racer"
 mkdir -p "$TD/.new-ghost.1"; cp "$TD/aurora/theme.json" "$TD/.new-ghost.1/"
 if eng themes --json 2>/dev/null | jq -e 'all(.[]; .name | startswith(".") | not)' >/dev/null; then ok "themes --json never lists a half-built .new-* folder"
 else bad "themes --json never lists a half-built .new-* folder"; fi
+# A theme saved while themes --json reads: its old compiled copy goes under it.
+want=$(eng themes --json 2>/dev/null)
+got=$(T_CALL='eval "$(declare -f eff_files | sed "1s/^eff_files/eff_files_was/")"
+  eff_files() { eff_files_was "$@" >"$TMP/effs"; if mkdir "$HOME/vanished" 2>/dev/null; then rm -f "$CACHE"/compiled/*.json; fi; cat "$TMP/effs"; }
+  themes_json' eng status 2>"$T/vanish.err") || true
+if [[ -d $H/vanished && $got == "$want" && ! -s $T/vanish.err ]] && jq -e 'length > 0' >/dev/null <<<"$got"; then ok "themes --json: a compiled copy that vanishes under it changes nothing"
+else bad "themes --json: a compiled copy vanished" "$(head -c 300 "$T/vanish.err") $(head -c 200 <<<"$got")"; fi
 rm -rf "$TD/.new-ghost.1"
 
 echo "# discard, revert"
@@ -889,6 +1038,50 @@ jc "rename: the job record follows (draft, output path)" '.draft == "blossom" an
 check "rename: the draft resolves its staged file under the new name" test "$(c2 'editor_draft_abspath blossom media/r-34343434.mp4')" = "$C2/drafts/blossom.media/media/r-34343434.mp4"
 run t2 delete blossom --json
 check "delete: the theme to the trash, the draft and its stage gone" bash -c "[[ ! -e '$TD2/blossom' && ! -e '$C2/drafts/blossom.json' && ! -e '$C2/drafts/blossom.media' ]]"
+
+# -- a theme whose pictures a screen shows is not thrown away
+mkdir -p "$TD2/onscreen/media" "$TD2/onscreen/us88"; echo '{"v": 3, "palette": {"primary": "00e5ff"}}' >"$TD2/onscreen/theme.json"; printf 'pic' >"$TD2/onscreen/media/x.mp4"
+lcd_cfg() { jq -n --arg p "$1" --arg t "$2" '{rgb: {devices: []}, lcds: [{serial: "f1f1f1f100000001", type: "video", path: $p}, {serial: "b8b8b8b800000007", type: "custom", path: null, template_id: $t}]}' >"$H2/.config/lianli/config.json"; }
+lcd_cfg "$TD2/onscreen/media/x.mp4" other
+run t2 delete onscreen --json
+rcis "delete: a theme whose video a screen shows: refused" 2 in-use
+jc "... it names the screen, and the way round" '(.error | test("screen.fan1.*--force")) and .problems[0].message == "shown on screen.fan1"'
+lcd_cfg /elsewhere.mp4 mine
+jq -n --arg p "$TD2/onscreen/us88/bg.png" '{templates: [{id: "mine", background: {type: "image", path: $p}}]}' >"$H2/.config/lianli/lcd_templates.json"
+run t2 delete onscreen --json
+rcis "delete: a theme whose template the 8.8\" shows: refused" 2 in-use
+check "... and nothing of it is gone" test -f "$TD2/onscreen/theme.json" -a -f "$TD2/onscreen/media/x.mp4"
+run t2 delete onscreen --force --json
+rcis "delete --force: to the trash all the same" 0
+rm -f "$H2/.config/lianli/config.json" "$H2/.config/lianli/lcd_templates.json"
+
+# -- failures and values in words: once, and with the path
+run t2 history glacier
+rcis "history: a theme without one: exit 0" 0
+check "... and says so" test "$out" = "no history for glacier"
+run t2 history glacier --json; jc "history --json: an empty list" '.name == "glacier" and .entries == []'
+run t2 show nosuch
+if [[ $rc == 2 && -z $out && $(wc -l <<<"$err") == 1 ]]; then ok "a failure without --json: one line of text, no JSON"; else bad "a failure without --json: exit $rc" "$out / $err"; fi
+run t2 show nosuch --json; rcis "a failure with --json: the JSON as well" 2 not-found
+t2 new words --palette primary=b01000 >"$T/new.txt" 2>&1
+if grep -q '/palette/primary: .*ff1700.*led_safe false' "$T/new.txt"; then ok "new: a dark palette colour is said to come out bright, and how to keep it"; else bad "new: a dark palette colour" "$(cat "$T/new.txt")"; fi
+run t2 set words /palette/led_safe false; run t2 show words --json
+jc "... with led_safe false it stays as it is" '[.. | strings | select(. == "ff1700")] == []'
+run t2 set words /roles/rings '{"gradient": ["ff0000"]}'
+if [[ $rc == 0 && $out$err == *"/roles/rings"* && $out$err == *"can not be saved"* ]]; then ok "set: a value that doesn't fit is kept in the draft, and said, with its path"; else bad "set: a value that doesn't fit: exit $rc" "$out / $err"; fi
+run t2 show words --json; jc "... and the view's problems have it" 'any(.problems[]; .path == "/roles/rings/gradient" and .level == "error")'
+run t2 save words --no-apply; rcis "... and it can't be saved" 2
+t2 discard words >/dev/null
+
+# -- rename: the Omarchy map is written under its own lock, and through a link
+mkdir -p "$S2/dot"; echo '{"nord": "glacier"}' >"$S2/dot/map.json"; rm -f "$C2/omarchy-map.json"; ln -s "$S2/dot/map.json" "$C2/omarchy-map.json"
+jq -n --arg p "$TD2/glacier/media/x.mp4" '{v: 1, theme: "glacier", to: "sakura", day: "glacier", lcds: [{serial: "a", path: $p}], templates: []}' >"$K2/before.json"
+(exec 14>"$K2/omarchy-map.lock"; flock 14; touch "$S2/held"; sleep 1.5) & until [[ -e $S2/held ]]; do sleep 0.05; done
+t0=$(date +%s%N); run t2 rename glacier icefall --json; wait; ms=$(( ($(date +%s%N) - t0) / 1000000 ))
+if [[ $rc == 0 && $ms -gt 1000 ]]; then ok "rename: waits for whoever is writing the Omarchy map"; else bad "rename: exit $rc in $ms ms" "$out$err"; fi
+check "rename: a linked map is written through, the link stays" bash -c "[[ -L '$C2/omarchy-map.json' && \$(jq -r .nord '$S2/dot/map.json') == icefall ]]"
+jc "rename: undo still finds the theme and its files" '.theme == "icefall" and .day == "icefall" and .to == "sakura" and (.lcds[0].path | endswith("/themes/icefall/media/x.mp4"))' "$(cat "$K2/before.json")"
+t2 rename icefall glacier >/dev/null; rm "$K2/before.json"
 
 # -- nothing but saves wrote a theme.json
 sums_after=$(cd "$TD2" && sha256sum ./glacier/theme.json)

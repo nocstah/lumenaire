@@ -6,6 +6,7 @@ import qs.Commons as Commons
 import qs.Ui as Ui
 import "../../js/Format.js" as Format
 import "../../js/Icons.js" as Icons
+import "../../js/Light.js" as Light
 import "../../js/Look.js" as Look
 import "../components" as C
 
@@ -42,6 +43,34 @@ Item {
     readonly property var screensWant: router.screensWant
     readonly property bool hasScreens: router.hasScreens
     readonly property var powerDetail: router.powerDetail
+    // The moving light on the case (v1.6): the tile says which, and a line under
+    // it names the parts that couldn't play it. Neither while the lights are off.
+    readonly property var moving: Light.caseNow(lightsOn && hasService && service.status ? service.status.lights_scene : null, Format.roleName)
+    readonly property string lightsWord: moving.word ? "On · " + moving.word : "On"
+
+    component StillLine: RowLayout {
+        Layout.fillWidth: true
+        Layout.leftMargin: Commons.Style.space(4)
+        Layout.rightMargin: Commons.Style.space(4)
+        visible: root.engineUsable && root.powerDetail !== null && root.moving.line !== ""
+        spacing: Commons.Style.space(8)
+        C.Label {
+            text: Icons.ALERT
+            tone: "muted"
+            font.pixelSize: Commons.Style.font.bodySmall
+            wrapMode: Text.NoWrap
+            Layout.alignment: Qt.AlignTop
+            Accessible.ignored: true
+        }
+        C.Label {
+            Layout.fillWidth: true
+            text: root.moving.line
+            tone: "muted"
+            font.pixelSize: Commons.Style.font.bodySmall
+        }
+        HoverHandler { id: lineHover }
+        Ui.PanelToolTip { visible: lineHover.hovered && root.moving.tip !== ""; text: root.moving.tip }
+    }
 
     readonly property int overdraw: Commons.Style.space(6)
     readonly property bool wide: width >= Commons.Style.space(Icons.WIDE_WIDTH)
@@ -144,16 +173,8 @@ Item {
             s += schedule.period === "night" ? " · skipped" : " · until " + Format.clock(schedule.next_boundary)
         return s
     }
-    readonly property string pairingText: {
-        const o = omarchy
-        if (!o || !o.current) return ""
-        if (o.generating) return "Making theme from " + o.current + "…"
-        if (!o.maps_to || o.mapping === "none") return "Omarchy's " + o.current + " has no case theme."
-        return "Paired with " + o.current
-    }
     readonly property string nightTip: {
         const t = []
-        if (pairingText) t.push(pairingText)
         if (ops.schedule && ops.schedule.desired === true && schedule && !schedule.enabled)
             t.push("Takes effect at " + (schedule.period === "night" ? schedule.night_end : schedule.night_start) + ".")
         if (!router.canChange("schedule")) t.push(router.waitReason)
@@ -163,7 +184,7 @@ Item {
         if (daemonOffline) return "Lian Li daemon offline"
         if (busy && busy.theme) return "Switching to " + router.title(busy.theme) + "…"
         if (!lightsOn) return screensOn ? "LEDs off · Screens on" : "Case dark"
-        if (omarchy && omarchy.paired && omarchy.current) return "Paired with " + Format.themeName(omarchy.current)
+        if (omarchy && omarchy.paired && omarchy.current && omarchy.maps_to === activeTheme) return "Paired with " + Format.themeName(omarchy.current)
         if (router.isNight) return "Night schedule active"
         return router.dayTheme === activeTheme ? "Day theme" : ""
     }
@@ -198,7 +219,8 @@ Item {
     readonly property bool showClips: engineUsable && rotationList.length > 0 && hasScreens
     readonly property bool showNight: engineUsable && schedule !== null
     readonly property bool showWallpaper: engineUsable && router.desktopShown
-    readonly property bool showQuickControls: showClips || showNight || showWallpaper
+    readonly property bool showOmarchy: engineUsable && Format.omarchySource(omarchy) !== ""
+    readonly property bool showQuickControls: showClips || showNight || showOmarchy || showWallpaper
 
     readonly property var filterOptions: {
         const opts = [{ value: "all", label: "All (" + router.flatThemes.length + ")" }]
@@ -356,7 +378,7 @@ Item {
                         checked: root.lightsOn
                         busy: root.router.opBusy("lights")
                         allowed: root.router.canChange("lights")
-                        status: !allowed ? "Waiting…" : busy ? (root.router.opWants("lights") ? "On…" : "Off…") : checked ? "On" : "Off"
+                        status: !allowed ? "Waiting…" : busy ? (root.router.opWants("lights") ? "On…" : "Off…") : checked ? root.lightsWord : "Off"
                         detail: !allowed ? root.router.waitReason
                             : busy ? (root.router.opQueued("lights") ? (root.router.opWants("lights") ? "Turns the lights on after the running change." : "Turns the lights off after the running change.")
                                     : root.router.opWants("lights") ? "Turning the lights on…" : "Turning the lights off…")
@@ -381,6 +403,7 @@ Item {
                         onToggled: root.service.setScreens(!root.screensOn)
                     }
                 }
+                StillLine {}
 
                 // Visual Thermal & Cooling Dashboard
                 C.ThermalCard {
@@ -393,7 +416,7 @@ Item {
                     hasGpu: root.hasGpu
                 }
 
-                // Compact Quick Controls Deck (Pump video, Night theme, Wallpaper)
+                // Compact Quick Controls Deck (Pump video, Night theme, Omarchy theme, Wallpaper)
                 C.SurfaceCard {
                     Layout.fillWidth: true
                     visible: root.showQuickControls
@@ -427,6 +450,9 @@ Item {
                                     tone: root.screensOn && !root.clipsPaused ? "accent" : "muted"
                                     font.pixelSize: Commons.Style.font.body
                                     wrapMode: Text.NoWrap
+                                    horizontalAlignment: Text.AlignHCenter
+                                    Layout.preferredWidth: Commons.Style.space(Icons.ROW_GLYPH)
+                                    Layout.rightMargin: Commons.Style.space(8) - wClipsRow.spacing
                                     Layout.alignment: Qt.AlignVCenter
                                     Accessible.ignored: true
                                 }
@@ -479,7 +505,7 @@ Item {
                             Layout.leftMargin: Commons.Style.space(8)
                             Layout.rightMargin: Commons.Style.space(8)
                             height: 1
-                            visible: root.showClips && (root.showNight || root.showWallpaper)
+                            visible: root.showClips && (root.showNight || root.showOmarchy || root.showWallpaper)
                             color: Look.hairline(Commons.Color.popups.text, 0.08)
                         }
 
@@ -504,7 +530,32 @@ Item {
                             Layout.leftMargin: Commons.Style.space(8)
                             Layout.rightMargin: Commons.Style.space(8)
                             height: 1
-                            visible: root.showNight && root.showWallpaper
+                            visible: root.showNight && (root.showOmarchy || root.showWallpaper)
+                            color: Look.hairline(Commons.Color.popups.text, 0.08)
+                        }
+
+                        C.SwitchRow {
+                            Layout.fillWidth: true
+                            visible: root.showOmarchy
+                            compact: true
+                            glyph: Icons.OMARCHY
+                            glyphFamily: Icons.OMARCHY_FAMILY
+                            glyphSize: Commons.Style.font.title
+                            title: "Omarchy theme"
+                            subtitle: Format.omarchyLine(root.omarchy)
+                            tooltipText: Format.omarchyTip(root.status)
+                            switchVisible: false
+                            switchEnabled: false
+                            navigable: root.router.omarchyUsable
+                            onRowClicked: root.router.openOmarchy()
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: Commons.Style.space(8)
+                            Layout.rightMargin: Commons.Style.space(8)
+                            height: 1
+                            visible: root.showOmarchy && root.showWallpaper
                             color: Look.hairline(Commons.Color.popups.text, 0.08)
                         }
 
@@ -918,7 +969,7 @@ Item {
                     checked: root.lightsOn
                     busy: root.router.opBusy("lights")
                     allowed: root.router.canChange("lights")
-                    status: !allowed ? "Waiting…" : busy ? (root.router.opWants("lights") ? "On…" : "Off…") : checked ? "On" : "Off"
+                    status: !allowed ? "Waiting…" : busy ? (root.router.opWants("lights") ? "On…" : "Off…") : checked ? root.lightsWord : "Off"
                     detail: !allowed ? root.router.waitReason
                         : busy ? (root.router.opQueued("lights") ? (root.router.opWants("lights") ? "Turns the lights on after the running change." : "Turns the lights off after the running change.")
                                 : root.router.opWants("lights") ? "Turning the lights on…" : "Turning the lights off…")
@@ -943,6 +994,7 @@ Item {
                     onToggled: root.service.setScreens(!root.screensOn)
                 }
             }
+            StillLine {}
 
             C.ThermalCard {
                 Layout.fillWidth: true
@@ -979,7 +1031,7 @@ Item {
                             anchors.leftMargin: Commons.Style.space(8)
                             anchors.rightMargin: Commons.Style.space(4)
                             spacing: Commons.Style.space(6)
-                            C.Label { text: Icons.VIDEO; tone: root.screensOn && !root.clipsPaused ? "accent" : "muted"; font.pixelSize: Commons.Style.font.iconLarge; wrapMode: Text.NoWrap; Layout.alignment: Qt.AlignVCenter }
+                            C.Label { text: Icons.VIDEO; tone: root.screensOn && !root.clipsPaused ? "accent" : "muted"; font.pixelSize: Commons.Style.font.iconLarge; wrapMode: Text.NoWrap; horizontalAlignment: Text.AlignHCenter; Layout.preferredWidth: Commons.Style.space(Icons.ROW_GLYPH); Layout.rightMargin: Commons.Style.space(8) - nClipsRow.spacing; Layout.alignment: Qt.AlignVCenter }
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 Layout.alignment: Qt.AlignVCenter
@@ -991,7 +1043,7 @@ Item {
                             C.IconButton { glyph: root.clipsPaused ? Icons.PLAY : Icons.PAUSE; tooltipText: root.clipsPaused ? "Resume" : "Pause"; enabled: root.screensOn; onClicked: root.service.setClipsPaused(!root.clipsPaused) }
                         }
                     }
-                    Rectangle { Layout.fillWidth: true; Layout.leftMargin: Commons.Style.space(8); Layout.rightMargin: Commons.Style.space(8); height: 1; visible: root.showClips && (root.showNight || root.showWallpaper); color: Look.hairline(Commons.Color.popups.text, 0.08) }
+                    Rectangle { Layout.fillWidth: true; Layout.leftMargin: Commons.Style.space(8); Layout.rightMargin: Commons.Style.space(8); height: 1; visible: root.showClips && (root.showNight || root.showOmarchy || root.showWallpaper); color: Look.hairline(Commons.Color.popups.text, 0.08) }
                     C.SwitchRow {
                         Layout.fillWidth: true
                         visible: root.showNight
@@ -1006,7 +1058,23 @@ Item {
                         switchEnabled: root.router.canChange("schedule")
                         onToggled: root.service.setSchedule(!checked)
                     }
-                    Rectangle { Layout.fillWidth: true; Layout.leftMargin: Commons.Style.space(8); Layout.rightMargin: Commons.Style.space(8); height: 1; visible: root.showNight && root.showWallpaper; color: Look.hairline(Commons.Color.popups.text, 0.08) }
+                    Rectangle { Layout.fillWidth: true; Layout.leftMargin: Commons.Style.space(8); Layout.rightMargin: Commons.Style.space(8); height: 1; visible: root.showNight && (root.showOmarchy || root.showWallpaper); color: Look.hairline(Commons.Color.popups.text, 0.08) }
+                    C.SwitchRow {
+                        Layout.fillWidth: true
+                        visible: root.showOmarchy
+                        compact: true
+                        glyph: Icons.OMARCHY
+                        glyphFamily: Icons.OMARCHY_FAMILY
+                        glyphSize: Commons.Style.font.title
+                        title: "Omarchy theme"
+                        subtitle: Format.omarchyLine(root.omarchy)
+                        tooltipText: Format.omarchyTip(root.status)
+                        switchVisible: false
+                        switchEnabled: false
+                        navigable: root.router.omarchyUsable
+                        onRowClicked: root.router.openOmarchy()
+                    }
+                    Rectangle { Layout.fillWidth: true; Layout.leftMargin: Commons.Style.space(8); Layout.rightMargin: Commons.Style.space(8); height: 1; visible: root.showOmarchy && root.showWallpaper; color: Look.hairline(Commons.Color.popups.text, 0.08) }
                     C.SwitchRow {
                         Layout.fillWidth: true
                         visible: root.showWallpaper

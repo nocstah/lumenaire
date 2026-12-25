@@ -5,6 +5,7 @@ import qs.Commons as Commons
 import qs.Ui as Ui
 import "../../js/Format.js" as Format
 import "../../js/Icons.js" as Icons
+import "../../js/Light.js" as Light
 import "../../js/Look.js" as Look
 
 // Sculpted Theme Card: full uncropped widescreen ThemeArt on top (showing all
@@ -47,6 +48,8 @@ Item {
     readonly property string stateTip: themeState === "saved" ? "Saved: it goes on when the lights come back on."
         : themeState === "failed" ? "The last apply failed. Click to try again."
         : themeState === "night" ? "Your night theme." : ""
+    // `moving` (v1.6): the effect this theme moves with.
+    readonly property string movingTip: theme.moving ? "Moving light: " + Light.title(theme.moving) : ""
     readonly property string note: fit ? fit.text : ""
     readonly property bool hot: mouse.containsMouse || current || editBtn.over || dupBtn.over || moreBtn.over
     readonly property int cardR: Look.cardRadius(Commons.Style.cornerRadius, Commons.Style.space(10))
@@ -60,7 +63,7 @@ Item {
     Accessible.role: Accessible.Button
     Accessible.name: displayName + " theme" + (stateText ? ", " + stateText.replace(/^\S+ /, "").toLowerCase() : "")
         + (hasDraft ? ", draft" : "") + (fit ? ", " + fit.text.toLowerCase() : "")
-    Accessible.description: fit ? fit.tip : ""
+    Accessible.description: [movingTip, fit ? fit.tip : ""].filter(x => x !== "").join(". ")
     Accessible.onPressAction: root.activated()
 
     // Outer sculpted card surface
@@ -285,7 +288,7 @@ Item {
     }
 
     Ui.PanelToolTip {
-        readonly property string full: [nameLabel.truncated ? root.displayName : "", root.stateTip, root.fit ? root.fit.tip : ""].filter(x => x !== "").join("\n")
+        readonly property string full: [nameLabel.truncated ? root.displayName : "", root.stateTip, root.movingTip, root.fit ? root.fit.tip : ""].filter(x => x !== "").join("\n")
         visible: mouse.containsMouse && !editBtn.over && !dupBtn.over && !moreBtn.over && full !== ""
         text: full
     }

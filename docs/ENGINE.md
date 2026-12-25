@@ -14,6 +14,7 @@ for Omarchy bar plugin is only a front end: every change it makes goes through
 - [Files](#files)
 - [Units, hook and timers](#units-hook-and-timers)
 - [Schedule, clips and Omarchy pairing](#schedule-clips-and-omarchy-pairing)
+- [Omarchy themes](#omarchy-themes)
 - [Theme preview](#theme-preview)
 - [Desktop wallpaper](#desktop-wallpaper)
 - [The JSON interface (contract v1)](#the-json-interface-contract-v1)
@@ -31,22 +32,33 @@ lumenaire on|off [lights|screens|all]   apply the active theme, or go dark (defa
 lumenaire status [--json]               what is set, what is running, what is missing
 lumenaire scheme [name]                 list themes / pick the one "on" uses (also the day theme)
 lumenaire pick <name>                   pick + apply now, even at night (what the plugin runs)
+lumenaire undo                          the case as it was before the last change of theme
 lumenaire render [name]                 dry run: print what "on" would write, touch nothing
 lumenaire themes --json                 the theme list for the plugin
 lumenaire previews [--force] [name...]  build theme preview images
 lumenaire schedule [status|on|off|tick] day/night theme switching
 lumenaire clips [status|on|off|pause|resume|next [--nowait]]
-lumenaire omarchy <slug>                pair with an Omarchy theme (the theme-set hook runs this)
+lumenaire omarchy [status [<omarchy-theme>] | list] [--json]
+                                        which case theme goes with an Omarchy theme, and why
+lumenaire omarchy pair [<omarchy-theme>]
+                                        pair with it (the theme-set hook runs this)
+lumenaire omarchy map <omarchy-theme> <case-theme|auto> [--now] [--force] | unmap <omarchy-theme> [--now]
+lumenaire omarchy build [<omarchy-theme>] | brief [<omarchy-theme>]
+lumenaire omarchy scene [<effect>|off]  moving light for the looks made from an Omarchy theme's colours
+lumenaire omarchy bundle <case-theme> [<omarchy-theme>] [--force] | unbundle <omarchy-theme>
+lumenaire omarchy design [<omarchy-theme>] [--print] [-- <wishes...>]
+                                        (see "Omarchy themes")
 lumenaire apply-openrgb                 re-apply the OpenRGB half (the login unit runs this)
 lumenaire detect [--probe|--no-openrgb] [--dry-run] [--json]
                                         find your devices, write the hardware profile
 lumenaire profile show | set <role> <device-key> | set <role> --managed on|off
-lumenaire explain <theme>               role -> where its value comes from -> value -> device
+lumenaire explain <theme> [--json]      role -> where its value comes from -> value -> device
+lumenaire effects [--json]              our own effects and gradients, and the ones built into each device
 lumenaire sensors --json                CPU/GPU/coolant sensor sources for the plugin
 lumenaire migrate [--dry-run] [--only name...] [--rollback] [--verify-render]
                                         convert v2 themes to v3 (see THEMES.md)
-lumenaire install [--dry-run] [--units] [--hook] [--examples] [--workarounds] [--desktop]
-                  [--replace] [--force] [--all]
+lumenaire install [--dry-run] [--units] [--hook] [--examples] [--agents] [--workarounds]
+                  [--desktop] [--replace] [--force] [--all]
 lumenaire theme <verb> ...               the theme editor: new, edit, show, set, save, ... (THEMES.md)
 lumenaire theme screens <name> [--json]  what each LCD screen of a theme (or its draft) shows (THEMES.md)
 lumenaire theme media set|clips|rotate|mode <name> <role> ...
@@ -91,9 +103,28 @@ some RAM controllers).
    If the live write can't be used (daemon restarting, version mismatch), the
    fallback stops the daemon, installs the config and starts it again, with the
    previous config restored if the daemon rejects the new one. OpenRGB: one
-   `openrgb` call with every device's mode and colours.
+   `openrgb` call with every device's mode and colours. A look with moving
+   light saves each light's first picture that way, and then sends its loop
+   (BACKENDS.md, "Moving light").
 5. **Record.** `busy.json` shows the running step, `last-run.json` how it
    ended (including wireless devices that missed the update).
+
+**Undo.** A change of theme first writes down what is there: the theme, the day
+theme and what every LCD screen shows (`before.json`). `lumenaire undo` goes
+back to that, the pictures on the screens included, which `pick <old theme>`
+can't do for a theme without screens of its own. Undoing twice puts the new
+theme back. When the theme stayed and was edited (`theme save`, `theme restore`),
+undo puts its `theme.json` back to the version the case had, from the theme's
+history (`version` in `before.json`), and the newer one goes there. While an
+Omarchy pairing still waits to apply, undo only drops it. It refuses when the
+case has got another theme since, and it leaves `omarchy-map.json` alone. The
+night schedule's own switches, applying the same theme again, and a generated
+look that was made again (`omarchy scene`) are not changes to undo.
+
+**What the case has** is in `applied.json`: the theme the lights got last and the
+sums of its files then. The name alone can't say that, since a theme can change
+under it. The pairing's `switch` applies a theme that is active already when it
+changed since, and `omarchy status` tells the two apart.
 
 **Safety rules.** Every state change holds one lock (`~/.cache/pc-lights/lock`,
 waits up to 10 min), so the hook, the timers, the login unit, the plugin and
@@ -108,7 +139,7 @@ A backend drives one kind of hardware. Two exist today:
 
 | Backend | Drives | Needs |
 | --- | --- | --- |
-| `lianli` | Lian Li wireless fans (TL, SL, SL-INF), Strimers, HydroShift / Galahad pump rings and LCDs, the Universal Screen and its ring | the `lian-li-linux` user daemon (`lianli-daemon.service`), its socket in `$XDG_RUNTIME_DIR` |
+| `lianli` | Lian Li wireless fans (TL, SL, SL-INF), Strimers, HydroShift / Galahad pump rings and LCDs, the Universal Screen and its ring | the `lian-li-linux` user daemon, 1.1.3 or newer (`lianli-daemon.service`), its socket in `$XDG_RUNTIME_DIR` |
 | `openrgb` | GPU, motherboard and ARGB headers, RAM, and (opt-in) keyboards, mice, mousepads, headsets | `openrgb` 0.9 or newer, `i2c-dev` loaded, OpenRGB's udev rules; on AMD `i2c-piix4` and often `acpi_enforce_resources=lax` for RAM |
 
 A backend that is not installed, has no devices, or is disabled in the profile
@@ -134,11 +165,12 @@ Adding a backend (liquidctl, openrazer, …) is described in
 | `~/.config/pc-lights/lights`, `screens`, `clips` | `on`/`off` states |
 | `~/.config/pc-lights/alerts.json` | heat-warning defaults (`{"enabled", "cpu": {"threshold"}, "gpu": {...}, "color"}`) |
 | `~/.config/pc-lights/schedule.json` | `{"enabled", "night_theme", "night_start", "night_end"}` |
-| `~/.config/pc-lights/omarchy-map.json` | Omarchy slug → theme, `"_default": "auto"` |
+| `~/.config/pc-lights/omarchy-map.json` | Omarchy slug → theme, `"_default": "auto"`, `"_scene": "aurora"` (see "Omarchy themes") |
+| `~/.config/omarchy/themes/<slug>/lumenaire/` | the case look an Omarchy theme brings, if it brings one: `theme.json`, `media/`, `us88/`. Read as data only; `omarchy bundle` writes it |
 | `~/.config/pc-lights/tools/` | your own copies of the tools; they win over the shipped ones |
 | `~/.config/pc-lights/drafts/` | the editor's drafts (`<name>.json`) and their staged screen media (`<name>.media/media/`) |
 | `~/.config/pc-lights/desktop.json` | the desktop wallpaper settings per theme (see "Desktop wallpaper") |
-| `~/.cache/pc-lights/` | lock, `busy.json`, `last-run.json`, `pending/`, `previews/`, `clips.json`, the OpenRGB listing cache, compiled themes, `preview.json` and `preview/`, `media/` (jobs, probe index, hashes; MEDIA.md), `thumbs/`, `desktop/` (`owned`, `state.json`, `lock`) |
+| `~/.cache/pc-lights/` | lock, `busy.json`, `last-run.json`, `before.json` (for `undo`), `applied.json` (what the lights got last), `pending/`, `previews/`, `clips.json`, the OpenRGB listing cache, compiled themes, `preview.json` and `preview/`, `loops/` (the moving light on the case, to send it again), `media/` (jobs, probe index, hashes; MEDIA.md), `thumbs/`, `desktop/` (`owned`, `state.json`, `lock`), `trash/` (looks `omarchy bundle --force` replaced and `unbundle` took out, generated themes `auto-theme --force` replaced) |
 | `~/.config/lianli/config.json` | lian-li-linux's config: written by lumenaire, never edit it by hand while lumenaire is in use |
 
 The engine always uses `$HOME/.config` and `$HOME/.cache` (not the XDG
@@ -150,11 +182,12 @@ variables), so `HOME=<scratch> lumenaire …` is a complete sandbox.
 
 | Unit | Does |
 | --- | --- |
-| `pc-lights.service` | at login: a schedule tick, then `apply-openrgb` (OpenRGB devices forget their state at power-off; Lian Li gear keeps its own) |
-| `pc-lights-schedule.timer` | every minute: `schedule tick` (acts only at a day/night boundary) |
+| `pc-lights.service` | at login: a schedule tick, then `apply-openrgb` (OpenRGB devices forget their state at power-off; Lian Li gear keeps its own, moving light apart: the tick sends that again) |
+| `pc-lights-schedule.timer` | every minute, also with the schedule off: `schedule tick` (acts at a day/night boundary, when lianli-daemon has dropped the moving light, and when it has stopped a screen's video) |
+| `lumenaire-ram-drift.service` | the RAM animator: started by an apply whose RAM moves, stopped before every OpenRGB call (BACKENDS.md) |
 | `pc-lights-clips.timer` | every 30 s: `clips tick` (swaps a screen's clip when it is due) |
 | `pc-lights-feeds.timer` | every minute: `pc-lights-feeds`, cached numbers for LCD template widgets (only installed when `pc-lights-feeds` exists) |
-| `~/.config/omarchy/hooks/theme-set.d/pc-lights` | on an Omarchy theme change: `lumenaire omarchy <slug>` in its own transient unit |
+| `~/.config/omarchy/hooks/theme-set.d/pc-lights` | on an Omarchy theme change: `lumenaire omarchy pair <slug>` in its own transient unit |
 
 `lumenaire install --desktop` adds the desktop wallpaper's callers (see
 "Desktop wallpaper"):
@@ -167,7 +200,7 @@ variables), so `HOME=<scratch> lumenaire …` is a complete sandbox.
 | `motion-wallpaper-monitors.service` | in the graphical session: `motion-wallpaper-theme watch` (`lumenaire desktop watch`), a sync whenever a monitor comes, goes or is turned (enabled and started) |
 
 Transient units: `pc-lights-ui-<op>-<ns>` (plugin changes), `pc-lights-omarchy-*`
-(the hook), `pc-lights-apply-*` (debounced Omarchy applies), `pc-lights-previews`,
+(the hook, and `omarchy map|unmap --now`), `pc-lights-apply-*` (debounced Omarchy applies), `pc-lights-previews`,
 `lumenaire-preview-w<ns>` (a theme preview pass) and the `lumenaire-preview-reap`
 timer (see "Theme preview"; `PCL_PREVIEW_UNIT` renames both), and the media
 pipeline's `lumenaire-media-<job>` (one prepare, memory-capped) and
@@ -185,14 +218,139 @@ may cross midnight.
 never restarts anything. `clips pause`/`resume` freeze and resume the
 countdown.
 
-**Omarchy pairing.** The hook runs `lumenaire omarchy <slug>`, which maps the
-slug through `omarchy-map.json`. An unmapped slug (or `"auto"`) runs
-`tools/auto-theme <slug>`, which builds `themes/omarchy-<slug>/` from the
-Omarchy theme's `colors.toml` and wallpaper in a few seconds: LED-safe lighting
-from the palette, and, when the profile has LCD screens, fan, pump and 8.8"
-art from the wallpaper. The apply is debounced by 5 s, so flipping through
-Omarchy themes applies only the last one. At night the result only becomes the
-day theme.
+**Omarchy pairing.** The hook runs `lumenaire omarchy pair <slug>` on every theme
+switch. It works out the case theme for that slug (next section), builds it if
+it is one to build, makes it the day theme and queues the apply. The apply is
+debounced by 5 s, so flipping through Omarchy themes applies only the last one.
+At night the result only becomes the day theme.
+
+## Omarchy themes
+
+Everything between an Omarchy theme and the case is in
+`lib/pc-lights/omarchy.sh`, behind `lumenaire omarchy`. A **slug** is the
+folder name of an Omarchy theme (`tokyo-night`).
+
+**Which case theme a slug gets.** The first of these that applies:
+
+| `source` | What decides |
+| --- | --- |
+| `map` | your entry for the slug in `omarchy-map.json`, when it names a case theme you have |
+| `bundled` | the look the theme brings in its own `lumenaire/` folder |
+| `default` | the map's `"_default"`, when it names a case theme you have |
+| `auto` | a look made from the theme's colours and wallpaper |
+
+An entry `"<slug>": "auto"` means the last row, and skips the look the theme
+brings. `bundled` and `auto` are both installed as `themes/omarchy-<slug>/`, by
+`tools/auto-theme`. `status --json`, `themes --json`, the desktop wallpaper
+(`omarchy_theme_for`) and every verb below read the same rule
+(`OMARCHY_V15_JQ` in json.sh), so they can't disagree.
+
+**Made from its colours.** `tools/auto-theme <slug>` builds the folder from
+`colors.toml` and the wallpaper in a few seconds: LED-safe lighting from the
+palette, and, when the profile has LCD screens, fan, pump and 8.8" art from the
+wallpaper. It builds again when one of those changed, and never over a
+`theme.json` you edited by hand, or a theme of your own that has the name. A
+wallpaper is opened as a picture (PNG, JPEG, WebP, GIF, BMP or TIFF) or not at
+all.
+
+**The look a theme brings** is a v3 theme in
+`<omarchy theme>/lumenaire/theme.json` (THEMES.md, "A look that travels with an
+Omarchy theme"). One that names `screens` is installed as it is; one that
+doesn't gets the screens made from the wallpaper. Omarchy themes are cloned off
+the internet, so the folder is **data only**: when anything in it is not what
+it should be, the whole look is refused, the pairing writes one line with the
+reason to the journal, and the case takes the theme's colours. The pairing itself never fails
+because of it. Two checks run before a look is used: `auto-theme` reads all of
+it, and the engine then validates the installed theme against this PC, as an
+apply would, its templates included. `src/source.json` keeps the verdict, so an
+unchanged look isn't tried again. Python runs with `-I` throughout, so a
+`json.py` in the folder you stand in is never picked up, and the names of files
+and colours that reach the brief or a message are quoted, or left out when they
+have a line break or a page of text in them.
+
+**The verbs.** Only `pair` and `--now` lead to a change on the case. Verbs win
+over a theme of the same name; `omarchy pair <slug>` always means the theme. A
+word that is neither is refused (`not-found`), and changes nothing. A theme's
+title does where a slug is asked for (`"Tokyo Night"`).
+
+- `omarchy`, `omarchy status`: the current Omarchy theme, its case theme and
+  why, whether the case follows it, a change on its way (`changing`,
+  `generating`), and a command only when there is something left to do.
+  `bundled` is the look checked now: `{present, ok, reason}`. `omarchy status
+  <slug>` answers the same for another theme, as if you switched to it.
+  `screens` is what that look does with this PC's LCD screens: `"own"` (it has
+  pictures for them), `"kept"` (they keep what they show) or `null` (none here).
+  `scene` is the effect of `omarchy scene`, or `null`. `shown` is true when the
+  lights show that theme as it is now, false when they are off, show another one
+  or an earlier version of it, and `null` when nobody noted it (before the first
+  apply by this version). `lights` is `"on"` or `"off"`.
+- `omarchy list`: every Omarchy theme you have (yours before a stock one of
+  the same name) with its case theme, and map entries whose Omarchy theme is
+  gone (`note: "not installed"`).
+- `omarchy map <slug> <case-theme|auto>` and `omarchy unmap <slug>`: write
+  `omarchy-map.json`, whole and in one step; every other key and their order
+  stay. `map` refuses a case theme that isn't there, and an Omarchy theme that
+  isn't there unless `--force`. With `--now` the case follows at once when the
+  slug is the current Omarchy theme: the pairing runs in a unit of its own, so
+  it finishes when the terminal or the panel that asked is gone. Both say when
+  the theme-switch hook is missing (`hook_installed`), since the map does
+  nothing at a switch without it.
+- `omarchy pair [<slug>]`: what the hook does; without a slug, the current
+  theme. It answers with `state`: `queued`, `night` (saved as the day theme)
+  or `superseded`.
+- `omarchy build [<slug>]`: makes `omarchy-<slug>` (the look the theme brings,
+  or one from its colours) and stops there. The case and the day theme stay as
+  they are. `theme new <name> --from omarchy-<slug>` then starts from it, with
+  its pictures for the screens.
+- `omarchy scene [<effect>|off]`: moving light (THEMES.md) for every look made
+  from an Omarchy theme's colours; without a word it says what is set. It is
+  kept in the map as `_scene`. When the case shows such a look, the pairing runs
+  again in a unit of its own: only the light is written again, not the pictures.
+  A look a theme brings, one of your own and one edited by hand stay as they
+  are. `{v, scene, was, rebuilt: [slug], note}`: the effect or `null`, the one
+  before, the look that is being made again, and a sentence for the person.
+- `omarchy brief [<slug>]`: everything needed to design a look for one theme:
+  its colours and wallpapers, this PC's lights and screens, where the
+  automatic look would start (`auto-theme --print-look`, held to the LED rules),
+  the rules for LED colours, and the commands in order. On a PC with LCD screens
+  they start from `omarchy build`, so the look has pictures too. It names no serial, MAC address or host
+  name, so it can go in a chat (the paths in it do start with your home
+  folder).
+- `omarchy bundle <case-theme> [<slug>]`: copies a saved v3 theme into your
+  Omarchy theme as the look it brings, after the checks a pairing makes. It
+  refuses stock themes and, without `--force`, a look that is there (which then
+  goes to `~/.cache/pc-lights/trash/`). `src/`, `led.calibrated_for` (the
+  name of this PC) and the heat warning's thresholds stay behind, and your home
+  folder in notes becomes `~`. Nothing is published by it: the look travels with
+  the theme's folder.
+- `omarchy unbundle <slug>`: takes the look out of your Omarchy theme again,
+  into the same trash. The case changes at the next `pair` or switch.
+- `omarchy design [<slug>] [-- <wishes...>]`: opens your default agent on the
+  job through Omarchy's `omarchy-agent`, with a prompt that names the theme,
+  your wishes, `omarchy brief` and the skill in `agents/skills/lumenaire/`.
+  `--print` only prints the prompt, for any other agent; so does a PC without
+  `omarchy-agent`.
+
+**With `--json`** every verb prints one object: its answer, or
+`{"error": code, "message": text}`. Exit 2 is a request that can't be done
+(`usage`, `bad-slug`, `not-found`, `invalid`, `exists`, `stock`, `not-v3`), 1
+a run that failed (`pair-failed`, `build-failed`, `write-failed`, `check-failed`,
+`busy`).
+
+```json
+{"v": 1, "current": "tokyo-night", "title": "Tokyo Night", "mode": "dark",
+ "theme": "omarchy-tokyo-night", "source": "auto", "built": true, "paired": true,
+ "day_theme": "omarchy-tokyo-night", "active_theme": "omarchy-tokyo-night", "night": false,
+ "bundled": {"present": false, "ok": false, "reason": null},
+ "map_entry": null, "hook_installed": true, "agent": true,
+ "slug": "tokyo-night", "changing": null, "generating": false, "screens": "own",
+ "scene": null, "shown": true, "lights": "on"}
+```
+
+**Your own `tools/auto-theme`** in `~/.config/pc-lights/tools/` still makes the
+looks. If it is older than the bundled looks it doesn't know `--check-bundle`
+or `--print-look`; the engine then asks the shipped one for those jobs, and
+yours for the rest.
 
 ## Theme preview
 
@@ -214,12 +372,21 @@ A preview pass instead:
    the saved config, then what the preview last sent);
 3. sends only the differences, one guarded `SetRgbEffect` each, through one
    `GetDaemonInfo` for the whole batch (`daemon_guarded_batch`): a TL fan
-   group gets one per region (Top and Bottom, on zone 0), a Strimer or a ring
-   one per zone. No journal wait, no re-send loop, never a daemon restart; a
-   device that fails is listed and sent again on the next pass;
-4. runs OpenRGB (GPU, board, RAM) only when its arguments changed, with the
+   group gets one per region (Top and Bottom, on zone 0), a Strimer set
+   strand by strand, or to an effect only strands have, one per strand, any
+   other Strimer or a ring one per zone; a painted zone (a gradient, or the
+   first picture of a moving light) is a `SetRgbDirect`. No journal wait, no
+   re-send loop, never a daemon restart; a device that fails is listed and
+   sent again on the next pass;
+4. then the moving light, `SetRgbFrames` for every device whose loop is not
+   the one it plays already. It waits until the edits have rested for 0.4 s
+   and gives way to a newer one at any point: the still picture follows a
+   slider, the loops come when you let go, and no upload queues up. A device
+   whose loop ends is sent whole, since only that stops one;
+5. runs OpenRGB (GPU, board, RAM) only when its arguments changed, with the
    RAM ids the last real apply cached, never a device listing (it probes the
-   SMBus). It is never killed; the next Lian Li pass waits for it.
+   SMBus). It is never killed; the next Lian Li pass waits for it. A RAM that
+   moves shows its first picture: its animator starts with a real apply.
 
 **Two methods**, chosen once by a hardware check:
 
@@ -252,8 +419,11 @@ applied rev catches up with the wanted one. SIGTERM lets the running daemon or
 **Ending.** `--end` (the editor closed, "Back to saved") queues the revert to
 the worker, which waits for the lock as long as it takes. The revert sends
 every zone and region of each device the session touched from the saved
-config (or the saved rgb section under `rgbconfig`), and OpenRGB for the
-active theme if the preview changed it. `--end` is idempotent. The UI sends
+config (or the saved rgb section under `rgbconfig`), then the saved look's
+own moving light on those devices, and OpenRGB for the active theme if the
+preview changed it. When an apply takes over instead, it brings its own; the
+saved loops are marked as owed until it has, so the tick brings them back if
+it fails. `--end` is idempotent. The UI sends
 `--keepalive` every 30 s (`--edited` also resets the idle timer); the
 `lumenaire-preview-reap` timer (every 30 s, and the schedule and clip ticks)
 ends a session with no heartbeat for 90 s (`ui-gone`) or no edit for
@@ -305,7 +475,7 @@ test). With one:
 | `off lights`/`all` | ended `lights-off`: the screens sent back, the lights not (Off replaces them) |
 | `on screens` | ended `cancelled` by `on`: everything sent back (OpenRGB too), then the screens' brightness |
 | `off screens` | ended `screens-off`: everything sent back, then the screens go dark |
-| `schedule tick` | deferred: "schedule: deferred while a theme preview runs", the boundary stays unhandled and the next minute retries (bounded by the heartbeat and idle limits) |
+| `schedule tick` | the saved look's moving light is left alone until the preview ends; a boundary is deferred: "schedule: deferred while a theme preview runs", the boundary stays unhandled and the next minute retries (bounded by the heartbeat and idle limits) |
 | `clips tick`, `clips next` | no swap (a `SetLcdMedia` reload could re-send the saved lighting); `clips next` ends skipped, "a theme preview is running" |
 | `theme save` (the editor) | `preview_yield saved`: ended, no revert when the save applies right away (its pick rewrites the screens), a full revert otherwise |
 
@@ -344,8 +514,8 @@ was touched). The screens part:
 `no-profile`; a role's `reason`: `not-in-config`, `missing`,
 `template-missing` (skipped) or `access` (failed). The applied state lives
 beside it in `~/.cache/pc-lights/preview/`: `applied-rgb.json`,
-`touched.json`, `applied-orgb.args`, and `saved-rgb.json` under `rgbconfig`
-(the lights); `saved-lcds.json`, `applied-lcds.json` and `touched-lcds.json`
+`touched.json`, `applied-orgb.args`, `loops.json` (`{device id: hash of the
+loop it plays}`), and `saved-rgb.json` under `rgbconfig` (the lights); `saved-lcds.json`, `applied-lcds.json` and `touched-lcds.json`
 (the screens). `tests/fixtures/preview.live.json` and
 `tests/fixtures/preview.screens.json` are frozen examples.
 
@@ -401,10 +571,10 @@ portrait version without a main one is not used.
 | `while_active` | `while` | `freeze` / `still` | `"freeze"` | `setWhileActive` |
 
 The desktop is on the Lumenaire theme its Omarchy theme pairs with, through
-`omarchy-map.json` exactly as the Omarchy pairing does (`omarchy_theme_for`
-in bin/lumenaire, which `omarchy_pair` shares): `sakura` and `sakura-light`
-both map to `sakura` and share its settings; an unmapped slug (or `"auto"`)
-is `omarchy-<slug>`, built or not. Without Omarchy it is the active theme.
+the rule of the Omarchy pairing (`omarchy_theme_for` in omarchy.sh; see
+"Omarchy themes"): `sakura` and `sakura-light` both map to `sakura` and share
+its settings; a slug whose look comes with it or is made from its colours is
+`omarchy-<slug>`, built or not. Without Omarchy it is the active theme.
 
 The settings live in `~/.config/pc-lights/desktop.json`, never in
 `theme.json` (auto-themes are regenerated, and the editor keeps a history of
@@ -573,10 +743,38 @@ The plugin reads three lock-free commands and never waits on the lock:
   and its settings from `desktop.json`, `available`, `playing` and `at` from
   the last sync's `state.json` (all three `null` before the first one). No
   IPC: the plugin's live state is `desktop --json` ("Desktop wallpaper").
+- v1.5 (the Omarchy pairing): `status --json` has `"v_minor": 5`, and its
+  `omarchy` block gains `source` (`map`, `bundled`, `default`, `auto` or
+  `none`; see "Omarchy themes"), `bundled` (true when the theme brings a look
+  of its own, used or not) and `agent` (`omarchy-agent` is on this PC).
+  `mapping` gains the value `"bundled"` beside `"explicit"` (`map` and
+  `default`), `"default-auto"` (`auto`) and `"none"`. A look counts as fine
+  until a pairing has refused it: checking it takes longer than a poll may.
+  `omarchy status --json` checks it. In `themes --json`, a generated
+  `omarchy-<slug>` lists its slug in `omarchy_slugs` only while the slug pairs
+  with it.
+
+- v1.6 (moving light): `status --json` has `"v_minor": 6` and `lights_scene`:
+  `{effect, theme, playing, failed: [{role, reason}]}` for the look on the
+  case, or `null` when nothing on it moves (or the lights are off). `effect` is
+  `null` when the parts show different ones, `playing` counts the devices that
+  took their loop (the RAM is one), and `failed` names the parts that stand
+  still, with a reason in plain words. It is read from the engine's own record
+  (`~/.cache/pc-lights/loops/state.json`), never asked of the daemon; only
+  systemd is asked when the daemon started, and only while something moves.
+  `lumenaire status` says the same in words.
+  `themes --json` has `moving` per theme: the effect it moves with, or `null`.
+  `effects --json` lists our effects with their defaults and limits, and the
+  modes built into each kind of device (THEMES.md). `least: [a, b]` is the
+  shortest round an effect gets, `a + b * colours` seconds and never under 8.
+  `explain --json` has `notes` and the editor view `warnings` (`[{path,
+  message}]`): what is allowed but won't look as it is written. In the editor
+  view, `limits.modes.strimer` is what a cable has built in;
+  `limits.strimer_modes` stays the longer list of names the daemon knows.
 
 Changes go through `lumenaire --detach <cmd>`: it validates at once (exit 2
 and `{"error": …}` on a bad request), starts the command in its own user unit
-and prints `{"queued": true, "unit": …}`. Allowed: `pick <name>`,
+and prints `{"queued": true, "unit": …}`. Allowed: `pick <name>`, `undo`,
 `on|off [target]`, `schedule on|off`, `clips next --nowait`,
 `previews [--force] [names]`, `detect [--probe|--no-openrgb]`.
 
@@ -584,17 +782,22 @@ and prints `{"queued": true, "unit": …}`. Allowed: `pick <name>`,
 
 ```
 bin/lumenaire                     core: globals, lock, run bookkeeping, schedule,
-                                  Omarchy pairing, clips, --detach, the dispatcher
+                                  clips, --detach, the dispatcher
 bin/pc-lights                     the old name: a two-line wrapper that execs bin/lumenaire
-lib/pc-lights/theme.sh theme.jq   theme lookup, validation, v3 compile, explain
+lib/pc-lights/theme.sh theme.jq   theme lookup, v3 compile, explain
+lib/pc-lights/theme-check.jq      what is wrong with a v3 theme, and what only won't look as written
 lib/pc-lights/backends.sh         the backend interface, render
 lib/pc-lights/backend-*.sh        one file per backend
+lib/pc-lights/loops.sh            moving light: paint it, send it, bring it back (BACKENDS.md)
+lib/pc-lights/effects.py          the effects' maths; ramdrift.py animates the RAM
+lib/pc-lights/lianli-modes.json   the effects built into Lian Li devices, per kind
 lib/pc-lights/profile.sh detect.sh  the hardware profile
 lib/pc-lights/json.sh sensors.sh previews.sh migrate.sh install.sh
 lib/pc-lights/editor.sh editor.jq the theme editor (drafts, set, save, screens, staging; THEMES.md)
 lib/pc-lights/media.sh media.jq   screen media: list, probe, thumbnails, prepare jobs, GC (MEDIA.md)
 lib/pc-lights/preview.sh          the theme preview: session, worker, reaper, the hooks' preview_yield
 lib/pc-lights/desktop.sh          the desktop wallpaper per theme: settings, sync, toggle, the migration
+lib/pc-lights/omarchy.sh          the Omarchy pairing and the "omarchy" verbs (the rule itself is in json.sh)
 lib/pc-lights/models.json         LCD models: aspect, media size, default orientation
 lib/pc-lights/calibration-presets.json
 lib/pc-lights/tools/              auto-theme, lcd-preview, nrbf.py, motion-wallpaper-theme (the shim)
@@ -617,11 +820,15 @@ the units and the hook, the journal tag `pc-lights`, the transient units
 `PCL_*` environment variables. The engine's own messages still say
 `pc-lights`, so its output stays byte-identical to the goldens.
 
-**Tools.** `tools/lcd-preview <template.json> [out.jpg]` renders an LCD
-template through the running daemon (read-only). `tools/nrbf.py` decodes
+**Tools.** `tools/lcd-preview <template.json> [out.jpg] [width height]` has the
+running daemon draw an LCD template into a file (read-only: the screens keep
+what they show). `tools/nrbf.py` decodes
 L-Connect `.template` files (.NET BinaryFormatter) so you can port a Windows
 screen layout. `tools/auto-theme` is described above; `--schema 2` keeps the
-legacy output for an engine that hasn't been migrated.
+legacy output for an engine that hasn't been migrated. `auto-theme <slug>
+--print-look` prints the colours it would pick, with the reason, and
+`auto-theme --check-bundle <slug | /folder>` whether a theme's own look is
+usable; both are JSON and write nothing.
 
 **Heavy jobs.** Previews and auto-themes run their ffmpeg and ImageMagick work
 through `pcl-heavy`, which puts each job in its own memory-capped cgroup and
@@ -645,12 +852,29 @@ runs at most two at a time.
   restart, errors, the screens' telemetry and unreadable media): request
   shapes per device type, diffing, the screens part (only differing screens,
   the device id forms, the snapshot and a byte-exact revert, telemetry
-  states), the hooks, the reaper, SIGTERM, both methods.
+  states), the hooks, the reaper, SIGTERM, both methods. Then `moving.sh`:
+  gradients, strands and moving light in the preview, on the case of
+  `tests/lianli/case.sh` with drafts edited by the engine's own commands: the
+  still picture before the loop, a drag that sends no loop until it rests, only
+  what changed, and the saved loops back however it ends.
   `tests/preview/measure.sh` is the manual hardware check; no test runs it.
 - `tests/lianli/run.sh` unit-tests the Lian Li helpers that run after a
   live reload (`nudge_new_image_lcds`) with `daemon_guarded`, `log` and
   `sleep` stubbed: which screens get nudged, the order and the exact final
-  entry, and a refused send.
+  entry, and a refused send. Also the paths in a screen template, what `undo`
+  puts back on each screen, and `tools/lcd-preview` against a socket of its own.
+  Then `loops.sh`: moving light on a made-up case, the whole engine against
+  the fake daemon, which refuses what the real one would
+  (`tests/preview/daemon-rules.py`: count, length and rate of the pictures,
+  modes per device and strand; the packed size with `PCL_TEST_TUZ`). What an
+  apply sends and in which order, what is saved, a loop with no room, a heat
+  alert, a daemon restart, each journal line that means the loops are gone,
+  a light changed in the Lian Li app, its "RGB sync", a full disk, off and on, `undo`, the night schedule, and nothing at all for a theme
+  without moving light. The clock is a file, so a test can move it. And
+  `screens.sh`: a brightness goes only to a screen that needs one, and a video
+  the daemon has stopped is started again, five times at most.
+- `tests/effects/run.sh` checks the effects' maths, that every loop fits its
+  device and none flashes, and that the panel's copy (`js/Effects.js`) draws the same.
 - `tests/ramdrift/run.sh [--real-openrgb]` tests the RAM drift: the frame
   math and the animator against `fake_openrgb.py` (a fake SDK server with
   two ENE DRAM sticks: handshake, Direct mode, frame 0 first, stick order,
@@ -659,7 +883,8 @@ runs at most two at a time.
   `openrgb` and `systemctl` first in `PATH` (the engine runs OpenRGB through
   `timeout`, which a shell-function stub can't catch): stop before every
   OpenRGB call, start after an apply only with the lights on and a drift,
-  render untouched, preview and detect, the editor keeping the key.
+  render untouched, preview and detect, the editor keeping the key. The same
+  for one of our effects on the RAM.
   `--real-openrgb` adds the real `openrgb --nodetect` (no hardware detected)
   for the SDK handshake and its idle CPU.
 - `tests/desktop/run.sh` tests the desktop wallpaper against a fixture
@@ -676,6 +901,21 @@ runs at most two at a time.
   theme switch, `animated: false` and the toggle; `desktop watch` against
   `fake-socat` (events from `$HOME/socat-script`); the shim and
   `install --desktop`.
+- `tests/omarchy/run.sh` tests the Omarchy pairing against a fixture `$HOME`
+  and `OMARCHY_PATH`: the source order, with every reader checked against the
+  others before and after a pairing; a bundled look installed, refreshed, kept
+  when edited by hand and merged with the wallpaper's screens; every reason to
+  refuse one, that the pairing goes through all the same and that nothing of
+  the look is left behind; the writes to `omarchy-map.json` (order, mode, a
+  linked file, six at once, a broken file); each verb's `--json`, exit codes
+  and text; that `brief` leaks none of the profile's serials, MACs or names,
+  and that its own steps work in order; an older `auto-theme` in `tools/`;
+  `list` with 155 themes under a second; `undo` on a made-up Lian Li config;
+  and themes made to do harm (commands, fonts and playlists in disguise, names
+  that write into the brief, a `json.py` in the current folder, a `colors.toml`
+  without an end). `fake-omarchy-agent` and `fake-ffmpeg` stand in for the real
+  ones, and `systemd-run`, `systemctl` and `openrgb` for programs that must
+  never be reached.
 - `tests/editor/run.sh` tests the editor, the screens view (against
   `tests/fixtures/screens.sakura.json`), the `theme media` verbs, staging and
   the media side of save, with B1's pipeline stood in for by fakes.

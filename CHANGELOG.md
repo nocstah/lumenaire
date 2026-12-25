@@ -2,6 +2,152 @@
 
 ## Unreleased
 
+### Light that moves, and every light down to one strand
+
+- Five effects in your theme's own colours: Drift, Breathe, Aurora, Ember and
+  Rain. One scene moves the whole case, the pattern running through the fans,
+  Strimers, rings and RAM: `"scene": {"effect": "aurora"}` in a theme,
+  `lumenaire theme light <name> scene aurora`, or **Moving light** in the
+  editor. The GPU and the motherboard keep their colours.
+- Each of those parts can also have a light of its own, on a fan each bar: one
+  of the five, a gradient LED by LED, any effect built into the device with its
+  speed, direction and brightness, or, on a Strimer, another effect per strand
+  (docs/THEMES.md, "Moving light").
+- `lumenaire theme light` turns a part into another kind of light in one step,
+  keeps its colours and always leaves a theme that works. `lumenaire effects`
+  lists what there is. The panel's choices and limits come from there too.
+- `lumenaire omarchy scene aurora` moves every look made from an Omarchy theme's
+  colours, also on the Omarchy page of the panel. The look on the case follows
+  at once, and its pictures and videos are not made again. A look that comes
+  with a theme keeps the light it came with, which may be moving light: it is
+  held to the same limits.
+- It never flashes: no spot goes half its light up and down within a second. A
+  round that is too short for that is made longer, and the editor says so. The
+  heat warning always wins. The devices store the light and play it alone. When
+  one can't, it stands still in the right colours. After a restart of the
+  daemon, a heat warning or sleep the light moves again within a minute or two.
+- `lumenaire status` has a line for the moving light, and the panel shows it on
+  the main page ("On · Aurora") and in a theme card's tooltip. Both say which
+  light stands still, and why.
+- The live preview shows gradients, strands and moving light too. The loops
+  follow when you stop dragging, and your own look comes back moving. The
+  preview also shows a Strimer on `Wave`, `Static` and the other modes only
+  strands have; it left those out. One more edit while the preview is being sent
+  no longer ends it with an error.
+- The RAM can have the effects, through the animator of the RAM drift (`lumenaire
+  install --units`).
+- A theme without any of this gives the lights the very same bytes as before.
+  `lumenaire explain` lists only as many colours as a built-in effect takes: one
+  for a Strimer's `Breathing`, where it printed all six.
+- One colour is enough for a Strimer, and its list may hold 1 to 6. A built-in
+  effect your lights don't have is refused in the editor and in a look that comes
+  with a theme, by name. In an older theme it shows a still colour, a Strimer's
+  too, and the log says so; such a theme can still be edited and saved.
+- "RGB sync" in the Lian Li app drew over every theme, and over `off`. An apply
+  turns it off now, and says so.
+- `status --json` is v1.6: `lights_scene`. `themes --json` gains `moving`, `theme
+  show --json` gains `scene`, `warnings` and, per part, `light`; `explain --json`
+  gains `notes`; `omarchy status --json` gains `scene`, `shown` and `lights`. New:
+  `effects --json` (docs/ENGINE.md, "The JSON interface").
+
+### Fan screens that stood still
+
+- Now and then a fan screen kept showing one still picture instead of its video,
+  until the next theme change. lianli-daemon gives a video up when the screen
+  takes nothing new for 30 seconds, and a dark, calm video could get there: it is
+  so small that the screen had more than 30 seconds of it waiting. Lumenaire
+  caused part of that. It sent every screen its brightness twice after each
+  change, and each time the daemon began all the videos again. Now it sends only
+  a brightness that differs, so a theme change is about five seconds shorter too.
+- When a video does stop, Lumenaire starts it again within a few minutes, and
+  only that one. `lumenaire status` and the log name the screen.
+
+### Header sizes with OpenRGB 1.1
+
+- OpenRGB 1.1 moved the LED counts of the addressable headers to another file,
+  so `lumenaire detect` no longer found them. It reads that file now, and the
+  older one where there is none. A motherboard that got another `hidraw` number
+  since the sizes were saved keeps them.
+
+### Omarchy themes and the case, for you and your agent
+
+- An Omarchy theme can bring its own case look, in a `lumenaire/` folder: a
+  v3 `theme.json`, and media if it has screens of its own. Without screens, it
+  gets the ones made from the wallpaper. Your own map still comes first, then
+  the theme's look, then `_default`, then the look made from its colours.
+- Such a look comes off the internet, so it is data only. A link, a path out of
+  the folder, a script, a template that runs a command or anything else that
+  doesn't belong gets the whole look refused, with the reason in `lumenaire
+  omarchy status`; the case then takes the theme's colours, as before.
+- `lumenaire omarchy` is now a family of commands: `status` and `list` (which
+  case theme goes with which Omarchy theme, and why; `status <slug>` tells what a
+  switch would bring), `map` and `unmap`, `pair`, `build` (make a theme's
+  automatic look and leave the case alone), `bundle` and `unbundle` (put a case
+  theme into your Omarchy theme, and take it out), `brief` (everything needed to
+  design a look for one theme) and `design` (hand that job to your default
+  agent). All but `design` take `--json`. `lumenaire omarchy <slug>` still pairs,
+  and an Omarchy theme called `list` or `design` pairs too, with the hook you
+  have or the new one.
+- A word after `lumenaire omarchy` that is neither a command nor an Omarchy
+  theme is refused. It used to count as a theme's name: it could change the
+  case, or cancel a change that was on its way.
+- The panel has a row and a page for the Omarchy theme (key `o`), and "Use with
+  …" in a card's menu pairs that case theme with it. `lumenaire install --agents`
+  puts a skill for coding agents in place.
+- What the panel or you pair with `--now` goes on when the shell or the terminal
+  goes away; before, the map could be changed and the case not.
+- An Omarchy theme can't do more than look good on the case. A template may only
+  have the widgets, sensors and files lian-li-linux has; it gets a name of its
+  own beside yours; the heat warning's temperature stays yours; a "video" or
+  "wallpaper" must be one by its first bytes (a PostScript file started
+  Ghostscript); Python files in the folder you stand in are never run; and the
+  names of files and colours can't write lines into `omarchy brief`, which an
+  agent reads.
+- A theme of your own called `omarchy-<slug>`, and a generated one you edited
+  with a slip in it, are kept. Pairing used to replace them.
+- At night, pairing with the theme that is also the night theme now saves it as
+  the day theme; it said so before and didn't.
+- `tools/lcd-preview` is back (a picture of a screen template, drawn by the
+  daemon); the docs named it while it was gone. It now finds files by their path
+  in the theme.
+- `status --json` is v1.5: `omarchy` gains `source`, `bundled` and `agent`
+  (docs/ENGINE.md, "Omarchy themes").
+
+### Undo, and commands that say what happened
+
+- `lumenaire undo` goes back to how the case was before the last change of
+  theme: lights, day theme and what each screen shows. Picking the old theme
+  again could not do that for a theme that leaves the screens alone. A pairing
+  that still waits is only dropped. Undo twice is a redo.
+- After an edit of the theme that is on the case, `undo` brings the version
+  before back. `lumenaire theme restore` says how to show what it restored.
+- An Omarchy theme whose look was made again under the same name (its colours, a
+  look it brings now, `omarchy scene`) reaches the case. It used to be left as
+  "already active", and `omarchy status` said that the case showed it.
+- `lumenaire theme delete` refuses a theme whose pictures a screen still shows;
+  that screen went dark. `--force` deletes it all the same.
+- `lumenaire theme set` says which value doesn't fit, with its path, and
+  `theme show` prints what the LEDs get beside what you wrote (`b01000 ->
+  ff1700`: a palette colour is made bright on its way to the lights).
+- `theme` and `media` commands that fail print one line, and the JSON object only
+  with `--json`. A program that reads the object without asking for it needs
+  `--json` now.
+- `lumenaire theme history` without any history says so and exits 0.
+- `lumenaire theme rename` waits for another change to the Omarchy map, and
+  writes through a map that is a link.
+- `lumenaire status` leaves out what the PC doesn't have, where it printed jq
+  errors before; `lumenaire schedule on` without a `schedule.json` says what to
+  put in one.
+
+### Sensors without a hardware profile
+
+- On a PC that had not run `lumenaire detect` yet, `lumenaire sensors --json`
+  found no sensor at all: it needed a temporary folder that was no longer made.
+
+### The patched lian-li-linux daemon is retired
+
+- lian-li-linux 1.1.3 has both fixes; `workarounds/lianli/README-fixed-daemon.md` says how to go back.
+
 ### Screens and lighting follow a renumbered USB bus
 
 - A reboot can renumber the USB bus, and the Lian Li config names devices by

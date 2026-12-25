@@ -27,8 +27,10 @@ Ui.BorderSurface {
 
     readonly property bool filled: kind === "primary" || kind === "danger"
     readonly property color fill: kind === "danger" ? Commons.Color.urgent : Commons.Color.accent
-    readonly property color onFill: Look.onFill(fill, Commons.Color.background, Commons.Color.foreground)
-    readonly property color fg: filled ? onFill : Commons.Color.popups.text
+    // Not `onFill`: QML takes on<Name> for the handler of a signal when the
+    // item has a property of that name (`fill`), and the binding is lost.
+    readonly property color textOnFill: Look.onFill(fill, Commons.Color.background, Commons.Color.foreground)
+    readonly property color fg: filled ? textOnFill : Commons.Color.popups.text
     readonly property bool showFocus: focusable && activeFocus
     readonly property bool hot: enabled && (mouse.containsMouse || hasCursor)
 
@@ -43,8 +45,8 @@ Ui.BorderSurface {
     opacity: enabled ? 1 : 0.45
 
     color: filled
-        ? (mouse.pressed ? Qt.tint(fill, Qt.rgba(onFill.r, onFill.g, onFill.b, 0.24))
-           : (hot || showFocus) ? Qt.tint(fill, Qt.rgba(onFill.r, onFill.g, onFill.b, 0.14))
+        ? (mouse.pressed ? Qt.tint(fill, Qt.rgba(textOnFill.r, textOnFill.g, textOnFill.b, 0.24))
+           : (hot || showFocus) ? Qt.tint(fill, Qt.rgba(textOnFill.r, textOnFill.g, textOnFill.b, 0.14))
            : fill)
         : (mouse.pressed ? Commons.Style.pressedFillFor(fg, Commons.Color.accent)
            : showFocus ? Commons.Style.focusFillFor(fg, Commons.Color.accent)

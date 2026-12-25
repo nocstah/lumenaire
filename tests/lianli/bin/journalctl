@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# journalctl for the moving-light tests: $HOME/journal holds "<epoch> <text>"
+# lines. Asked with a date (an apply), it also has the reload line that apply
+# waits for. Each call goes to journalctl.log.
+echo "$*" >>"$HOME/journalctl.log"
+since=0 until=9999999999 dated=
+while (( $# )); do
+  case $1 in
+    --since) since=${2#@}; [[ $2 == @* ]] || { dated=1; since=0; }; shift ;;
+    --until) until=${2#@}; shift ;;
+  esac
+  shift
+done
+[[ -z $dated ]] || echo "Config reload triggered via IPC"
+[[ -f $HOME/journal && -z $dated ]] || exit 0
+while read -r at text; do
+  if (( at >= since && at <= until )); then echo "$text"; fi
+done <"$HOME/journal"
+exit 0

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# A program no moving-light test may reach: it only leaves a line in blocked.log.
+echo "blocked: ${0##*/} $*" >>"$HOME/blocked.log"
+exit 1

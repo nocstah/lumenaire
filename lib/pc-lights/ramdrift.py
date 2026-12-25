@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
 # lib/pc-lights/ramdrift.py — the RAM drift: a theme's RAM gradient sliding
-# slowly along the sticks (docs/THEMES.md "RAM drift", docs/BACKENDS.md).
+# slowly along the sticks (docs/THEMES.md "RAM drift", docs/BACKENDS.md), and
+# the moving light on the RAM (an "effect", which effects.py draws).
 #
 # One module for both halves, so they can never disagree:
 #   - the frame math: openrgb_py (backend-openrgb.sh) imports frame() and
 #     check() and writes frame 0 as the static Direct colours of an apply;
 #   - the animator: "pc-lights ram-drift run" (lumenaire-ram-drift.service),
-#     started by the engine after an apply of a theme whose ram has "drift".
+#     started by the engine after an apply of a theme whose ram moves.
 #     It owns a private OpenRGB server that detects only the ENE DRAM sticks
 #     and writes frame 1, 2, ... to them through the OpenRGB SDK.
 #
 # CLI (the engine calls these; stdlib only):
 #   ramdrift.py params <eff.json> "<ram ids>" <orgb.json> [<listing>]
 #       the animator's parameters as JSON on stdout, or nothing when the
-#       theme's ram doesn't drift
+#       theme's ram doesn't move
 #   ramdrift.py describe <params.json>   one line for render
 #   ramdrift.py run                      the animator (see run())
 #
@@ -24,6 +25,9 @@
 # "window" is the share of that loop the span shows at once; the pattern moves
 # toward higher LED indices (stick 0 into stick 1 with span "across"; reverse
 # turns it round) and passes a whole loop once per period.
+#
+# An effect is under "_paint": {"ram": [...]} in the compiled theme, and as
+# "effect" in the parameters. It runs over all the sticks as one line.
 import errno
 import fcntl
 import json
@@ -114,6 +118,35 @@ def stick_frames(stops, span, sticks, lpd, phase, window=0.5, reverse=False):
     return [cs[lpd * i:lpd * i + lpd] for i in range(sticks)]
 
 
+# ---- the moving light -------------------------------------------------------------------
+def _effects():
+    # Beside this file; python -I leaves that folder out of the path. Only
+    # loaded for a theme that needs it.
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import effects
+    return effects
+
+
+def moving(th):
+    """The effect a compiled theme has on the RAM, defaults filled in, or None."""
+    parts = [p for p in ((th.get('_paint') or {}).get('ram') or []) if p.get('kind') == 'loop']
+    return _effects().fill(parts[0]) if parts else None
+
+
+def effect_frames(v, sticks, lpd, phase):
+    """stick_frames, for an effect."""
+    return _effects().ram_frame(v, sticks, lpd, phase) if sticks else []
+
+
+def frames(p, sticks, phase):
+    """One list of colours per stick at phase, from the animator's parameters."""
+    if p.get('effect'):
+        return effect_frames(p['effect'], sticks, int(p['leds_per_device']), phase)
+    return stick_frames(p['stops'], p['span'], sticks, int(p['leds_per_device']), phase, p['window'], p['reverse'])
+
+
 # ---- params (the engine's side) -------------------------------------------------------
 def listing_locations(path, ids):
     """{id: location} for the given listing indices, from an OpenRGB listing."""
@@ -138,11 +171,13 @@ def params(eff, ram_ids, orgb, listing=None):
     with open(eff) as f:
         th = json.load(f)
     r = th.get('ram')
-    if not isinstance(r, dict) or 'drift' not in r:
-        return None
-    errs = check(r)
-    if errs:
-        raise ValueError('; '.join(errs))
+    v = moving(th)
+    if v is None:
+        if not isinstance(r, dict) or 'drift' not in r:
+            return None
+        errs = check(r)
+        if errs:
+            raise ValueError('; '.join(errs))
     if orgb:
         with open(orgb) as f:
             op = json.load(f)
@@ -150,11 +185,17 @@ def params(eff, ram_ids, orgb, listing=None):
         op = {}
     ram_p = op.get('ram') or {}
     ids = ram_ids.split()
-    s = settings(r)
     locs = listing_locations(listing, ids) if listing else {}
-    return {'v': 1, 'stops': [str(h).lstrip('#').lower() for h in r['gradient']],
-            'span': r.get('span', 'across'), 'period': s['period'], 'window': s['window'],
-            'reverse': s['reverse'], 'fps': s['fps'],
+    if v:
+        what = {'effect': v, 'stops': [str(h).lstrip('#').lower() for h in v['colors']], 'span': 'across',
+                'period': v['period'], 'window': 1, 'reverse': v['reverse'],
+                'fps': _effects().EFFECTS[v['effect']]['ram_fps']}
+    else:
+        s = settings(r)
+        what = {'stops': [str(h).lstrip('#').lower() for h in r['gradient']],
+                'span': r.get('span', 'across'), 'period': s['period'], 'window': s['window'],
+                'reverse': s['reverse'], 'fps': s['fps']}
+    return {'v': 1, **what,
             'leds_per_device': int(ram_p.get('leds_per_device') or 8),
             'match_name': ram_p.get('match_name') or 'ENE DRAM',
             'count': len(ids), 'ids': ids,
@@ -162,6 +203,10 @@ def params(eff, ram_ids, orgb, listing=None):
 
 
 def describe(p):
+    if p.get('effect'):
+        return ('# ram light: %s %s over %d stick%s, %g s, fps %d%s (%s animates from the frame above)'
+                % (p['effect']['effect'], ' '.join(p['stops']), p['count'], '' if p['count'] == 1 else 's', p['period'],
+                   p['fps'], ', reversed' if p['reverse'] else '', UNIT))
     return ('# ram drift: %s over %d stick%s, period %g s, window %g, fps %d%s (%s animates from the frame above)'
             % (' '.join(p['stops']), p['count'], '' if p['count'] == 1 else 's', p['period'], p['window'],
                p['fps'], ', reversed' if p['reverse'] else '', UNIT))
@@ -327,7 +372,7 @@ def run():
         with open(pfile) as f:
             p = json.load(f)
     except (OSError, ValueError):
-        log('no %s (the active theme does not drift); nothing to do' % pfile)
+        log('no %s (the active theme\'s RAM does not move); nothing to do' % pfile)
         return 0
     if lights() == 'off':
         log('the lights are off; nothing to do')
@@ -382,9 +427,9 @@ def run():
                 time.sleep(1.0)
         for i in sticks:
             client.custom_mode(i)
-        lpd, fps = int(p['leds_per_device']), int(p['fps'])
-        log('driving %d stick(s) (SDK %s), period %g s, window %g, fps %d'
-            % (len(sticks), sticks, p['period'], p['window'], fps))
+        fps = int(p['fps'])
+        log('driving %d stick(s) (SDK %s), %speriod %g s, window %g, fps %d'
+            % (len(sticks), sticks, p['effect']['effect'] + ', ' if p.get('effect') else '', p['period'], p['window'], fps))
         start = time.monotonic()
         last = [None] * len(sticks)
         n = writes = 0
@@ -402,8 +447,7 @@ def run():
             # Phase from the frame number on the start's grid: frame 0 is
             # exactly the static apply's colours.
             phase = (n / (fps * p['period'])) % 1.0
-            for k, cs in enumerate(stick_frames(p['stops'], p['span'], len(sticks), lpd, phase,
-                                                p['window'], p['reverse'])):
+            for k, cs in enumerate(frames(p, len(sticks), phase)):
                 if cs != last[k]:
                     client.update_leds(sticks[k], cs)
                     last[k] = cs

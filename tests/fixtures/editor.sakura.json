@@ -288,6 +288,53 @@
         "inner": "ff4a9a",
         "outer": "ff1a70",
         "_note": "top = inner octagon edges (LEDs 0-12), bottom = outer bars (13-25)"
+      },
+      "light": {
+        "slots": [
+          {
+            "slot": "inner",
+            "kind": "colour",
+            "name": null,
+            "path": "/roles/fans/inner",
+            "source": "group",
+            "source_path": "/roles/fans/inner",
+            "colours": {
+              "path": "/roles/fans/inner",
+              "value": ["ff4a9a"],
+              "source": "group",
+              "source_path": "/roles/fans/inner",
+              "shows": ["ff4a9a"],
+              "changed": false,
+              "hints": [[]],
+              "min": 1,
+              "max": 1
+            },
+            "settings": {},
+            "offset": null
+          },
+          {
+            "slot": "outer",
+            "kind": "colour",
+            "name": null,
+            "path": "/roles/fans/outer",
+            "source": "group",
+            "source_path": "/roles/fans/outer",
+            "colours": {
+              "path": "/roles/fans/outer",
+              "value": ["ff1a70"],
+              "source": "group",
+              "source_path": "/roles/fans/outer",
+              "shows": ["ff1a70"],
+              "changed": false,
+              "hints": [[]],
+              "min": 1,
+              "max": 1
+            },
+            "settings": {},
+            "offset": null
+          }
+        ],
+        "choices": {"effects": true, "gradient": true, "modes": "fan", "strands": false}
       }
     },
     {
@@ -311,6 +358,49 @@
         ],
         "speed": 1,
         "direction": "Clockwise"
+      },
+      "light": {
+        "slots": [
+          {
+            "slot": "all",
+            "kind": "mode",
+            "name": "Drizzling",
+            "path": "/roles/strimers",
+            "source": "group",
+            "source_path": "/roles/strimers/mode",
+            "colours": {
+              "path": "/roles/strimers/colors",
+              "value": ["ff4a9a", "ff1a70", "ff7ab6", "ff2a80", "ff4a9a", "d4106a"],
+              "source": "group",
+              "source_path": "/roles/strimers/colors",
+              "shows": ["ff4a9a", "ff1a70", "ff66b6", "ff2a80", "ff4a9a", "d4106a"],
+              "changed": true,
+              "hints": [
+                [],
+                [],
+                [{"code": "pink_green", "level": "info", "text": "Calibration corrects this on this PC: the LEDs get ff66b6.", "fix": "ff66b6"}],
+                [],
+                [],
+                []
+              ],
+              "min": 6,
+              "max": 6
+            },
+            "settings": {
+              "speed": {"path": "/roles/strimers/speed", "value": 1, "source": "group", "range": [0, 4], "options": null},
+              "direction": {
+                "path": "/roles/strimers/direction",
+                "value": "Clockwise",
+                "source": "group",
+                "range": null,
+                "options": ["Clockwise", "CounterClockwise"]
+              },
+              "brightness": {"path": "/roles/strimers/brightness", "value": 4, "source": "default", "range": [0, 4], "options": null}
+            },
+            "offset": null
+          }
+        ],
+        "choices": {"effects": true, "gradient": true, "modes": "strimer", "strands": true}
       }
     },
     {
@@ -322,7 +412,33 @@
       ],
       "set": true,
       "path": "/roles/rings",
-      "value": "ff3a8a"
+      "value": "ff3a8a",
+      "light": {
+        "slots": [
+          {
+            "slot": "all",
+            "kind": "colour",
+            "name": null,
+            "path": "/roles/rings",
+            "source": "group",
+            "source_path": "/roles/rings",
+            "colours": {
+              "path": "/roles/rings",
+              "value": ["ff3a8a"],
+              "source": "group",
+              "source_path": "/roles/rings",
+              "shows": ["ff3a8a"],
+              "changed": false,
+              "hints": [[]],
+              "min": 1,
+              "max": 1
+            },
+            "settings": {},
+            "offset": null
+          }
+        ],
+        "choices": {"effects": true, "gradient": true, "modes": "ring", "strands": false}
+      }
     }
   ],
   "roles": [
@@ -367,6 +483,53 @@
           "changed": false,
           "hints": []
         }
+      },
+      "light": {
+        "slots": [
+          {
+            "slot": "inner",
+            "kind": "colour",
+            "name": null,
+            "path": "/roles/fans.side/inner",
+            "source": "role",
+            "source_path": "/roles/fans.side/inner",
+            "colours": {
+              "path": "/roles/fans.side/inner",
+              "value": ["ffc048"],
+              "source": "role",
+              "source_path": "/roles/fans.side/inner",
+              "shows": ["ff4d1d"],
+              "changed": true,
+              "hints": [[{"code": "warm_green", "level": "info", "text": "Calibration corrects this on this PC: the LEDs get ff4d1d.", "fix": "ff4d1d"}]],
+              "min": 1,
+              "max": 1
+            },
+            "settings": {},
+            "offset": 0
+          },
+          {
+            "slot": "outer",
+            "kind": "colour",
+            "name": null,
+            "path": "/roles/fans.side/outer",
+            "source": "group",
+            "source_path": "/roles/fans/outer",
+            "colours": {
+              "path": "/roles/fans.side/outer",
+              "value": ["ff1a70"],
+              "source": "group",
+              "source_path": "/roles/fans/outer",
+              "shows": ["ff1a70"],
+              "changed": false,
+              "hints": [[]],
+              "min": 1,
+              "max": 1
+            },
+            "settings": {},
+            "offset": 0
+          }
+        ],
+        "choices": {"effects": true, "gradient": true, "modes": "fan", "strands": false}
       }
     },
     {
@@ -403,6 +566,53 @@
           "changed": false,
           "hints": []
         }
+      },
+      "light": {
+        "slots": [
+          {
+            "slot": "inner",
+            "kind": "colour",
+            "name": null,
+            "path": "/roles/fans.bottom/inner",
+            "source": "group",
+            "source_path": "/roles/fans/inner",
+            "colours": {
+              "path": "/roles/fans.bottom/inner",
+              "value": ["ff4a9a"],
+              "source": "group",
+              "source_path": "/roles/fans/inner",
+              "shows": ["ff4a9a"],
+              "changed": false,
+              "hints": [[]],
+              "min": 1,
+              "max": 1
+            },
+            "settings": {},
+            "offset": 0.125
+          },
+          {
+            "slot": "outer",
+            "kind": "colour",
+            "name": null,
+            "path": "/roles/fans.bottom/outer",
+            "source": "group",
+            "source_path": "/roles/fans/outer",
+            "colours": {
+              "path": "/roles/fans.bottom/outer",
+              "value": ["ff1a70"],
+              "source": "group",
+              "source_path": "/roles/fans/outer",
+              "shows": ["ff1a70"],
+              "changed": false,
+              "hints": [[]],
+              "min": 1,
+              "max": 1
+            },
+            "settings": {},
+            "offset": 0.125
+          }
+        ],
+        "choices": {"effects": true, "gradient": true, "modes": "fan", "strands": false}
       }
     },
     {
@@ -446,6 +656,62 @@
             }
           ]
         }
+      },
+      "light": {
+        "slots": [
+          {
+            "slot": "inner",
+            "kind": "colour",
+            "name": null,
+            "path": "/roles/fans.top/inner",
+            "source": "group",
+            "source_path": "/roles/fans/inner",
+            "colours": {
+              "path": "/roles/fans.top/inner",
+              "value": ["ff4a9a"],
+              "source": "group",
+              "source_path": "/roles/fans/inner",
+              "shows": ["ff4a9a"],
+              "changed": false,
+              "hints": [[]],
+              "min": 1,
+              "max": 1
+            },
+            "settings": {},
+            "offset": 0.25
+          },
+          {
+            "slot": "outer",
+            "kind": "colour",
+            "name": null,
+            "path": "/roles/fans.top/outer",
+            "source": "role",
+            "source_path": "/roles/fans.top/outer",
+            "colours": {
+              "path": "/roles/fans.top/outer",
+              "value": ["ff2bd6"],
+              "source": "role",
+              "source_path": "/roles/fans.top/outer",
+              "shows": ["ff2bd6"],
+              "changed": false,
+              "hints": [
+                [
+                  {
+                    "code": "violet_magenta",
+                    "level": "warn",
+                    "text": "Magenta leans violet on fans; for hot pink add red and drop blue (ff1a8c).",
+                    "fix": "ff1a8c"
+                  }
+                ]
+              ],
+              "min": 1,
+              "max": 1
+            },
+            "settings": {},
+            "offset": 0.25
+          }
+        ],
+        "choices": {"effects": true, "gradient": true, "modes": "fan", "strands": false}
       }
     },
     {
@@ -519,6 +785,49 @@
             []
           ]
         }
+      },
+      "light": {
+        "slots": [
+          {
+            "slot": "all",
+            "kind": "mode",
+            "name": "Drizzling",
+            "path": "/roles/strimer.atx24",
+            "source": "group",
+            "source_path": "/roles/strimers/mode",
+            "colours": {
+              "path": "/roles/strimer.atx24/colors",
+              "value": ["ff4a9a", "ff1a70", "ff7ab6", "ff2a80", "ff4a9a", "d4106a"],
+              "source": "group",
+              "source_path": "/roles/strimers/colors",
+              "shows": ["ff4a9a", "ff1a70", "ff66b6", "ff2a80", "ff4a9a", "d4106a"],
+              "changed": true,
+              "hints": [
+                [],
+                [],
+                [{"code": "pink_green", "level": "info", "text": "Calibration corrects this on this PC: the LEDs get ff66b6.", "fix": "ff66b6"}],
+                [],
+                [],
+                []
+              ],
+              "min": 6,
+              "max": 6
+            },
+            "settings": {
+              "speed": {"path": "/roles/strimer.atx24/speed", "value": 1, "source": "group", "range": [0, 4], "options": null},
+              "direction": {
+                "path": "/roles/strimer.atx24/direction",
+                "value": "Clockwise",
+                "source": "group",
+                "range": null,
+                "options": ["Clockwise", "CounterClockwise"]
+              },
+              "brightness": {"path": "/roles/strimer.atx24/brightness", "value": 4, "source": "default", "range": [0, 4], "options": null}
+            },
+            "offset": 0.375
+          }
+        ],
+        "choices": {"effects": true, "gradient": true, "modes": "strimer", "strands": true}
       }
     },
     {
@@ -592,6 +901,49 @@
             []
           ]
         }
+      },
+      "light": {
+        "slots": [
+          {
+            "slot": "all",
+            "kind": "mode",
+            "name": "Drizzling",
+            "path": "/roles/strimer.gpu",
+            "source": "group",
+            "source_path": "/roles/strimers/mode",
+            "colours": {
+              "path": "/roles/strimer.gpu/colors",
+              "value": ["ff4a9a", "ff1a70", "ff7ab6", "ff2a80", "ff4a9a", "d4106a"],
+              "source": "group",
+              "source_path": "/roles/strimers/colors",
+              "shows": ["ff4a9a", "ff1a70", "ff66b6", "ff2a80", "ff4a9a", "d4106a"],
+              "changed": true,
+              "hints": [
+                [],
+                [],
+                [{"code": "pink_green", "level": "info", "text": "Calibration corrects this on this PC: the LEDs get ff66b6.", "fix": "ff66b6"}],
+                [],
+                [],
+                []
+              ],
+              "min": 6,
+              "max": 6
+            },
+            "settings": {
+              "speed": {"path": "/roles/strimer.gpu/speed", "value": 1, "source": "group", "range": [0, 4], "options": null},
+              "direction": {
+                "path": "/roles/strimer.gpu/direction",
+                "value": "Clockwise",
+                "source": "group",
+                "range": null,
+                "options": ["Clockwise", "CounterClockwise"]
+              },
+              "brightness": {"path": "/roles/strimer.gpu/brightness", "value": 4, "source": "default", "range": [0, 4], "options": null}
+            },
+            "offset": 0.5
+          }
+        ],
+        "choices": {"effects": true, "gradient": true, "modes": "strimer", "strands": true}
       }
     },
     {
@@ -619,6 +971,32 @@
           "changed": false,
           "hints": []
         }
+      },
+      "light": {
+        "slots": [
+          {
+            "slot": "all",
+            "kind": "colour",
+            "name": null,
+            "path": "/roles/pump.ring",
+            "source": "group",
+            "source_path": "/roles/rings",
+            "colours": {
+              "path": "/roles/pump.ring",
+              "value": ["ff3a8a"],
+              "source": "group",
+              "source_path": "/roles/rings",
+              "shows": ["ff3a8a"],
+              "changed": false,
+              "hints": [[]],
+              "min": 1,
+              "max": 1
+            },
+            "settings": {},
+            "offset": 0.625
+          }
+        ],
+        "choices": {"effects": true, "gradient": true, "modes": "ring", "strands": false}
       }
     },
     {
@@ -646,6 +1024,32 @@
           "changed": false,
           "hints": []
         }
+      },
+      "light": {
+        "slots": [
+          {
+            "slot": "all",
+            "kind": "colour",
+            "name": null,
+            "path": "/roles/screen.main.ring",
+            "source": "group",
+            "source_path": "/roles/rings",
+            "colours": {
+              "path": "/roles/screen.main.ring",
+              "value": ["ff3a8a"],
+              "source": "group",
+              "source_path": "/roles/rings",
+              "shows": ["ff3a8a"],
+              "changed": false,
+              "hints": [[]],
+              "min": 1,
+              "max": 1
+            },
+            "settings": {},
+            "offset": 0.75
+          }
+        ],
+        "choices": {"effects": true, "gradient": true, "modes": "ring", "strands": false}
       }
     },
     {
@@ -803,6 +1207,36 @@
           "source": "role",
           "source_path": "/roles/ram/span"
         }
+      },
+      "light": {
+        "slots": [
+          {
+            "slot": "all",
+            "kind": "gradient",
+            "name": null,
+            "path": "/roles/ram",
+            "source": "role",
+            "source_path": "/roles/ram",
+            "colours": {
+              "path": "/roles/ram/gradient",
+              "value": ["ff7ab6", "ff3a8a", "c0105a"],
+              "source": "role",
+              "source_path": "/roles/ram/gradient",
+              "shows": ["ff66b6", "ff3a8a", "c0105a"],
+              "changed": true,
+              "hints": [
+                [{"code": "pink_green", "level": "info", "text": "Calibration corrects this on this PC: the LEDs get ff66b6.", "fix": "ff66b6"}],
+                [],
+                []
+              ],
+              "min": 2,
+              "max": 8
+            },
+            "settings": {},
+            "offset": 0.875
+          }
+        ],
+        "choices": {"effects": true, "gradient": true, "modes": null, "strands": false}
       }
     }
   ],
@@ -935,7 +1369,162 @@
       "stick"
     ],
     "fan_list_max": 4,
-    "name_pattern": "^[a-z0-9][a-z0-9._-]{0,47}$"
+    "name_pattern": "^[a-z0-9][a-z0-9._-]{0,47}$",
+    "effects": [
+      {
+        "name": "drift",
+        "text": "The colours slide slowly along every light.",
+        "defaults": {"period": 60, "floor": 1, "spread": 0.5, "reverse": false},
+        "least": [2, 1]
+      },
+      {
+        "name": "breathe",
+        "text": "The light breathes, and moves to the next colour at each low point.",
+        "defaults": {"period": 24, "floor": 0.45, "spread": 0.5, "reverse": false},
+        "least": [0, 3]
+      },
+      {
+        "name": "aurora",
+        "text": "Slow curtains of colour cross, brighten and fade.",
+        "defaults": {"period": 40, "floor": 0.5, "spread": 0.5, "reverse": false},
+        "least": [7, 1]
+      },
+      {
+        "name": "ember",
+        "text": "Every spot glows and dims on its own, like coals.",
+        "defaults": {"period": 20, "floor": 0.35, "spread": 0.5, "reverse": false},
+        "least": [18, 0]
+      },
+      {
+        "name": "rain",
+        "text": "Soft drops light up here and there on a dim base, and fade.",
+        "defaults": {"period": 14, "floor": 0.25, "spread": 0.5, "reverse": false},
+        "least": [11, 1]
+      }
+    ],
+    "light": {"colors": [2, 8], "period": [8, 600], "floor": [0, 1], "spread": [0, 1], "breath": 3},
+    "modes": {
+      "fan": [
+        {"mode": "Off", "min_colors": 0, "max_colors": 0, "speed": false, "directions": []},
+        {"mode": "Rainbow", "min_colors": 0, "max_colors": 0, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "RainbowMorph", "min_colors": 0, "max_colors": 0, "speed": true, "directions": []},
+        {"mode": "Static", "min_colors": 1, "max_colors": 4, "per_fan": true, "speed": false, "directions": []},
+        {"mode": "Breathing", "min_colors": 1, "max_colors": 4, "per_fan": true, "speed": true, "directions": []},
+        {"mode": "Runway", "min_colors": 1, "max_colors": 2, "speed": true, "directions": []},
+        {"mode": "Meteor", "min_colors": 1, "max_colors": 4, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "ColorCycle", "min_colors": 1, "max_colors": 3, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "Staggered", "min_colors": 1, "max_colors": 2, "speed": true, "directions": []},
+        {"mode": "Tide", "min_colors": 1, "max_colors": 2, "speed": true, "directions": []},
+        {"mode": "Mixing", "min_colors": 1, "max_colors": 2, "speed": true, "directions": []},
+        {"mode": "Voice", "min_colors": 0, "max_colors": 0, "speed": true, "directions": []},
+        {"mode": "Door", "min_colors": 1, "max_colors": 4, "speed": true, "directions": []},
+        {"mode": "Render", "min_colors": 1, "max_colors": 4, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "Ripple", "min_colors": 1, "max_colors": 4, "speed": true, "directions": []},
+        {"mode": "Reflect", "min_colors": 1, "max_colors": 4, "speed": true, "directions": []},
+        {"mode": "TailChasing", "min_colors": 2, "max_colors": 2, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "Paint", "min_colors": 1, "max_colors": 4, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "PingPong", "min_colors": 1, "max_colors": 4, "speed": true, "directions": []},
+        {"mode": "Stack", "min_colors": 1, "max_colors": 4, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "CoverCycle", "min_colors": 1, "max_colors": 3, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "Wave", "min_colors": 1, "max_colors": 4, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "Racing", "min_colors": 2, "max_colors": 2, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "Lottery", "min_colors": 1, "max_colors": 2, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "Intertwine", "min_colors": 2, "max_colors": 2, "speed": true, "directions": []},
+        {"mode": "MeteorShower", "min_colors": 1, "max_colors": 4, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "Collide", "min_colors": 2, "max_colors": 4, "speed": true, "directions": []},
+        {"mode": "ElectricCurrent", "min_colors": 1, "max_colors": 4, "speed": true, "directions": []},
+        {"mode": "Kaleidoscope", "min_colors": 0, "max_colors": 0, "speed": true, "directions": []},
+        {"mode": "Twinkle", "min_colors": 0, "max_colors": 0, "speed": true, "directions": []}
+      ],
+      "ring": [
+        {"mode": "Off", "min_colors": 0, "max_colors": 0, "speed": false, "directions": []},
+        {"mode": "Rainbow", "min_colors": 0, "max_colors": 0, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "Wave", "min_colors": 1, "max_colors": 6, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "Static", "min_colors": 1, "max_colors": 1, "speed": false, "directions": []},
+        {"mode": "Breathing", "min_colors": 1, "max_colors": 1, "speed": true, "directions": []},
+        {"mode": "RainbowMorph", "min_colors": 0, "max_colors": 0, "speed": true, "directions": []},
+        {"mode": "Paint", "min_colors": 1, "max_colors": 6, "speed": true, "directions": []},
+        {"mode": "Runway", "min_colors": 2, "max_colors": 2, "speed": true, "directions": []},
+        {"mode": "Tide", "min_colors": 1, "max_colors": 6, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "BlowUp", "min_colors": 1, "max_colors": 6, "speed": true, "directions": []},
+        {"mode": "Meteor", "min_colors": 1, "max_colors": 6, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "Snooker", "min_colors": 1, "max_colors": 6, "speed": true, "directions": []},
+        {"mode": "Mixing", "min_colors": 2, "max_colors": 2, "speed": true, "directions": []},
+        {"mode": "PingPong", "min_colors": 1, "max_colors": 6, "speed": true, "directions": []},
+        {"mode": "BulletStack", "min_colors": 0, "max_colors": 0, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "Twinkle", "min_colors": 0, "max_colors": 0, "speed": true, "directions": []},
+        {"mode": "River", "min_colors": 2, "max_colors": 2, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "Hourglass", "min_colors": 1, "max_colors": 4, "speed": true, "directions": []},
+        {"mode": "ElectricCurrent", "min_colors": 1, "max_colors": 4, "speed": true, "directions": []},
+        {"mode": "RainbowWave", "min_colors": 0, "max_colors": 0, "speed": true, "directions": ["Clockwise", "CounterClockwise"]}
+      ],
+      "strimer": [
+        {"mode": "Off", "min_colors": 0, "max_colors": 0, "speed": false, "directions": []},
+        {"mode": "Rainbow", "min_colors": 0, "max_colors": 0, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "Wave", "min_colors": 6, "max_colors": 6, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "Static", "min_colors": 1, "max_colors": 1, "speed": false, "directions": []},
+        {"mode": "Breathing", "min_colors": 1, "max_colors": 1, "speed": true, "directions": []},
+        {"mode": "RainbowMorph", "min_colors": 0, "max_colors": 0, "speed": true, "directions": []},
+        {"mode": "Paint", "min_colors": 6, "max_colors": 6, "speed": true, "directions": []},
+        {"mode": "ColorTransfer", "min_colors": 6, "max_colors": 6, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "FadeOut", "min_colors": 6, "max_colors": 6, "speed": true, "directions": []},
+        {"mode": "Contest", "min_colors": 6, "max_colors": 6, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "CrossOver", "min_colors": 6, "max_colors": 6, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "BulletStack", "min_colors": 6, "max_colors": 6, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "Twinkle", "min_colors": 6, "max_colors": 6, "speed": true, "directions": []},
+        {"mode": "Parallel", "min_colors": 6, "max_colors": 6, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "ShockWave", "min_colors": 6, "max_colors": 6, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "Ripple", "min_colors": 6, "max_colors": 6, "speed": true, "directions": []},
+        {"mode": "Voice", "min_colors": 6, "max_colors": 6, "speed": true, "directions": []},
+        {"mode": "Drizzling", "min_colors": 6, "max_colors": 6, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "Endless", "min_colors": 2, "max_colors": 2, "speed": true, "directions": []},
+        {"mode": "ShuttleRun", "min_colors": 2, "max_colors": 2, "speed": true, "directions": []},
+        {"mode": "River", "min_colors": 2, "max_colors": 2, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "Hourglass", "min_colors": 4, "max_colors": 4, "speed": true, "directions": []},
+        {"mode": "Pioneer", "min_colors": 1, "max_colors": 1, "speed": true, "directions": []},
+        {"mode": "ElectricCurrent", "min_colors": 4, "max_colors": 4, "speed": true, "directions": []},
+        {"mode": "Transformation", "min_colors": 4, "max_colors": 4, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "GradientRibbon", "min_colors": 0, "max_colors": 0, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "RainbowWave", "min_colors": 0, "max_colors": 0, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "Snooker", "min_colors": 6, "max_colors": 6, "speed": true, "directions": []},
+        {"mode": "Mixing", "min_colors": 2, "max_colors": 2, "speed": true, "directions": []},
+        {"mode": "PingPong", "min_colors": 6, "max_colors": 6, "speed": true, "directions": []},
+        {"mode": "Runway", "min_colors": 2, "max_colors": 2, "speed": true, "directions": []},
+        {"mode": "Tide", "min_colors": 6, "max_colors": 6, "speed": true, "directions": []},
+        {"mode": "BlowUp", "min_colors": 6, "max_colors": 6, "speed": true, "directions": []},
+        {"mode": "Meteor", "min_colors": 6, "max_colors": 6, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "Stack", "min_colors": 6, "max_colors": 6, "speed": true, "directions": ["Clockwise", "CounterClockwise"]}
+      ],
+      "strand": [
+        {"mode": "Off", "min_colors": 0, "max_colors": 0, "speed": false, "directions": []},
+        {"mode": "Rainbow", "min_colors": 0, "max_colors": 0, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "Wave", "min_colors": 6, "max_colors": 6, "speed": true, "directions": ["Clockwise", "CounterClockwise"]},
+        {"mode": "Static", "min_colors": 1, "max_colors": 1, "speed": false, "directions": []},
+        {"mode": "Breathing", "min_colors": 1, "max_colors": 1, "speed": true, "directions": []},
+        {"mode": "RainbowMorph", "min_colors": 0, "max_colors": 0, "speed": true, "directions": []},
+        {"mode": "Paint", "min_colors": 6, "max_colors": 6, "speed": true, "directions": []}
+      ]
+    }
   },
-  "preview": null
+  "preview": null,
+  "scene": {
+    "path": "/scene",
+    "set": false,
+    "effect": null,
+    "colours": {
+      "path": "/scene/colors",
+      "value": ["ff0077", "ff0068", "ff0060"],
+      "source": "palette",
+      "source_path": "/palette",
+      "shows": ["ff0077", "ff0068", "ff0060"],
+      "changed": false,
+      "hints": [[], [], []],
+      "min": 2,
+      "max": 8
+    },
+    "settings": {},
+    "roles": null,
+    "covers": [],
+    "own": ["fans.side", "fans.bottom", "fans.top", "strimer.atx24", "strimer.gpu", "pump.ring", "screen.main.ring", "ram"]
+  }
 }

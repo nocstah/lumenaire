@@ -1,0 +1,77 @@
+{
+  "v": 1,
+  "themes": [
+    {
+      "slug": "sakura-ink-pagoda",
+      "title": "Sakura Ink Pagoda",
+      "mode": "light",
+      "stock": false,
+      "current": true,
+      "source": "map",
+      "theme": "sakura",
+      "built": true,
+      "bundled": false,
+      "note": null
+    },
+    {
+      "slug": "oxblood-parchment",
+      "title": "Oxblood Parchment",
+      "mode": "light",
+      "stock": false,
+      "current": false,
+      "source": "auto",
+      "theme": "omarchy-oxblood-parchment",
+      "built": true,
+      "bundled": false,
+      "note": null
+    },
+    {
+      "slug": "tokyo-night",
+      "title": "Tokyo Night",
+      "mode": "dark",
+      "stock": true,
+      "current": false,
+      "source": "map",
+      "theme": "cyberpunk",
+      "built": true,
+      "bundled": false,
+      "note": null
+    },
+    {
+      "slug": "catppuccin",
+      "title": "Catppuccin",
+      "mode": "dark",
+      "stock": true,
+      "current": false,
+      "source": "auto",
+      "theme": "omarchy-catppuccin",
+      "built": false,
+      "bundled": false,
+      "note": null
+    },
+    {
+      "slug": "neon-harbour",
+      "title": "Neon Harbour",
+      "mode": "dark",
+      "stock": false,
+      "current": false,
+      "source": "bundled",
+      "theme": "omarchy-neon-harbour",
+      "built": true,
+      "bundled": true,
+      "note": null
+    },
+    {
+      "slug": "old-lantern",
+      "title": "Old Lantern",
+      "mode": null,
+      "stock": false,
+      "current": false,
+      "source": "map",
+      "theme": "deep-orange",
+      "built": true,
+      "bundled": false,
+      "note": "not installed"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# fake-ffmpeg — stands in for ffmpeg in tests/omarchy: auto-theme pipes raw
+# frames in and names the video last. The frames are thrown away and the
+# "video" is the first bytes of one, so a media build takes seconds, encodes
+# nothing, and still passes for a video where a look's files are checked.
+cat >/dev/null
+printf '\0\0\0\030ftypmp42\0\0\0\0mp42isomvideo\n' >"${*: -1}"

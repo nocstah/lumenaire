@@ -49,11 +49,13 @@ ED_USAGE='usage: lumenaire theme new <name> [--from <theme>] [--palette primary=
        lumenaire theme set <name> --patch <file|-> | --patch-json <ops> [--base-rev N] [--with-screens] [--json]
          (screen fields: /screens/@<role>/brightness, rotate, shuffle, orientation)
        lumenaire theme unset <name> <pointer>... [--base-rev N] [--json]
+       lumenaire theme light <name> <role|fans|strimers|rings|ram|scene> <choice> [--bar inner|outer] [--base-rev N] [--with-screens] [--json]
+         (another kind of light in one step: colour, gradient, one of "lumenaire effects", strands (Strimers), dark (not lit) or off (follows again))
        lumenaire theme drafts --json
        lumenaire theme discard <name> [--json]
        lumenaire theme revert <name> [--json]
        lumenaire theme save <name> [--as <newname>] [--apply|--no-apply] [--force] [--json]
-       lumenaire theme delete <name> [--json]
+       lumenaire theme delete <name> [--force] [--json]
        lumenaire theme rename <old> <new> [--json]
        lumenaire theme history <name> [--json]
        lumenaire theme restore <name> <stamp> [--json]
@@ -62,35 +64,56 @@ ED_USAGE='usage: lumenaire theme new <name> [--from <theme>] [--palette primary=
        lumenaire theme preview ...   (the live preview; see docs/ENGINE.md)'
 
 # ---- errors and output ------------------------------------------------------------
-# ed_fail <rc> <code> <message> [problems json]: the error object on stdout
-# (plan §1.2), the message on stderr, and exit <rc>: 2 bad input, 4 conflict,
-# 5 not editable, 75 busy.
+# ed_fail <rc> <code> <message> [problems json]: the message on stderr, with
+# --json the error object on stdout too (plan §1.2), and exit <rc>: 2 bad
+# input, 4 conflict, 5 not editable, 75 busy.
+ED_JSON=
 ed_fail() {
   local rc=$1 code=$2 msg=$3 probs=${4:-}
   echo "pc-lights: $msg" >&2
-  if [[ -n $probs ]]; then
-    jq -nc --arg e "$msg" --arg c "$code" --argjson p "$probs" '{error: $e, code: $c, problems: $p}'
-  else
-    jq -nc --arg e "$msg" --arg c "$code" '{error: $e, code: $c}'
+  if [[ -n $ED_JSON ]]; then
+    jq -nc --arg e "$msg" --arg c "$code" --argjson p "${probs:-null}" \
+      '{error: $e, code: $c} + (if $p == null then {} else {problems: $p} end)'
+  elif [[ -n $probs && $code == invalid ]]; then
+    jq -r "$ED_PROBLEMS_JQ"' problem_lines' <<<"{\"problems\": $probs}" >&2
   fi
   exit "$rc"
 }
-ED_JSON=
+# problem_lines, notes($touched): an editor view in words. A value the theme
+# can't have is kept in the draft, so "set" succeeds: it has to say so. A
+# colour that comes out as another one is told where it was set: $touched is
+# the pointers that were, or null for all.
+ED_PROBLEMS_JQ='
+  def problem_lines: (.problems[]? | "  problem: \(if .path then "\(.path): " else "" end)\(.message)"),
+    (.warnings[]? | "  note: \(.message)");
+  def near($touched): . as $p | $touched == null or any($touched[]; . as $t
+    | $p == $t or ($p | startswith($t + "/")) or ($t | startswith($p + "/")));
+  def notes($touched):
+    [((.palette // {})[] | select(.set == true)),
+     ((.roles // [])[] | (.fields // {})[], (select(.form == "light") | .light.slots[].colours | select(.source != "palette"))),
+     ((.scene // {}).colours // {} | select(.source == "scene")) | objects
+     | (.source_path // .path) as $p | select($p | near($touched))
+     | ((.hints // []) | flatten)[] | {p: $p, code, text, fix}]
+    | group_by([.p, .text])[] | max_by(.text as $t | .fix // "" | if . as $f | $t | contains($f) then "" else . end)
+    | "  note: \(.p): " + (if .code == "led_safe" then
+        "\(.text) For a dim or muted light set its own role, or /palette/led_safe false."
+      else .fix as $fix | .text + (if $fix and (.text | contains($fix) | not) then " Try \($fix)." else "" end) end);'
 # ed_out <json> <text>: the JSON with --json, the text line otherwise.
 ed_out() { if [[ -n $ED_JSON ]]; then jq -c . <<<"$1"; else printf '%s\n' "$2"; fi; }
 
-# ed_jq <jq args...> <filter>: jq -n with theme.jq and editor.jq loaded and
-# $P, $M, $C bound like theme_jq. editor.jq is spliced in as text: jq 1.8.2
-# aborts on a module that includes another module.
+# ed_jq <jq args...> <filter>: jq -n with theme.jq, theme-check.jq and editor.jq
+# loaded and $P, $M, $C, $L bound like theme_light_jq. The last two are spliced
+# in as text: jq 1.8.2 aborts on a module that includes another module.
 ed_jq() {
-  local f=${*: -1} pf mf cf
+  local f=${*: -1} pf mf cf lf=$PCL_LIB/lianli-modes.json
   pf=$(theme_profile) mf=$(theme_models) cf=$(theme_presets)
-  jq -n -L "$PCL_LIB" "${@:1:$#-1}" \
+  jq -n -L "$PCL_LIB" "${@:1:$#-1}" --arg pcl_known "$STRIMER_MODES" \
     --slurpfile pcl_p <([[ -f $pf ]] && cat "$pf" || echo null) \
     --slurpfile pcl_m <([[ -f $mf ]] && cat "$mf" || echo '{}') \
     --slurpfile pcl_c <([[ -f $cf ]] && cat "$cf" || echo '{}') \
-    'include "theme"; '"$(<"$PCL_LIB/editor.jq")"'
-    $pcl_p[0] as $P | $pcl_m[0] as $M | $pcl_c[0] as $C | '"$f"
+    --slurpfile pcl_l <([[ -f $lf ]] && cat "$lf" || echo '{}') \
+    'include "theme"; '"$(<"$PCL_LIB/theme-check.jq") $(<"$PCL_LIB/editor.jq")"'
+    $pcl_p[0] as $P | $pcl_m[0] as $M | $pcl_c[0] as $C | ($pcl_l[0] + {known: $pcl_known}) as $L | '"$f"
 }
 
 # ---- names, references, locks ---------------------------------------------------
@@ -245,11 +268,14 @@ editor_draft_eff() {
 # ~80 ms), as "set" does; save and the default run it. Media paths are
 # reported under the media root.
 editor_draft_problems() {
-  local name=$1 fast=${2:-} sd root out line pre
+  local name=$1 fast=${2:-} sd root out line pre from
   [[ -f $(editor_draft_file "$name") ]] || { echo "no draft for theme $name"; return 0; }
   sd=$(ed_shadow "$name") || exit 1
+  # The saved theme the draft came from: what that has already may be saved again.
+  from=$(jq -r 'if .mode == "duplicate" then .from // "" else .name end' "$(editor_draft_file "$name")")
   root=$(editor_media_root "$name")
   if out=$( (
+      THEME_BASE=$THEME_DIR/$from/theme.json THEME_STRICT=1
       THEME_DIR=$sd
       log() { echo "pc-lights: $*" >&2; }
       if [[ $fast == --fast ]]; then openrgb_py() { :; }; fi
@@ -400,7 +426,7 @@ ed_mjq() {
     --slurpfile pcl_p <([[ -f $pf ]] && cat "$pf" || echo null) \
     --slurpfile pcl_m <([[ -f $mf ]] && cat "$mf" || echo '{}') \
     --slurpfile pcl_c <([[ -f $cf ]] && cat "$cf" || echo '{}') \
-    'include "theme"; '"$mj"' '"$(<"$PCL_LIB/editor.jq")"'
+    'include "theme"; '"$(<"$PCL_LIB/theme-check.jq") $mj"' '"$(<"$PCL_LIB/editor.jq")"'
     $pcl_p[0] as $P | $pcl_m[0] as $M | $pcl_c[0] as $C | '"$f"
 }
 
@@ -588,7 +614,7 @@ editor_media_apply() {
   local name=$1 jf=$2 out rc=0
   [[ -f $(editor_draft_file "$name") ]] || return 1
   out=$(
-    ED_JSON=
+    ED_JSON=1   # the reason of a refusal is read from the error object below
     job=$(jq -c 'objects' "$jf" 2>/dev/null) && [[ -n $job ]] || { echo "pc-lights: cannot read the job $jf" >&2; exit 2; }
     v=$(jq -c --arg name "$name" '
       (.output | objects // {}) as $o | (.then // "set") as $t
@@ -729,7 +755,7 @@ ed_with_views() {
   fi
   v=$(ed_view_json "$name" --fast) || exit 1
   if [[ -n $ws ]]; then s=$(ed_screens_json "$name") || exit 1; fi
-  jq -c --argjson x "$extra" --argjson s "$s" '. + $x + (if $s == null then {} else {screens_view: $s} end)' <<<"$v"
+  jq -c --argjson x "$extra" --slurpfile s <(printf '%s' "$s") '. + $x + (if $s[0] == null then {} else {screens_view: $s[0]} end)' <<<"$v"
 }
 # theme media set|clips|rotate|mode <name> <role> ...
 ed_media() {
@@ -868,13 +894,15 @@ ed_stage_commit() {
 # ed_view_json <name> [--fast]: the editor view (plan §1.4) of the draft, or
 # of the saved theme when there is none.
 ed_view_json() {
-  local name=$1 f sf probs draft=false dj sj
+  # The saved theme goes to jq as a file: one with long notes does not fit in
+  # an argument.
+  local name=$1 f sf probs draft=false dj sj=$TMP/ed-saved-state.json
   f=$(editor_draft_file "$name") sf=$THEME_DIR/$name/theme.json
   if [[ -f $sf ]]; then
-    sj=$(jq -c --arg sha "$(ed_sha "$sf")" '{exists: true, sha256: $sha, theme: .}' "$sf") ||
+    jq -c --arg sha "$(ed_sha "$sf")" '{exists: true, sha256: $sha, theme: .}' "$sf" >"$sj" ||
       die "$sf is not valid JSON"
   else
-    sj='{"exists": false, "sha256": null, "theme": null}'
+    echo '{"exists": false, "sha256": null, "theme": null}' >"$sj"
   fi
   if [[ -f $f ]]; then
     draft=true
@@ -884,22 +912,25 @@ ed_view_json() {
     # A stand-in draft for the saved theme; its problems are the saved ones.
     [[ -f $sf ]] || ed_fail 2 not-found "no theme and no draft called $name"
     dj=$TMP/ed-saved.json
-    jq -n --arg name "$name" --arg root "$THEME_DIR/$name" --argjson s "$sj" --argjson m "$(stat -c %Y "$sf")" '
+    jq -n --arg name "$name" --arg root "$THEME_DIR/$name" --slurpfile s "$sj" --argjson m "$(stat -c %Y "$sf")" '
       {v: 1, name: $name, mode: "saved", from: null, rev: 0, created: null, updated: $m,
-       base_sha256: $s.sha256, media_root: $root, theme: $s.theme}' >"$dj"
+       base_sha256: $s[0].sha256, media_root: $root, theme: $s[0].theme}' >"$dj"
     probs=$( (log() { echo "pc-lights: $*" >&2; }; openrgb_py() { :; }; validate_theme "$name") 2>&1 |
              sed -n "s|^pc-lights: theme $name: ||p" || true)
   fi
-  ed_jq --slurpfile d "$dj" --argjson s "$sj" --arg modes "$STRIMER_MODES" \
+  ed_jq --slurpfile d "$dj" --slurpfile s "$sj" \
     --argjson refs "$(ed_refs_json "$name" "$draft")" --arg probs "$probs" '
-    editor_view($d[0]; $s; $P; $M; $C; $modes; $refs + {problems: ($probs | split("\n") | map(select(. != "")))})' ||
+    editor_view($d[0]; $s[0]; $P; $M; $C; $L; $refs + {problems: ($probs | split("\n") | map(select(. != "")))})' ||
     die "could not build the editor view of $name"
 }
-ed_show_view() {   # ed_show_view <name> <text line> [--fast]
+ed_show_view() {   # ed_show_view <name> <text line> [--fast] [the pointers that were set, as a JSON list]
   local v; v=$(ed_view_json "$1" "${3:-}") || exit 1
   if [[ -n $ED_JSON ]]; then jq -c . <<<"$v"; else
     printf '%s\n' "$2"
-    jq -r '.problems[] | "  problem: \(.message)"' <<<"$v"
+    jq -r --argjson t "${4:-[]}" "$ED_PROBLEMS_JQ"'
+      problem_lines,
+      (if (.problems | length) > 0 then "  The draft keeps it, but the theme can not be saved like this." else empty end),
+      notes($t)' <<<"$v"
   fi
 }
 
@@ -933,7 +964,13 @@ ed_new() {
     done
   fi
   if [[ -n $from ]]; then
-    theme_exists "$from" || ed_fail 2 not-found "no theme $from"
+    if ! theme_exists "$from"; then
+      # The look an Omarchy theme would get is only made when it is needed.
+      if [[ $from == omarchy-* ]] && om_slug_ok "${from#omarchy-}" && om_known "${from#omarchy-}"; then
+        ed_fail 2 not-found "no theme $from yet: lumenaire omarchy build ${from#omarchy-} makes it, and changes nothing on the case"
+      fi
+      ed_fail 2 not-found "no theme $from"
+    fi
     local sf=$THEME_DIR/$from/theme.json pf
     jq -e 'type == "object"' "$sf" >/dev/null 2>&1 || ed_fail 2 invalid "$sf is not valid JSON"
     mode=duplicate root=$THEME_DIR/$from
@@ -956,7 +993,7 @@ ed_new() {
   [[ ! -f $(editor_draft_file "$name") ]] || ed_fail 2 exists "there are unsaved edits for a new theme called $name"
   ed_draft_new "$name" "$mode" "$from" "$root" "" "$t"
   ed_draft_unlock
-  ed_show_view "$name" "$name: new theme${from:+ from $from} (draft rev 1)" --fast
+  ed_show_view "$name" "$name: new theme${from:+ from $from} (draft rev 1)" --fast "$([[ -z $pal ]] || echo '["/palette"]')"
 }
 
 # theme edit <name> [--fresh]
@@ -1015,12 +1052,27 @@ ed_show() {
   fi
   if [[ -n $ED_JSON ]]; then ed_show_view "$name" "" --fast; return 0; fi
   local v; v=$(ed_view_json "$name" --fast) || exit 1
-  jq -r '"\(.name): \(if .draft then "draft rev \(.rev) (\(.mode)\(if .from then " from \(.from)" else "" end))\(if .dirty then ", unsaved edits" else "" end)" else "saved theme" end)\(if .conflict then ", SAVED FILE CHANGED since editing began" else "" end)",
+  jq -r "$ED_PROBLEMS_JQ"'"\(.name): \(if .draft then "draft rev \(.rev) (\(.mode)\(if .from then " from \(.from)" else "" end))\(if .dirty then ", unsaved edits" else "" end)" else "saved theme" end)\(if .conflict then ", SAVED FILE CHANGED since editing began" else "" end)",
     "calibration: \(.calibration.reason)",
-    (.palette | to_entries[] | select(.value | has("value")) | "  palette.\(.key): \(.value.value // "-")\(if .value.set == false then " (\(.value.from // "default"))" else "" end)"),
-    (.roles[] | "  \(.role) [\(.source)]: " + ([.fields | to_entries[] | select(.value | has("value")) | "\(.key) \(.value.value | if type == "array" then join(",") else tostring end)"] | join("  "))),
+    # "x -> y": x is what the theme says, y what the LEDs get.
+    (.palette | to_entries[] | select(.value | has("value")) | "  palette.\(.key): \(.value.value // "-")"
+      + (if .value.set == false then " (\(.value.from // "default"))" else "" end)
+      + (if .value.derived_use and .value.derived_use != .value.value then " -> \(.value.derived_use) on the lights that follow it" else "" end)),
+    def flat: if type == "array" then map(tostring) | join(",") else tostring end;
+    # A strand each, and no colours for a mode that takes none.
+    (.limits.modes.strand // [] | map({(.mode): .}) | add // {}) as $strand
+    | def lit: if .strands then "strands " + ([.strands[] | .mode + (if $strand[.mode].max_colors == 0 then "" else " \(.colors | flat)" end)
+          + ({speed, direction, brightness} | to_entries | map(select(.value != null) | " \(.key) \(.value)") | join(""))] | join(" | "))
+        else "\(.name // .kind)" + (.colours | if .max == 0 then "" else " \(.value | flat)\(if .changed == true then " -> \(.shows | flat)" else "" end)" end)
+          + (.settings | to_entries | map(" \(.key) \(.value.value)") | join("")) end;
+    (.scene | objects | select(.effect) | "  scene: " + ({name: .effect, colours, settings} | lit)
+      + (if .roles then " on \(.roles | join(", "))" else "" end)),
+    (.roles[] | "  \(.role) [\(.source)]: " + (if .form == "light" then
+        [.light.slots[] | (if .slot == "all" then "" else .slot + " " end) + lit] | join("  ")
+      else [.fields | to_entries[] | select(.value | has("value"))
+        | "\(.key) \(.value.value | flat)\(if .value.changed == true then " -> \(.value.shows | flat)" else "" end)"] | join("  ") end)),
     "screens: \(.screens.summary)",
-    (.problems[] | "  problem: \(.message)")' <<<"$v"
+    problem_lines' <<<"$v"
 }
 
 # ed_parse_value <text>: the JSON value of a "set" argument (plan §1.2).
@@ -1034,7 +1086,7 @@ ed_parse_value() {
 # orientation) is resolved against the draft as it is (screens plan §4.2);
 # --with-screens adds the screens view to the answer.
 ed_set() {
-  local name='' ops=() base='' patch='' pj='' p v f cur out err ws='' pf mf code
+  local name='' ops=() base='' patch='' pj='' v ws=''
   (( $# )) || ed_fail 2 usage "$ED_USAGE"
   name=$1; shift
   [[ -n $name && $name != -* ]] || ed_fail 2 usage "$ED_USAGE"
@@ -1069,28 +1121,66 @@ ed_set() {
   pj=$(printf '%s\n' "${ops[@]}" | jq -sc .)
   ed_need_draft "$name"
   ed_need_profile
+  ed_change "$name" "$base" --argjson ops "$pj" '.theme |= apply_ops($ops; $P; $M)'
+  ed_changed "$name" "$ws" "$(jq -c '[.[].path | strings]' <<<"$pj")"
+}
+# ed_change <name> <base rev or ""> <jq args...> <filter over the draft>: one
+# edit of the draft, under the drafts lock, as its next rev (ED_REV). What the
+# filter leaves in ._notes goes to ED_NOTES (a JSON list), not into the draft.
+ED_REV=
+ed_change() {
+  local name=$1 base=$2 f cur out err code; shift 2
   f=$(editor_draft_file "$name")
   ed_draft_lock
   cur=$(jq -r '.rev // 0' "$f")
   if [[ -n $base && $base != "$cur" ]]; then
     ed_fail 2 stale-rev "the draft of $name is at rev $cur, not $base; reload it"
   fi
-  pf=$(theme_profile) mf=$(theme_models)
-  if ! out=$(jq --argjson ops "$pj" --argjson now "$EPOCHSECONDS" -L "$PCL_LIB" \
-      --slurpfile pcl_p <([[ -f $pf ]] && cat "$pf" || echo null) \
-      --slurpfile pcl_m <([[ -f $mf ]] && cat "$mf" || echo '{}') \
-      'include "theme"; '"$(<"$PCL_LIB/editor.jq")"'
-      $pcl_p[0] as $P | $pcl_m[0] as $M
-      | .theme |= apply_ops($ops; $P; $M) | .rev = ((.rev // 0) + 1) | .updated = $now' "$f" 2>"$TMP/ed-set.err"); then
+  if ! out=$(ed_jq --slurpfile ed_d "$f" --argjson now "$EPOCHSECONDS" "${@:1:$#-1}" \
+      '$ed_d[0] | '"${*: -1}"' | .rev = ((.rev // 0) + 1) | .updated = $now' 2>"$TMP/ed-set.err"); then
     err=$(sed -n 's/^jq: error ([^)]*): //p' "$TMP/ed-set.err" | head -1)
     code=invalid
-    if [[ $err == no-role:* ]]; then code=no-role err=${err#no-role: }; fi
+    case $err in no-role:* | usage:*) code=${err%%:*} err=${err#*: } ;; esac
     ed_fail 2 "$code" "${err:-could not apply the edit}"
   fi
+  ED_NOTES=$(jq -c '._notes // []' <<<"$out") ED_REV=$((cur + 1))
+  if [[ $ED_NOTES != '[]' ]]; then out=$(jq 'del(._notes)' <<<"$out"); fi
   ed_draft_write "$name" <<<"$out"
   ed_draft_unlock
-  if [[ -n $ws && -n $ED_JSON ]]; then ed_with_views "$name" "$name: draft rev $((cur + 1))" 1; return 0; fi
-  ed_show_view "$name" "$name: draft rev $((cur + 1))" --fast
+}
+# ed_changed <name> <with-screens 1|""> <pointers that were set> [notes 1]: the answer of an edit.
+ed_changed() {
+  local line="$1: draft rev $ED_REV" extra='{}'
+  if [[ -n ${4:-} ]]; then extra=$(jq -nc --argjson n "$ED_NOTES" '{notes: $n}'); fi
+  if [[ -n $ED_JSON && ( -n $2 || -n ${4:-} ) ]]; then ed_with_views "$1" "$line" "$2" "$extra"; return 0; fi
+  ed_show_view "$1" "$line" --fast "$3"
+  if [[ -z $ED_JSON ]]; then jq -r '.notes[]? | "  note: \(.)"' <<<"$extra"; fi
+}
+# theme light <name> <where> <choice> [--bar inner|outer]: another kind of light
+# for a role, a group or the scene, carrying over what it has (ed_light_edit).
+ed_light() {
+  local pos=() base='' ws='' bar=''
+  while (( $# )); do
+    case $1 in
+      --json) ED_JSON=1 ;;
+      --with-screens) ws=1 ;;
+      --base-rev) [[ ${2:-} =~ ^[0-9]+$ ]] || ed_fail 2 usage "--base-rev needs a number"; base=$2; shift ;;
+      --bar) [[ ${2:-} =~ ^(inner|outer)$ ]] || ed_fail 2 usage "--bar is inner or outer"; bar=$2; shift ;;
+      -*) ed_fail 2 usage "$ED_USAGE" ;;
+      *) pos+=("$1") ;;
+    esac
+    shift
+  done
+  (( ${#pos[@]} == 3 )) || ed_fail 2 usage "$ED_USAGE"
+  local name=${pos[0]} where=${pos[1]} at
+  # A pointer says the same: /roles/fans.side, /scene.
+  where=${where#/roles/} where=${where#/}
+  ed_need_draft "$name"
+  ed_need_profile
+  ed_change "$name" "$base" --arg where "$where" --arg choice "${pos[2]}" --arg bar "$bar" '
+    (.theme | ed_light_edit($where; $choice; (if $bar == "" then null else $bar end); $P; $L)) as $r | .theme = $r.theme | ._notes = $r.notes'
+  at=$(jq -nc --arg w "$where" --arg b "$bar" '[if $w == "scene" then "/scene" else "/roles/\($w)" + (if $b == "" then "" else "/" + $b end) end]')
+  ed_changed "$name" "$ws" "$at" 1
 }
 
 ed_drafts() {
@@ -1308,12 +1398,30 @@ ed_save() {
     "$target: saved${hist:+ (the old file is in $hist)}$([[ $queued != null ]] && echo "; applying")"
 }
 
+# ed_shown <name>: the screens that show a picture, video or template of the
+# theme now, one a line, by role when the profile knows them. A theme that
+# sets no screens leaves them, so they need not be the active theme's.
+ed_shown() {
+  local dir=$THEME_DIR/$1/ map
+  grep -qsF -- "$dir" "$CFG_LIVE" "$TPL_LIVE" || return 0
+  map=$(usb_serial_map)
+  theme_jq -r --arg d "$dir" --slurpfile c <(cat "$CFG_LIVE" 2>/dev/null || echo '{}') \
+    --slurpfile t <(cat "$TPL_LIVE" 2>/dev/null || echo '{}') --slurpfile m "$map" '
+    ([$t[0].templates[]? | select([.. | strings | select(startswith($d))] | length > 0) | .id]) as $ids
+    | ([screen_roles($P)[] | . as $R | (($R | th_role_dev($P)).match.usb_serial // empty) as $s
+        | ($s, ($m[0][$s] // empty)) | {(.): $R}] | add // {}) as $role
+    | $c[0].lcds[]? | objects
+    | select(((.path // "") | tostring | startswith($d)) or (.type == "custom" and (.template_id as $i | $ids | index($i) != null)))
+    | $role[.serial // ""] // "a screen"' 2>/dev/null | sort -u || true
+}
 ed_trash_stamp() { date +%Y%m%d-%H%M%S; }
-# theme delete <name>: to the trash, unless something points at it.
+# theme delete <name> [--force]: to the trash, unless something points at it.
+# --force is for the screens alone: a name that is still in use would only
+# break later, at the next switch.
 ed_delete() {
-  local name='' refs dest
+  local name='' refs dest force='' shown
   while (( $# )); do
-    case $1 in --json) ED_JSON=1 ;; -*) ed_fail 2 usage "$ED_USAGE" ;; *) name=$1 ;; esac
+    case $1 in --json) ED_JSON=1 ;; --force) force=1 ;; -*) ed_fail 2 usage "$ED_USAGE" ;; *) name=$1 ;; esac
     shift
   done
   [[ -n $name ]] || ed_fail 2 usage "$ED_USAGE"
@@ -1322,6 +1430,13 @@ ed_delete() {
   if [[ -n $refs ]]; then
     ed_fail 2 in-use "$name is in use ($(paste -sd, <<<"$refs" | sed 's/,/, /g')); pick another theme there first" \
       "$(jq -Rn '[inputs | select(. != "") | {path: null, level: "error", message: .}]' <<<"$refs")"
+  fi
+  if [[ -z $force ]]; then
+    shown=$(ed_shown "$name")
+    if [[ -n $shown ]]; then
+      ed_fail 2 in-use "$(paste -sd, <<<"$shown" | sed 's/,/, /g') still shows pictures of $name, and would go dark without them; put a theme with pictures of its own on the case first (--force deletes it all the same)" \
+        "$(jq -Rn '[inputs | select(. != "") | {path: null, level: "error", message: "shown on \(.)"}]' <<<"$shown")"
+    fi
   fi
   ed_lock
   local jobs j
@@ -1384,6 +1499,12 @@ ed_rename() {
   if ed_is_auto "$old"; then ed_fail 2 bad-name "$old is generated by auto-theme and can't be renamed; duplicate it instead"; fi
   ed_new_name "$new"
   ed_lock
+  # The Omarchy map has writers of its own (omarchy.sh om_map_write), which
+  # hold this lock and not the main one; and it may be a link into dotfiles.
+  local map=$STATE_DIR/omarchy-map.json
+  exec 14>"$CACHE/omarchy-map.lock"
+  flock -w 5 14 || ed_fail 75 busy "another run is writing the Omarchy map; try again"
+  if [[ -L $map ]]; then map=$(readlink -m "$map"); fi
   mv -T "$THEME_DIR/$old" "$THEME_DIR/$new" || die "could not rename $THEME_DIR/$old"
   for f in "$STATE_DIR/scheme" "$DAY_SCHEME"; do
     if [[ -f $f && $(<"$f") == "$old" ]]; then
@@ -1393,9 +1514,14 @@ ed_rename() {
   done
   mapfile -t -O "${#changed[@]}" changed < <(
     ed_rewrite "$SCHED" "$old" "$new" 'if .night_theme == $o then .night_theme = $n else . end'
-    ed_rewrite "$STATE_DIR/omarchy-map.json" "$old" "$new" 'with_entries(if .value == $o then .value = $n else . end)'
+    ed_rewrite "$map" "$old" "$new" 'with_entries(if .value == $o then .value = $n else . end)'
     ed_rewrite "$CACHE/clips.json" "$old" "$new" 'if .theme == $o then .theme = $n else . end'
+    ed_rewrite "$APPLIED" "$old" "$new" 'if .theme == $o then .theme = $n else . end'
+    # What "undo" goes back to: the names, and the files in the folder that moved.
+    ed_rewrite "$BEFORE" "$old" "$new" '((.theme, .to, .day) |= if . == $o then $n else . end)
+      | walk(if type == "string" then split("/themes/\($o)/") | join("/themes/\($n)/") else . end)'
     ed_rewrite "$STATE_DIR/desktop.json" "$old" "$new" 'if (.themes | type) == "object" and (.themes | has($o)) then .themes[$n] = .themes[$o] | del(.themes[$o]) else . end')
+  exec 14>&-
   # Drafts: its own, and the media root of any copy of it.
   ed_draft_lock
   for f in "$STATE_DIR"/drafts/*.json; do
@@ -1443,17 +1569,31 @@ ed_history() {
   [[ -n $name ]] || ed_fail 2 usage "$ED_USAGE"
   dir=$STATE_DIR/theme-history/$name
   local list
-  list=$(find "$dir" -maxdepth 1 -name '*.json' -printf '%f\t%s\t%T@\n' 2>/dev/null | sort -r |
+  # No folder yet is no history, not a failure.
+  list=$({ find "$dir" -maxdepth 1 -name '*.json' -printf '%f\t%s\t%T@\n' 2>/dev/null || true; } | sort -r |
     jq -Rsc --arg d "$dir" --arg n "$name" '{name: $n, entries: [split("\n")[] | select(. != "") | split("\t")
       | {stamp: (.[0] | split("-")[0]), sha12: (.[0] | rtrimstr(".json") | split("-")[1]), file: "\($d)/\(.[0])",
          bytes: (.[1] | tonumber), mtime: (.[2] | tonumber | floor)}]}')
   ed_out "$list" "$(jq -r 'if (.entries | length) == 0 then "no history for \(.name)" else .entries[] | "\(.stamp)  \(.sha12)  \(.bytes) bytes" end' <<<"$list")"
 }
 
+# ed_put_back <name> <file in its history>: for "undo". The file it replaces
+# goes to the history, so undoing twice is a redo. The caller holds the lock.
+ed_put_back() {
+  local sf=$THEME_DIR/$1/theme.json now
+  cp "$STATE_DIR/theme-history/$1/$2" "$TMP/ed-back.json" || die "could not read the older version of $1; nothing was undone"
+  now=$(ed_backup "$1")
+  ed_install "$TMP/ed-back.json" "$sf"
+  if ! (validate_theme "$1"); then
+    ed_install "$now" "$sf"
+    die "the version of $1 before this one can't be shown any more; nothing was undone"
+  fi
+}
+
 # theme restore <name> <stamp>: a history entry back as the theme, through
-# a save (the current file goes to the history first).
+# a save (the current file goes to the history first). The case is left alone.
 ed_restore() {
-  local args=() name stamp dir m sf hist
+  local args=() name stamp dir m sf hist active=false
   while (( $# )); do
     case $1 in --json) ED_JSON=1 ;; -*) ed_fail 2 usage "$ED_USAGE" ;; *) args+=("$1") ;; esac
     shift
@@ -1471,16 +1611,28 @@ ed_restore() {
   hist=$(ed_backup "$name")
   ed_install "${m[0]}" "$sf"
   drop_lock
-  ed_out "$(jq -nc --arg n "$name" --arg f "${m[0]}" --arg h "$hist" '{restored: true, name: $n, from: $f, history: $h}')" \
-    "$name: restored from ${m[0]##*/} (the replaced file is in $hist)"
+  if [[ $name == "$(active_name)" ]]; then active=true; fi
+  ed_out "$(jq -nc --arg n "$name" --arg f "${m[0]}" --arg h "$hist" --argjson a "$active" \
+      '{restored: true, name: $n, from: $f, history: $h, active: $a}')" \
+    "$name: restored from ${m[0]##*/} (the replaced file is in $hist)$(
+      if [[ $active == true ]] && ! applied_is "$name"; then printf '\nThe case still shows the replaced one. To show this one: lumenaire pick %s' "$name"; fi)"
 }
 
 # ---- the "theme" command (the core routes every verb but preview here) ------------------
 editor_cmd() {
-  local verb=${1:-}
+  local verb=${1:-} arg
   (( $# )) && shift
+  # Looked for first: a request that is wrong before its --json still gets
+  # its error the way it was asked for.
   ED_JSON=
+  for arg in "$@"; do
+    case $arg in
+      --json) ED_JSON=1 ;;
+      -h | --help) if [[ $verb == media ]]; then echo "$ED_MEDIA_USAGE"; else echo "$ED_USAGE"; fi; return 0 ;;
+    esac
+  done
   case $verb in
+    help | -h | --help) echo "$ED_USAGE" ;;
     new) ed_new "$@" ;;
     duplicate)
       (( $# >= 2 )) && [[ $1 != -* && $2 != -* ]] || ed_fail 2 usage "$ED_USAGE"
@@ -1494,6 +1646,7 @@ editor_cmd() {
       local n=$1 a=(); shift
       while (( $# )); do if [[ $1 == /* ]]; then a+=(--unset "$1"); else a+=("$1"); fi; shift; done
       ed_set "$n" "${a[@]}" ;;
+    light) ed_light "$@" ;;
     drafts) ed_drafts "$@" ;;
     discard) ed_discard "$@" ;;
     revert) ed_revert "$@" ;;

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # tests/theme/run.sh — theme v3 (plan §4, §5): compile, calibration, palette
-# derivation, screens by role/model, coverage, validation and explain.
+# derivation, screens by role/model, coverage, validation and explain, and
+# the moving light: effects, blends, built-in modes, strands and the scene.
+# The examples in docs/THEMES.md are held to the same checks.
 #
 #   tests/theme/run.sh [engine]   (default: the repo's bin/pc-lights)
 #
@@ -30,9 +32,11 @@ passed=0 failed=0
 
 ok() { passed=$((passed + 1)); echo "ok   $1"; }
 bad() { failed=$((failed + 1)); echo "FAIL $1"; [[ -z ${2:-} ]] || head -20 <<<"$2" | sed 's/^/     /'; }
-tj() {   # tj <theme.json> <profile.json> <filter>: theme.jq with $T $P $M $C bound
+KNOWN=$(sed -n "s/^STRIMER_MODES='\(.*\)'$/\1/p" "$LIB/theme.sh")
+tj() {   # tj <theme.json> <profile.json> <filter>: theme.jq and theme-check.jq with $T $P $M $C $L bound
   jq -n -L "$LIB" --slurpfile t "$1" --slurpfile p "$2" --slurpfile m "$MODELS" --slurpfile c "$PRESETS" \
-    "include \"theme\"; \$t[0] as \$T | \$p[0] as \$P | \$m[0] as \$M | \$c[0] as \$C | $3"
+    --slurpfile l "$LIB/lianli-modes.json" --arg known "$KNOWN" \
+    "include \"theme\"; $(<"$LIB/theme-check.jq") \$t[0] as \$T | \$p[0] as \$P | \$m[0] as \$M | \$c[0] as \$C | (\$l[0] + {known: \$known}) as \$L | $3"
 }
 # check <name> <theme.json> <profile.json> <filter over $T $P $M $C that must print true>
 check() {
@@ -151,6 +155,133 @@ check "v3_problems: bad values are reported" "$V3" "$PROF" '
   [$T | .palette.primary = "red" | .roles.fanz = "ff0000" | .roles.strimers.speed = 9 | .screens["screen.pump"].rotate = 5
       | .screens["screen.fan"][0].serial = "x" | v3_problems("Drizzling Static")] | length == 5'
 
+echo "# the moving light: a theme without it compiles to the bytes it always did"
+# What theme.jq printed for these before it knew any effect. It only changes
+# with models.json, the presets or a change to the compiler made on purpose.
+echo '{"v": 3, "_note": "x", "palette": {"primary": "ff2020", "secondary": "20ff80"}, "motion": {"mode": "Wave", "speed": 1},
+  "roles": {"fans": {"inner": ["ff0000", "00ff00"]}, "fans.side": "ffc048", "strimers": {"speed": 3}, "strimer.gpu": {"mode": "Meteor"},
+            "rings": "ffd0e6", "gpu": {"mode": "static", "colors": ["ff0000"]}, "ram": {"gradient": ["ff0000", "0000ff"], "span": "across", "drift": {"period": 60}}}}' >"$T/partial.json"
+for t in "$V3" "$T/sakura-unstamped.json" "$T/palette-only.json" "$T/no-led-safe.json" "$T/by-model.json" "$T/partial.json"; do
+  for p in "$PROF" "$T/p-nocal.json" "$T/p-round.json" "$T/p-kbd.json" /dev/null; do
+    [[ $p != /dev/null ]] || { echo null >"$T/p-null.json"; p=$T/p-null.json; }
+    tj "$t" "$p" 'compile($T; $P; $M; $C) | tojson'
+  done
+done >"$T/compiled"
+h=$(sha256sum <"$T/compiled" | cut -c1-16)
+if [[ $h == 109bc6a1656702a5 ]]; then ok "30 compiled themes, byte for byte"; else bad "30 compiled themes, byte for byte" "sha256 $h, want 109bc6a1656702a5"; fi
+if ! grep -q _paint "$T/compiled"; then ok "none has anything to paint"; else bad "none has anything to paint"; fi
+
+echo "# the moving light: effects, blends, built-in modes, strands, the scene"
+if out=$(python3 -IB "$here/effects-parity.py" "$LIB" 2>&1); then ok "theme.jq and effects.py: $out"; else bad "theme.jq and effects.py agree" "$out"; fi
+echo '{"v": 3, "palette": {"primary": "ff0000", "secondary": "00ff00", "accent": "0000ff"}}' >"$T/rgb.json"
+light() {   # light <name> <theme fields> <filter over the compiled theme, $T $P $M $C $L bound>: must print true
+  jq --argjson x "$2" '. * $x' "$T/rgb.json" >"$T/light.json"
+  check "$1" "$T/light.json" "${LIGHT_PROF:-$T/p-nocal.json}" "compile(\$T; \$P; \$M; \$C) | $3"
+}
+light "scene: every role in its reach, with the effect's defaults and the palette" '{"scene": {"effect": "drift"}}' '
+  (._paint | keys) == (["fans.bottom", "fans.side", "fans.top", "pump.ring", "ram", "screen.main.ring", "strimer.atx24", "strimer.gpu"])
+  and ._paint["fans.side"] == [{part: "all", kind: "loop", effect: "drift", colors: ["ff0000", "0000ff", "00ff00"], period: 60, floor: 1, spread: 0.5, reverse: false, offset: 0}]
+  and ._coverage["pump.ring"] == "scene" and ._coverage.gpu == "palette" and ._roles.gpu == {gpu: {gradient: ["ff0000", "00ff00"]}}
+  and ._roles["fans.side"].fans == {top: "ff0000", bottom: "ff0000"} and ._roles.ram.ram == {gradient: ["ff0000", "0000ff", "00ff00"], span: "across"}
+  and ._roles["strimer.gpu"].strimers.mode == "Static" and coverage_of(.).counts == {theme: 8, palette: 3, none: 7, total: 18}
+  and moving_of(.; $T) == "drift"'
+light "a wave passes through the case: every light has its own place, 0 to 1" '{"scene": {"effect": "drift"}}' '
+  ._paint | map_values(.[0].offset) | (["fans.side", "strimer.atx24", "pump.ring", "screen.main.ring", "ram"] as $o | [.[$o[]]] | . == sort)
+    and (map(.) | unique | length) == 8 and all(.[]; . >= 0 and . < 1)'
+light "a role's own value and its group's win over the scene" '{"scene": {"effect": "rain", "colors": ["ff0000", "ffffff"]}, "roles": {"fans": "123456", "strimer.gpu": {"mode": "Meteor"}, "ram": {"effect": "ember", "period": 22}}}' '
+  ._coverage["fans.side"] == "group" and ._paint["fans.side"] == null and ._coverage["strimer.gpu"] == "theme" and ._paint["strimer.gpu"] == null
+  and ._paint["strimer.atx24"][0].effect == "rain" and ._paint["strimer.atx24"][0].colors == ["ff0000", "ffffff"]
+  and ._paint.ram[0].effect == "ember" and ._paint.ram[0].period == 22 and moving_of(.; $T) == "rain"'
+light "a round too short for its colours is lengthened, so that nothing flashes" '{"scene": {"effect": "rain", "period": 8, "colors": ["ff0000", "ffffff", "ff0000", "ffffff", "ff0000", "ffffff"]}, "roles": {"rings": {"effect": "breathe", "period": 8, "colors": ["ff0000"]}, "ram": {"effect": "breathe", "period": 9, "colors": ["ff0000", "00ff00", "0000ff", "ffffff"]}}}' '
+  ._paint | .["fans.side"][0].period == 17 and .["pump.ring"][0].period == 8 and .["pump.ring"][0].colors == ["ff0000"] and .ram[0].period == 12'
+light "a fan's two bars go round in the time of the slower one" '{"scene": {"effect": "aurora"}, "roles": {"fans.side": {"inner": {"effect": "rain"}}, "fans.top": {"inner": {"effect": "drift", "period": 90}}, "fans.bottom": {"inner": {"gradient": ["ff0000", "0000ff"]}}}}' '
+  ._paint | [.["fans.side", "fans.top", "fans.bottom"] | map(.period)] == [[40, 40], [90, 90], [null, 40]]'
+light "scene.roles narrows it, scene null is none" '{"scene": {"effect": "drift", "roles": ["rings", "strimer.gpu"]}}' '
+  (._paint | keys) == ["pump.ring", "screen.main.ring", "strimer.gpu"] and ._coverage["fans.side"] == "palette"
+  and (compile($T | .scene = null; $P; $M; $C) == compile($T | del(.scene); $P; $M; $C))'
+light "fans: each bar on its own, or both at once" '{"roles": {"fans": {"inner": {"effect": "breathe", "floor": 0.6}, "outer": {"gradient": ["ff0000", "#00FF00"], "reverse": true}}, "fans.top": {"gradient": ["ff0000", "00ff00"]}, "fans.side": {"outer": "0000ff"}}}' '
+  ([._paint["fans.bottom"][] | [.part, .kind, .effect, .colors, .floor, .reverse]] == [["top", "loop", "breathe", ["ff0000", "0000ff", "00ff00"], 0.6, false], ["bottom", "gradient", null, ["ff0000", "00ff00"], null, true]])
+  and ([._paint["fans.top"][] | [.part, .kind]] == [["all", "gradient"]]) and ([._paint["fans.side"][] | .part] == ["top"])
+  and ._roles["fans.side"].fans == {top: "ff0000", bottom: "0000ff"}'
+light "a built-in effect stays in the role, its gaps filled from the palette and the motion" '{"motion": {"speed": 3}, "roles": {"fans": {"mode": "Meteor"}, "fans.top": {"inner": {"mode": "Runway", "colors": ["ff0000"], "speed": 1}, "outer": "00ff00"}, "rings": {"mode": "Tide", "direction": "CounterClockwise", "brightness": 2}}}' '
+  {mode: "Meteor", colors: ["ff0000", "0000ff", "00ff00"], speed: 3, direction: "Clockwise"} as $m
+  | .fans == {top: $m, bottom: $m} and ._roles["fans.top"].fans == {top: {mode: "Runway", colors: ["ff0000"], speed: 1, direction: "Clockwise"}, bottom: "00ff00"}
+    and ._roles["pump.ring"].rings == {mode: "Tide", colors: ["ff0000", "0000ff", "00ff00"], speed: 3, direction: "CounterClockwise", brightness: 2} and moving_of(.; $T) == null'
+light "the scene leaves a bar beside a built-in effect to the palette" '{"scene": {"effect": "drift"}, "roles": {"fans": {"inner": {"mode": "Meteor"}}, "fans.top": {"inner": "123456"}}}' '
+  ._paint["fans.side"] == null and ._roles["fans.side"].fans.bottom == "00ff00"
+  and ([._paint["fans.top"][] | [.part, .effect]] == [["bottom", "drift"]]) and ._roles["fans.top"].fans.top == "123456"'
+light "Strimers: one colour, too few colours, strands" '{"roles": {"strimers": "ff8000", "strimer.gpu": {"strands": [{"mode": "Wave", "colors": ["ff0000", "00ff00"]}, {"mode": "Rainbow", "speed": 4}]}}}' '
+  ._roles["strimer.atx24"].strimers == {mode: "Static", colors: ["ff8000", "ff8000", "ff8000", "ff8000", "ff8000", "ff8000"], speed: 2, direction: "Clockwise"}
+  and ._roles["strimer.gpu"].strimers.strands == [{mode: "Wave", colors: ["ff0000", "00ff00"], speed: 2, direction: "Clockwise"}, {mode: "Rainbow", colors: ["ff0000", "0000ff", "00ff00"], speed: 4, direction: "Clockwise"}]
+  and ._roles["strimer.gpu"].strimers.mode == "Static" and (._paint | not)
+  and compile($T | .roles.strimers = {mode: "Meteor", colors: ["ff0000", "0000ff"]}; $P; $M; $C).strimers.colors == ["ff0000", "0000ff", "ff0000", "0000ff", "ff0000", "0000ff"]'
+LIGHT_PROF=$PROF light "an effect's colours are calibrated for the light that shows them" '{"scene": {"effect": "drift", "colors": ["ffc048", "ffd0e6"]}}' '
+  ._paint["strimer.gpu"][0].colors[0] == "ff9939" and ._paint["fans.side"][0].colors[1] == "ff6699" and ._roles["fans.side"].fans.top != "ffc048"'
+light "no profile: the scene is told, nothing is painted" '{"scene": {"effect": "ember"}}' '
+  compile($T; null; $M; $C) | (has("_paint") | not) and moving_of(.; $T) == "ember"'
+problems() {   # problems <name> <theme fields> <expected messages, a JSON list>
+  jq --argjson x "$2" '. * $x' "$T/rgb.json" >"$T/light.json"
+  if out=$(tj "$T/light.json" "$PROF" '[$T | v3_problems($L; $P)]' 2>&1) && jq -e --argjson w "$3" '. == $w' <<<"$out" >/dev/null 2>&1; then ok "$1"; else bad "$1" "$out"; fi
+}
+problems "all of it is a valid theme" '{"scene": {"_why": "slow", "effect": "aurora", "colors": ["ff0000", "00ff00"], "period": 90, "floor": 0.7, "spread": 0, "reverse": true, "roles": ["fans", "pump.ring", "ram"]},
+  "roles": {"fans": {"inner": {"gradient": ["ff0000", "00ff00"]}, "outer": {"effect": "drift"}}, "fans.top": {"mode": "Static", "colors": ["ff0000", "00ff00", "0000ff"]}, "fans.side": ["ff0000", "00ff00"],
+            "strimers": {"strands": [{"mode": "Paint", "colors": ["ff0000"]}]}, "strimer.gpu": {"mode": "Wave", "colors": ["ff0000"]}, "rings": {"mode": "Hourglass", "brightness": 4}, "ram": {"effect": "rain"}}}' '[]'
+problems "a built-in effect beside a painted bar" '{"roles": {"fans": {"inner": {"mode": "Meteor"}, "outer": "ff0000"}, "fans.side": {"outer": {"effect": "drift"}}}}' \
+  '["roles.fans.side: both bars must be the same kind, or one a plain colour: a fan can'"'"'t show a built-in mode beside an effect or a gradient"]'
+problems "modes: unknown, not on this device, not on a strand" '{"roles": {"fans": {"mode": "Nope"}, "rings": {"mode": "Racing"}, "strimers": {"strands": [{"mode": "Meteor"}, {}]}}}' \
+  '["roles.fans.mode \"Nope\" is not a lian-li-linux RgbMode", "roles.rings.mode \"Racing\" is not built into this ring; \"lumenaire effects\" lists what is",
+    "roles.strimers.strands[0].mode \"Meteor\" is not built into a strand; it has Off, Rainbow, Wave, Static, Breathing, RainbowMorph, Paint", "roles.strimers.strands[1] needs a mode"]'
+problems "values out of range, keys that do nothing" '{"roles": {"fans": {"mode": "Meteor", "colors": [], "speed": 7, "period": 20}, "rings": {"colors": ["ff0000"]}, "gpu": {"effect": "drift"}, "strimers": {"effect": "breathe", "period": 8}}}' \
+  '["roles.fans.colors must be a list of 1-6 colours, 6 hex digits each", "roles.fans.speed must be a whole number 0-4",
+    "roles.fans.period is not a key of a built-in effect (mode, colors, speed, direction, brightness)",
+    "roles.rings must be one colour, 6 hex digits, or an object with an effect, a gradient or a mode",
+    "roles.gpu can'"'"'t take an effect: only the fans, Strimers, rings and RAM can"]'
+problems "the likeliest mistakes say what to write instead" '{"roles": {"fans": {"mode": "aurora"}, "strimers": {"mode": "rainbow"}, "rings": {"mode": "Wave", "direction": "Left"}, "fans.top": {"mode": "Hourglass"}, "fans.side": 5}}' \
+  '["roles.fans.mode \"aurora\" is an effect, not a built-in mode: use {\"effect\": \"aurora\"}", "roles.strimers.mode \"rainbow\" is written Rainbow",
+    "roles.rings.direction must be Clockwise, CounterClockwise, Up, Down, Spread or Gather", "roles.fans.top.mode \"Hourglass\" is not built into these fans; \"lumenaire effects\" lists what is",
+    "roles.fans.side must be a colour, a list of 1-4 (one per fan), an effect, a gradient, a mode, or its bars: {inner, outer}"]'
+problems "a colour with a line end is none, and one colour can breathe" '{"palette": {"primary": "ff0000\n"}, "scene": {"effect": "breathe", "colors": ["ff0000"]}, "roles": {"rings": {"effect": "drift", "colors": ["ff0000"]}}}' \
+  '["palette.primary must be 6 hex digits", "roles.rings.colors must be a list of 2-8 colours, each a 6-digit hex"]'
+problems "a scene with nothing right in it" '{"scene": {"effect": "disco", "roles": ["gpu"], "colors": ["ff0000"]}}' \
+  '["scene.effect must be drift, breathe, aurora, ember or rain", "scene.colors must be a list of 2-8 colours, each a 6-digit hex", "scene.roles: \"gpu\" is not a light an effect can reach (fans, strimers, rings, ram, or a role such as fans.side)"]'
+echo '{"v": 3, "palette": {"primary": "ff0000"}, "roles": {"fans": {"mode": "Transformation"}, "strimers": {"mode": "Racing"}}}' >"$T/light.json"
+check "devices nobody measured take any known mode; a Strimer's is only held to the table in a draft" "$T/light.json" "$PROF" '
+  ($P | .devices |= map_values(.family |= (if . == "Tlv2Led" then "SlInf" else . end))) as $q
+  | [$T | v3_problems($L; $q)] == [] and [$T | v3_problems($L; null)] == [] and ([$T | v3_problems($L + {strict: true}; $q)] | length) == 1
+    and [$T | v3_problems($L; $P)] == ["roles.fans.mode \"Transformation\" is not built into these fans; \"lumenaire effects\" lists what is"]'
+echo '{"v": 3, "palette": {"primary": "ff0000", "secondary": "00ff00", "accent": "0000ff"}, "scene": {"effect": "drift", "roles": ["ram"]}, "roles": {"rings": {"mode": "Runway"}, "strimers": {"mode": "Endless"},
+  "fans": {"inner": {"effect": "ember"}, "outer": "00ff00"}, "strimer.gpu": {"strands": [{"mode": "Wave"}, {"mode": "Static"}]}, "fans.top": {"gradient": ["ff0000", "00ff00"], "reverse": true}}}' >"$T/light.json"
+check "explain: what a light shows, with as many colours as its device takes" "$T/light.json" "$T/p-nocal.json" '
+  [explain_rows($T; $P; $M; $C; $L)[] | {(.role): .value}] | add
+  | .["pump.ring"] == "Runway ff0000,0000ff speed 2 Clockwise" and .["strimer.atx24"] == "Endless ff0000,00ff00 speed 2 Clockwise"
+    and .["fans.side"] == "inner ember ff0000,0000ff,00ff00 period 20 floor 0.35 spread 0.5 outer 00ff00" and .["fans.top"] == "gradient ff0000,00ff00 reverse"
+    and .["strimer.gpu"] == "strands Wave ff0000,0000ff,00ff00,ff0000,0000ff,00ff00 speed 2 Clockwise | Static ff0000 speed 2 Clockwise"
+    and (.ram | startswith("drift ff0000,0000ff,00ff00 period 60"))'
+
+echo "# docs/THEMES.md: every example is a theme the engine takes"
+# A block with a whole theme, or a piece of one: a key of the theme, or a role.
+python3 -I - "$repo/docs/THEMES.md" >"$T/examples.jsonl" <<'PY'
+import json, re, sys
+for block in re.findall(r'^```json\n(.*?)^```', open(sys.argv[1], encoding='utf-8').read(), re.M | re.S):
+    try:
+        t = json.loads(block)
+    except ValueError:
+        t = json.loads('{' + block + '}')
+    if '_default' in t:      # omarchy-map.json
+        continue
+    if not {'v', 'roles', 'scene', 'screens', 'alert'} & set(t):
+        t = {'roles': t}
+    print(json.dumps({'v': 3, 'palette': {'primary': '00c8ff', 'secondary': '8000ff'}, **t}))
+PY
+n=$(wc -l <"$T/examples.jsonl")
+out=$(jq -nc --slurpfile ts "$T/examples.jsonl" --slurpfile p "$PROF" --slurpfile m "$MODELS" --slurpfile c "$PRESETS" \
+  --slurpfile l "$LIB/lianli-modes.json" --arg known "$KNOWN" -L "$LIB" 'include "theme"; '"$(<"$LIB/theme-check.jq")"'
+    ($l[0] + {known: $known, strict: true}) as $L | $ts[] | [v3_problems($L; $p[0])] as $e
+    | select($e != [] or (compile(.; $p[0]; $m[0]; $c[0])._roles | length) == 0) | {theme: ., problems: $e}' 2>&1) || out+=" jq failed"
+if (( n >= 10 )) && [[ -z $out ]]; then ok "$n examples: no problems, and they compile"; else bad "$n examples" "$out"; fi
+if [[ $(jq -s '[.[] | .. | objects | (.effect, (select(has("gradient")) | "gradient"), (select(has("strands")) | "strands")) | strings] | unique | length' "$T/examples.jsonl") -ge 7 ]]; then
+  ok "they show the effects, a gradient and strands"; else bad "they show the effects, a gradient and strands"; fi
+
 echo "# engine: theme_eff, validate_theme, explain (fixture HOME)"
 H=$T/home; TD=$H/.config/pc-lights/themes
 mkdir -p "$TD/sakura/media/pump" "$TD/sakura/us88" "$TD/sakura2/media/pump" "$TD/sakura2/us88" "$TD/palette"
@@ -196,6 +327,11 @@ jq '.roles.strimers.mode = "Nope"' "$V3" >"$TD/palette/theme.json"
 if out=$(ecall 'validate_theme palette' 2>&1); then bad "validate_theme: bad v3 value dies" "$out"
 elif [[ $out == *'roles.strimers.mode "Nope" is not a lian-li-linux RgbMode'* ]]; then ok "validate_theme: bad v3 value dies with the reason"
 else bad "validate_theme: bad v3 value dies with the reason" "$out"; fi
+jq -s 'map(select(.scene.colors or .roles)) | {v: 3, palette: .[0].palette, scene: (map(.scene | values)[0])}
+    + {roles: (map(.roles | select(. != null and ([.. | objects | has("effect") or has("strands")] | any))) | add)}' "$T/examples.jsonl" >"$TD/palette/theme.json"
+if out=$(ecall 'validate_theme palette && echo VALID' 2>&1) && [[ $out == *VALID ]] && jq -e '.scene and (.roles | length) >= 3' "$TD/palette/theme.json" >/dev/null; then
+  ok "validate_theme: scene, effects and strands together are valid, compiled form and all"
+else bad "validate_theme: scene, effects and strands together" "$out $(cat "$TD/palette/theme.json")"; fi
 cp "$T/palette-only.json" "$TD/palette/theme.json"
 if out=$(T_PROFILE=$T/none.json ecall 'validate_theme sakura' 2>&1); then bad "v3 without a profile dies" "$out"
 elif [[ $out == *"no hardware profile; run: pc-lights detect"* ]]; then ok "v3 without a profile dies before anything (run: pc-lights detect)"
@@ -206,6 +342,9 @@ if out=$(eng explain sakura 2>&1) && grep -q '^fans.side  *group  *inner ff4a9a 
    grep -q '^screen.fan1  *theme  *video media/fan-a.mp4 @180 (model 0 + mount 180)' <<<"$out" &&
    grep -q '^mouse  *unmanaged' <<<"$out"; then ok "explain: role, source, value, device"
 else bad "explain: role, source, value, device" "$out"; fi
+# explain.sakura.txt is what the engine printed before there was moving light.
+if out=$(diff "$here/explain.sakura.txt" <(eng explain sakura 2>&1)); then ok "explain: a theme without moving light reads as it did before there was any"
+else bad "explain: a theme without moving light reads otherwise than before" "$out"; fi
 if out=$(eng explain palette --json 2>&1) && jq -e '.schema == 3 and .calibrated and ([.rows[] | select(.role == "fans.side")][0].source == "palette")' <<<"$out" >/dev/null; then
   ok "explain --json: palette-only theme, calibration applied"
 else bad "explain --json" "$out"; fi

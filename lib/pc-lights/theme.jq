@@ -4,24 +4,28 @@
 # A jq module: only defs, nothing runs at load time. Load it with
 #   jq -L "$PCL_LIB" 'include "theme"; compile($T; $P; $M)' ...
 # It is the single implementation shared by compile (theme.sh), themes
-# --json (json.sh), validation and migrate's identity check (migrate.sh).
+# --json (json.sh), the editor and migrate's identity check (migrate.sh).
+# What checks and explains a theme is in theme-check.jq, spliced in after it:
+# the panel asks for themes --json all the time, and jq reads this file anew
+# each time, so it holds only what that needs.
 #
 # Owner: WP3 (theme v3)
 # Public entry points (everything else is th_* internals):
 #   compile($T; $P; $M)             EFF: the v2-shaped superset (+_roles, _coverage, _compiled)
 #   compile($T; $P; $M; $C)         the same with calibration presets ($C = calibration-presets.json)
 #   coverage($T; $P; $M)            {summary, roles, counts, missing} for v2 and v3 themes
-#   coverage_of($eff)               the same summary from an already compiled EFF
+#   coverage_of($eff)  coverage_v2($T; $P)   the same summary from an already compiled EFF, of a v2 theme
 #   v2_projection($P)               the identity-check view of a v2 file or an EFF (migrate)
-#   explain_rows($T; $P; $M; $C)    [{role, kind, source, value, raw?, device, name, label}] for explain
-#   v3_problems($modes)             one message per problem in a v3 theme (validate_theme)
+#   moving_of($eff; $T)             the effect a compiled theme moves with, or null
+#   light_kind($kind)  light_fill($kind; $d; $mo)  light_least($effect; $k)   one lighting value (below)
 #   calibrate_hex($cls)             one colour through a calibration class (tests, tools)
 #   led_safe_hex                    the auto-theme LED treatment (hue kept, S = V = 1)
 #   role_kind  role_group  screen_roles($P)  models($M)
 # $P may be null or {} (no profile): compile then emits only the legacy keys.
 
 # ---- colours ------------------------------------------------------------------
-def th_hex: type == "string" and test("^#?[0-9a-fA-F]{6}$");
+# \\z, not $: that one lets a line end through.
+def th_hex: type == "string" and test("^#?[0-9a-fA-F]{6}\\z");
 def th_rgb: ltrimstr("#") | ascii_downcase | explode
   | map(if . >= 97 then . - 87 else . - 48 end) | [.[0] * 16 + .[1], .[2] * 16 + .[3], .[4] * 16 + .[5]];
 def th_byte: round | if . < 0 then 0 elif . > 255 then 255 else . end;
@@ -155,26 +159,134 @@ def th_derive($R; $kind; $d; $mo):
   elif $kind == "peripheral" and $R == "keyboard" then $d.primary
   else null end;
 def th_nounder: if type == "object" then with_entries(select(.key | startswith("_") | not)) else . end;
-# A fans value in any accepted form -> {inner, outer} (a bare colour or list is both).
-def th_fanval: if type == "object" then . elif . == null then {} else {inner: ., outer: .} end;
+
+# ---- one lighting value (docs/THEMES.md "Moving light") ---------------------------
+# What a fan bar, a fan group, a ring, a Strimer or the RAM may be set to, by
+# its kind: "colour", "list" (one per fan), "mode" (built into the device),
+# "strands" (a mode per strand of a cable), "gradient" (still, LED by LED) and
+# "effect" (ours). Lumenaire draws the last two itself: they compile into
+# _paint, which effects.py reads, and their role keeps a plain v2 value too.
+#
+# The effects, their defaults and limits. effects.py has the same ones and
+# tests/theme/run.sh compares them: this copy is here so that listing or
+# checking a theme starts no Python. least: the shortest period, in seconds:
+# so many, and so many more per colour, so that nothing flashes.
+def light_limits: {colors: [2, 8], period: [8, 600], floor: [0, 1], spread: [0, 1], breath: 3};
+def light_effects: [
+  {name: "drift", text: "The colours slide slowly along every light.", defaults: {period: 60, floor: 1, spread: 0.5, reverse: false}, least: [2, 1]},
+  {name: "breathe", text: "The light breathes, and moves to the next colour at each low point.", defaults: {period: 24, floor: 0.45, spread: 0.5, reverse: false}, least: [0, 3]},
+  {name: "aurora", text: "Slow curtains of colour cross, brighten and fade.", defaults: {period: 40, floor: 0.5, spread: 0.5, reverse: false}, least: [7, 1]},
+  {name: "ember", text: "Every spot glows and dims on its own, like coals.", defaults: {period: 20, floor: 0.35, spread: 0.5, reverse: false}, least: [18, 0]},
+  {name: "rain", text: "Soft drops light up here and there on a dim base, and fade.", defaults: {period: 14, floor: 0.25, spread: 0.5, reverse: false}, least: [11, 1]} ];
+# The groups a scene can cover; the GPU, the board and peripherals keep the palette.
+def light_groups: ["fans", "strimers", "rings", "ram"];
+def light_defaults($name): (light_effects | map(select(.name == $name))[0].defaults) // {};
+# The shortest period of an effect with $k colours.
+def light_least($name; $k): (light_effects | map(select(.name == $name))[0].least // [0, 0]) as [$a, $b]
+  | [light_limits.period[0], $a + $b * $k] | max;
+# A list of colours as a mode that takes $lo to $hi of them gets it.
+def light_fit($lo; $hi): . as $c | ($c | length) as $n
+  | if $n == 0 then . elif $n > $hi then $c[:$hi] elif $n < $lo then [range($lo) | $c[. % $n]] else . end;
+
+# null: not a value of its own, as a Strimer's {speed: 1}, which the levels
+# below fill in, or a fan's {inner, outer}.
+def light_kind($kind): if type == "string" then "colour" elif type == "array" then "list" elif type != "object" then null
+  elif .effect != null then "effect" elif $kind == "strimer" and .strands != null then "strands"
+  elif .gradient != null then "gradient" elif .mode != null then "mode" else null end;
+# Whether a value (of a role or a group) is one that v2 has no form for. All
+# the rest takes the path it took before there were any, byte for byte.
+def th_new($kind): light_kind($kind) as $x
+  | if $kind == "fan" then ($x | IN("effect", "gradient", "mode")) or (type == "object" and ([.inner, .outer] | any(type == "object")))
+    elif $kind == "ring" then $x | IN("effect", "gradient", "mode")
+    elif $kind == "strimer" then $x | IN("colour", "effect", "gradient", "strands")
+    elif $kind == "ram" then $x == "effect"
+    else false end;
+# One value (one bar of a fan) with nothing left out: the palette's colours
+# ($d), the theme's motion ($mo) and the effect's own defaults.
+def light_fill($kind; $d; $mo): light_kind($kind) as $x
+  | def tempo: {speed: (.speed // $mo.speed // 2), direction: (.direction // $mo.direction // "Clockwise")}
+      + (if .brightness != null then {brightness} else {} end);
+    if $x == "effect" then
+      light_defaults(.effect) as $df | (.colors // [$d.primary, $d.accent, $d.secondary]) as $c
+      | {effect, colors: $c, period: ([.period // $df.period, light_least(.effect; $c | length)] | max), floor: (.floor // $df.floor),
+         spread: (.spread // $df.spread), reverse: (.reverse == true)}
+    elif $x == "gradient" and $kind != "ram" and $kind != "gpu" then {gradient, reverse: (.reverse == true)}
+    elif $x == "mode" and ($kind == "fan" or $kind == "ring") then {mode, colors: (.colors // [$d.primary, $d.accent, $d.secondary])} + tempo
+    elif $x == "strands" then {strands: [.strands[] | {mode, colors: (.colors // [$d.primary, $d.accent, $d.secondary])} + tempo]}
+    else . end;
+# A fan plays one loop, so its two bars ({inner, outer}, filled) go round in the
+# same time: the slower one's. Two rounds of one in one of the other would need
+# twice the memory, which a group of three or four fans hasn't got.
+def light_beside: ([.inner, .outer | objects | .period // empty] | select(length == 2) | max) as $p
+  | .inner.period = $p | .outer.period = $p;
+# A filled value in the v2 shape of its kind.
+def light_plain($kind; $mo): light_kind($kind) as $x
+  | def still($c): {mode: "Static", colors: ($c | light_fit(6; 6)), speed: ($mo.speed // 2), direction: ($mo.direction // "Clockwise")};
+    if $kind == "ram" then (if $x == "effect" then {gradient: .colors, span: "across"} else . end)
+    elif $kind == "strimer" then
+      if $x == "colour" then still([.]) elif $x == "effect" then still(.colors) elif $x == "gradient" then still(.gradient)
+      elif $x == "strands" then still([.strands[].colors[0]]) + {strands}
+      elif $x == "mode" and ((.colors | type) == "array") then .colors |= light_fit(6; 6) else . end
+    elif $kind == "fan" or $kind == "ring" then (if $x == "effect" then .colors[0] elif $x == "gradient" then .gradient[0] else . end)
+    else . end;
+# What effects.py draws for a filled value: one entry of _paint, or nothing.
+def light_paint($part; $offset): def low: map(ltrimstr("#") | ascii_downcase);
+  if type != "object" then empty
+  elif .effect != null then {part: $part, kind: "loop", effect, colors: (.colors | low), period, floor, spread, reverse, offset: $offset}
+  elif .gradient != null then {part: $part, kind: "gradient", effect: null, colors: (.gradient | low), period: null, floor: null, spread: null,
+                               reverse, offset: $offset}
+  else empty end;
+
+# The scene: one effect for every role in its reach that the theme doesn't set itself.
+def scene_value: if (.scene | type) == "object" and .scene.effect != null
+  then .scene | {effect, colors, period, floor, spread, reverse} | with_entries(select(.value != null)) else null end;
+def scene_covers($T): . as $R | ($R | role_kind | IN("fan", "strimer", "ring", "ram"))
+  and any(($T.scene.roles // light_groups)[]; . == $R or . == ($R | role_group));
+# {role: 0..1}: where each light the effects can reach is in the case, so that a
+# wave passes through it part by part. It goes by the PC, not by the theme.
+def light_offsets($P): [($P.roles // {}) | to_entries[] | .key as $R | ($R | role_kind) as $k
+    | select(($k | IN("fan", "strimer", "ring", "ram")) and .value.managed != false)
+    | {role: $R, at: (if $k == "fan" then 0 elif $k == "strimer" then 1 elif $R == "pump.ring" then 2
+                      elif $R == "screen.main.ring" then 3 elif $k == "ring" then 4 else 5 end)}] | sort_by(.at)
+  | length as $n | to_entries | map({key: .value.role, value: (.key / $n)}) | from_entries;
+
+# A fans value in any accepted form -> {inner, outer} (one light is both).
+def th_fanval: if type == "object" then (if light_kind("fan") != null then {inner: ., outer: .} else . end)
+  elif . == null then {} else {inner: ., outer: .} end;
 
 # Resolve one lighting role: {value, source} (value null = skip).
-# Order: T.roles[R] // T.roles[group] // derived; fans resolve inner/outer
-# separately and strimers fill missing fields, both from the next level down.
+# Order: T.roles[R] // T.roles[group] // the scene // derived; fans resolve
+# inner/outer separately and strimers fill missing fields, both from the next
+# level down. The scene doesn't paint a bar beside one with a built-in effect:
+# a fan can't show both, so that bar keeps the palette's colour.
 def th_resolve($R; $T; $d; $mo): ($R | role_kind) as $k | ($R | role_group) as $g
   | ($T.roles // {}) as $tr | $tr[$R] as $own | (if $g then $tr[$g] else null end) as $grp
-  | (if $own != null then "theme" elif $grp != null then "group" else "palette" end) as $src
+  | (if $T.scene != null and ($R | scene_covers($T)) then $T | scene_value else null end) as $sv
+  | (if $own != null then "theme" elif $grp != null then "group" elif $sv != null then "scene" else "palette" end) as $src
   | if $k == "fan" then
       th_derive($R; $k; $d; $mo) as $dv | ($own | th_fanval) as $o | ($grp | th_fanval) as $gv
-      | {value: {inner: ($o.inner // $gv.inner // $dv.inner), outer: ($o.outer // $gv.outer // $dv.outer)}, source: $src}
+      | ($o.inner // $gv.inner) as $in | ($o.outer // $gv.outer) as $out
+      | def under($beside): if $beside | light_kind("fan") == "mode" then null else $sv end;
+        {value: {inner: ($in // ($out | under(.)) // $dv.inner), outer: ($out // ($in | under(.)) // $dv.outer)}, source: $src}
     elif $k == "strimer" then
-      (if $own != null and $grp != null then ($grp | th_nounder) + ($own | th_nounder) else ($own // $grp | th_nounder) end) as $o
-      | {value: (if $o != null and ($o | type) == "object" and ([$o | has("mode", "colors", "speed", "direction")] | all) then $o
+      def fields: type == "object" and (th_new("strimer") | not);
+      (if ($own | fields) and ($grp | fields) then ($grp | th_nounder) + ($own | th_nounder) else ($own // $grp // $sv | th_nounder) end) as $o
+      | {value: (if ($o | th_new("strimer")) or ($o != null and ($o | type) == "object" and ([$o | has("mode", "colors", "speed", "direction")] | all)) then $o
                  else th_derive($R; $k; $d; $mo) + ($o // {} | objects) end), source: $src}
     elif $k == "peripheral" and $own == null and $grp == null then
       {value: th_derive($R; $k; $d; $mo), source: "palette"}
-    else {value: ($own // $grp // th_derive($R; $k; $d; $mo) | th_nounder), source: $src} end;
-def th_partial($k): if $k == "fan" then {fans: {top: .inner, bottom: .outer}} else {($k | th_v2key): .} end;
+    else {value: ($own // $grp // $sv // th_derive($R; $k; $d; $mo) | th_nounder), source: $src} end;
+# A role's resolved value, filled in ({inner, outer} for a fan) -> its v2 partial.
+def th_partial($k; $mo): if $k == "fan" then {fans: {top: (.inner | light_plain($k; $mo)), bottom: (.outer | light_plain($k; $mo))}}
+  else {($k | th_v2key): light_plain($k; $mo)} end;
+def th_fillrole($k; $d; $mo): if $k == "fan" then (.inner |= light_fill($k; $d; $mo)) | (.outer |= light_fill($k; $d; $mo)) | light_beside // .
+  else light_fill($k; $d; $mo) end;
+def th_paintrole($k; $offset): if $k == "fan" then
+    (if .inner == .outer then [.inner | light_paint("all"; $offset)]
+     else [(.inner | light_paint("top"; $offset)), (.outer | light_paint("bottom"; $offset))] end)
+  elif $k == "strimer" or $k == "ring" then [light_paint("all"; $offset)]
+  # A still blend on the RAM is OpenRGB's, as it always was.
+  elif $k == "ram" and light_kind($k) == "effect" then [light_paint("all"; $offset)] else [] end;
 def th_fans_legacy: with_entries(.key |= (if . == "inner" then "top" elif . == "outer" then "bottom" else . end));
 
 # ---- screens ------------------------------------------------------------------
@@ -209,7 +321,7 @@ def compile($T; $P; $M; $C):
   if ($T.v // 2) != 3 then $T else
   ($P // {}) as $P | models($M) as $MM | th_palette($T) as $pal | th_dpal($pal) as $d | ($T.motion // {}) as $mo
   | (($P.calibration.enabled // false) == true and ($T.led.calibrated_for // null) != ($P.machine.name // null)) as $cal
-  | th_cal_classes($P; $C) as $classes
+  | th_cal_classes($P; $C) as $classes | light_offsets($P) as $offset
   | def cal($cls): if $cal then th_map_hex(calibrate_hex($classes[$cls])) else . end;
   # lighting roles
   ([($P.roles // {}) | to_entries[] | .key as $R | ($R | role_kind) as $k
@@ -217,7 +329,8 @@ def compile($T; $P; $M; $C):
      | if .value.managed == false then {role: $R, cov: "unmanaged"}
        else th_resolve($R; $T; $d; $mo) as $x
          | if $x.value == null then {role: $R, cov: "none"}
-           else {role: $R, cov: $x.source, partial: ($x.value | cal($R | th_class($P; $MM)) | th_partial($k))} end
+           else ($x.value | th_fillrole($k; $d; $mo) | cal($R | th_class($P; $MM))) as $v
+             | {role: $R, cov: $x.source, partial: ($v | th_partial($k; $mo)), paint: ($v | th_paintrole($k; $offset[$R] // 0))} end
        end]) as $lr
   | ($lr | map(select(.partial) | {(.role): .partial}) | add // {}) as $roles
   | def firstrole($g): [$lr[] | select(.partial and (.role | role_group // .) == $g)][0].role;
@@ -225,10 +338,12 @@ def compile($T; $P; $M; $C):
   def legacy($g): ($g | th_group_kind) as $k | ($T.roles // {})[$g] as $tv
     | if $tv != null then
         (if $k == "fan" then ($tv | th_fanval) as $f | th_derive(null; "fan"; $d; $mo) as $dv
-            | $f + {inner: ($f.inner // $dv.inner), outer: ($f.outer // $dv.outer)} | cal(gclass($g)) | th_fans_legacy
+            | $f + {inner: ($f.inner // $dv.inner), outer: ($f.outer // $dv.outer)} | th_fillrole($k; $d; $mo) | cal(gclass($g))
+            | (.inner, .outer) |= light_plain($k; $mo) | th_fans_legacy
+         elif $tv | th_new($k) then $tv | light_fill($k; $d; $mo) | cal(gclass($g)) | light_plain($k; $mo)
          elif $k == "strimer" and ($tv | type) == "object" and ([$tv | has("mode", "colors", "speed", "direction")] | all | not)
-         then th_derive(null; "strimer"; $d; $mo) + $tv | cal(gclass($g))
-         else $tv | cal(gclass($g)) end)
+         then th_derive(null; "strimer"; $d; $mo) + $tv | cal(gclass($g)) | light_plain($k; $mo)
+         else $tv | cal(gclass($g)) | light_plain($k; $mo) end)
       elif firstrole($g) then $roles[firstrole($g)][$k | th_v2key]
       else th_derive(null; $k; $d; $mo) | cal(gclass($g)) | if $k == "fan" then th_fans_legacy else . end end;
   # screens
@@ -237,6 +352,7 @@ def compile($T; $P; $M; $C):
        else th_screen_entry($S; $T; $P; $MM) as $x
          | if $x.entry then {role: $S, cov: $x.source, out: th_screen_out($S; $x.entry; $P; $MM)}
            else {role: $S, cov: "none"} end end]) as $sr
+  | ([$lr[] | select((.paint // []) != []) | {(.role): .paint}] | add) as $paint
   | ($T | with_entries(select(.key | startswith("_")))) as $under
   | $under
   + {palette: $pal,
@@ -248,14 +364,17 @@ def compile($T; $P; $M; $C):
   + {_roles: $roles,
      _coverage: (($lr + $sr) | map({(.role): .cov}) | add // {}),
      _compiled: {schema: 3, machine: ($P.machine.name // null), calibrated: $cal}}
+  # Only when there is something to paint: without it no Python runs, and the
+  # theme compiles to the bytes it always did.
+  + (if $paint then {_paint: $paint} else {} end)
   end;
 def compile($T; $P; $M): compile($T; $P; $M; {});
 
 # ---- coverage (themes --json, plan §9) ------------------------------------------
-# counts.theme includes group and model hits; unmanaged roles are not counted.
+# counts.theme includes group, scene and model hits; unmanaged roles are not counted.
 def coverage_of($eff): ($eff._coverage // {}) as $c
   | [$c | to_entries[] | select(.value != "unmanaged")] as $e
-  | {theme: ([$e[] | select(.value | IN("theme", "group", "model"))] | length),
+  | {theme: ([$e[] | select(.value | IN("theme", "group", "scene", "model"))] | length),
      palette: ([$e[] | select(.value == "palette")] | length),
      none: ([$e[] | select(.value == "none")] | length), total: ($e | length)} as $n
   | ([$e[] | select(.key | role_kind == "screen")]) as $scr
@@ -274,12 +393,18 @@ def th_v2_cov($T; $P): ($P // {}) as $P
                   | ($dv.match.usb_serial // "") as $s | if $s != "" and ($sers | index($s)) then "theme" else "none" end)
                 elif $k == "peripheral" then "none"
                 elif $T[$k | th_v2key] != null then "group" else "none" end)}] | from_entries;
-def coverage($T; $P; $M):
-  if ($T.v // 2) == 3 then coverage_of(compile($T; $P; $M))
-  else th_v2_cov($T; $P) as $c | coverage_of({_coverage: $c})
-    | ([($T.screens // [])[]? | objects | .serial]) as $sers
-    | if ($sers | length) > 0 and ([$c | to_entries[] | select((.key | role_kind) == "screen" and .value == "theme")] | length) == 0
-      then .summary = "foreign" else . end end;
+def coverage_v2($T; $P): th_v2_cov($T; $P) as $c | coverage_of({_coverage: $c})
+  | ([($T.screens // [])[]? | objects | .serial]) as $sers
+  | if ($sers | length) > 0 and ([$c | to_entries[] | select((.key | role_kind) == "screen" and .value == "theme")] | length) == 0
+    then .summary = "foreign" else . end;
+def coverage($T; $P; $M): if ($T.v // 2) == 3 then coverage_of(compile($T; $P; $M)) else coverage_v2($T; $P) end;
+
+# The effect the case moves with under a compiled theme: the scene's when it
+# covers a role here, else the first role's that has one. Without a profile
+# there are no roles, and what the theme says is all there is to go by.
+def moving_of($eff; $T): [($eff._paint // {}) | to_entries[] | .key as $R | .value[] | select(.kind == "loop") | {effect, cov: $eff._coverage[$R]}] as $l
+  | first($l[] | select(.cov == "scene") | .effect) // $l[0].effect
+    // (if ($eff._coverage // {}) == {} then ($T | scene_value | objects | .effect) // first($T.roles | .. | objects | .effect | strings) else null end) // null;
 
 # ---- identity check (migrate, plan §6 step 4) -------------------------------------
 # The same view of a v2 file and of compile(v3): lighting keys, alert,
@@ -287,87 +412,3 @@ def coverage($T; $P; $M):
 def v2_projection($P): {fans: (.fans | th_nounder), strimers: (.strimers | th_nounder), rings, gpu, board, ram,
     alert: (.alert // null), templates: (.templates // null),
     screens: ([(.screens // [])[] | {(.serial): {type, path, orientation, template_id, brightness, clips, rotate, shuffle, _where}}] | add // {})};
-
-# ---- explain ---------------------------------------------------------------------
-def th_show: if type == "string" then .
-  elif type == "object" and has("fans") then "inner \(.fans.top | if type == "array" then join(",") else . end) outer \(.fans.bottom | if type == "array" then join(",") else . end)"
-  elif type == "object" and (keys | length) == 1 and (to_entries[0].value | type) != "array" then (to_entries[0].value | th_show)
-  elif type == "object" and has("mode") then "\(.mode) \((.colors // []) | join(",")) speed \(.speed // "-") \(.direction // "")"
-  elif type == "object" then (to_entries | map("\(.key) \(.value | if type == "array" then join(",") else tostring end)") | join(" "))
-  else tojson end;
-def explain_rows($T; $P; $M; $C): ($P // {}) as $P | models($M) as $MM
-  | compile($T; $P; $M; $C) as $eff
-  | compile($T; ($P | .calibration.enabled = false); $M; $C) as $raw
-  | [ (($eff._coverage // {}) | to_entries[] | .key as $R | ($R | th_role_dev($P)) as $dv
-      | {role: $R, kind: ($R | role_kind), source: .value, device: ($dv._key // null), name: ($dv.name // null),
-         label: ($P.roles[$R].label // null), present: $dv.present}
-      + if (.key | role_kind) == "screen" then
-          ([$eff.screens[] | select(.serial == ($dv.match.usb_serial // ""))][0]) as $s
-          | th_screen_entry($R; $T; $P; $MM) as $x
-          | {value: (if $s then "\($s.type) \($s.path // $s.template_id // "")"
-                     + " @\($s.orientation)"
-                     + (if $x.entry.orientation != null then " (explicit)"
-                        else " (model \($MM.lcd[$dv.family // ""].orientation // 0) + mount \($P.roles[$R].mount // 0))" end)
-                     + (if $s.clips then " clips \($s.clips | join(","))" else "" end)
-                   elif $x.unfit then "made for \($x.unfit), not \($dv.family // "?")"
-                   else null end)}
-        else ($eff._roles[$R] | if . then th_show else null end) as $v
-          | ($raw._roles[$R] | if . then th_show else null end) as $rv
-          | {value: $v} + (if $rv != $v then {raw: $rv} else {} end) end ) ];
-
-# ---- validation (v3 schema; the EFF then goes through the v2 checks) ---------------
-def v3_problems($modes):
-  def hex: th_hex;
-  def ok(f): [try f catch false] | length > 0 and all;
-  def chk(f; $msg): if ok(f) then empty else $msg end;
-  def int($lo; $hi): type == "number" and . == floor and . >= $lo and . <= $hi;
-  def fan_colour: hex or (type == "array" and length >= 1 and length <= 4 and all(hex));
-  def colourish: hex or (type == "object" and (.colors == null or (.colors | type == "array" and all(hex)))
-                         and (.mode == null or (.mode | type == "string")));
-  ($modes | split(" ")) as $ml
-  | def strimer($w): chk(type == "object"; "\($w) must be an object"),
-      chk(.mode == null or (.mode | IN($ml[])); "\($w).mode \(.mode | tojson) is not a lian-li-linux RgbMode"),
-      chk(.colors == null or (.colors | type == "array" and length == 6 and all(hex)); "\($w).colors must be exactly 6 hex colours"),
-      chk(.speed == null or (.speed | int(0; 4)); "\($w).speed must be a whole number 0-4"),
-      chk(.brightness == null or (.brightness | int(0; 4)); "\($w).brightness must be a whole number 0-4"),
-      chk(.direction == null or (.direction | IN("Clockwise", "CounterClockwise", "Up", "Down", "Spread", "Gather"));
-          "\($w).direction must be Clockwise or CounterClockwise");
-    def screen($w): chk(type == "object"; "\($w) must be an object"),
-      chk(.type | IN("image", "video", "gif", "custom"); "\($w).type must be image, video or custom"),
-      chk((.type | IN("image", "video", "gif") | not) or (.path | type == "string"); "\($w) needs a path"),
-      chk(.type != "custom" or (.template_id | type == "string"); "\($w) (custom) needs a template_id"),
-      chk(.orientation == null or (.orientation | int(0; 359)); "\($w).orientation must be a whole number 0-359"),
-      chk(.brightness == null or (.brightness | int(0; 100)); "\($w).brightness must be a whole number 0-100"),
-      chk(.clips == null or (.clips | type == "array" and all(type == "string")); "\($w).clips must be a list of files or folders"),
-      chk(.clips == null or .type == "video"; "\($w).clips only work on a video screen"),
-      chk(.rotate == null or (.rotate | int(30; 86400)); "\($w).rotate must be whole seconds, 30-86400"),
-      chk(.shuffle == null or (.shuffle | type == "boolean"); "\($w).shuffle must be true or false"),
-      chk(.model == null or (.model | type == "string"); "\($w).model must be a device family name"),
-      chk(.serial == null; "\($w).serial is not used in v3 (screens are keyed by role)");
-  [ chk(.palette | type == "object"; "palette must be an object with a primary colour"),
-    chk(.palette.primary | hex; "palette.primary must be 6 hex digits"),
-    (("secondary", "accent", "alert") as $k | chk(.palette[$k] == null or (.palette[$k] | hex); "palette.\($k) must be 6 hex digits")),
-    chk(.palette.led_safe == null or (.palette.led_safe | type == "boolean"); "palette.led_safe must be true or false"),
-    chk(.led == null or (.led | type == "object"); "led must be an object"),
-    chk(.led.calibrated_for == null or (.led.calibrated_for | type == "string"); "led.calibrated_for must be a machine name"),
-    chk(.motion == null or (.motion | type == "object"); "motion must be an object"),
-    (.motion | objects | strimer("motion")),
-    chk(.roles == null or (.roles | type == "object"); "roles must be an object"),
-    ((.roles // {}) | objects | to_entries[] | select(.key | startswith("_") | not) | .key as $R | .value as $v
-      | "roles.\($R)" as $w | ($R | th_group_kind // role_kind) as $k
-      | if $k == null or $k == "screen" then "\($w) is not a lighting role or group (fans, strimers, rings, gpu, board, ram, peripherals, fans.<pos>, ...)"
-        elif $k == "fan" then ($v | chk(type == "object" or fan_colour; "\($w) must be {inner, outer} colours"),
-            chk(type != "object" or ((.inner == null or (.inner | fan_colour)) and (.outer == null or (.outer | fan_colour)));
-                "\($w).inner/.outer must be 6 hex digits or a list of 1-4 (one per fan)"))
-        elif $k == "strimer" then ($v | strimer($w))
-        elif $k == "ring" or $k == "board" or $k == "peripheral" then ($v | chk(colourish; "\($w) must be a colour or {mode, colors}"))
-        else ($v | chk(type == "object" or hex; "\($w) must be a colour or an object")) end),
-    chk(.screens == null or (.screens | type == "object"); "screens must be an object keyed by screen role (screen.fan, screen.pump, model:<Family>, ...)"),
-    ((.screens // {}) | objects | to_entries[] | select(.key | startswith("_") | not) | .key as $S | "screens.\($S)" as $w
-      | if ($S | test("^(screen\\.(fan|aux)[0-9]*|screen\\.pump|screen\\.main|model:[A-Za-z0-9_]+)$") | not) then "\($w) is not a screen role"
-        elif (.value | type) == "array" then
-          (chk($S | test("^(screen\\.(fan|aux)|model:.+)$"); "\($w): only screen.fan, screen.aux and model:<Family> take a list"),
-           (.value | to_entries[] | .key as $i | .value | screen("\($w)[\($i)]")))
-        else (.value | screen($w)) end),
-    chk(.templates == null or (.templates | type == "array" and all(type == "string")); "templates must be a list of paths") ]
-  | .[];

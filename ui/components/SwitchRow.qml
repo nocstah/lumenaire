@@ -12,6 +12,8 @@ import "../../js/Look.js" as Look
 Item {
     id: root
     property string glyph: ""
+    property string glyphFamily: Commons.Style.fontFamily
+    property real glyphSize: Commons.Style.font.iconLarge
     property string title: ""
     property string subtitle: ""
     property string subtitleTone: "muted"
@@ -32,7 +34,7 @@ Item {
     implicitHeight: row.implicitHeight + Commons.Style.space(compact ? 6 : 8) * 2
     opacity: enabled ? 1 : 0.45
 
-    Accessible.role: navigable ? Accessible.Button : Accessible.CheckBox
+    Accessible.role: navigable ? Accessible.Button : switchVisible ? Accessible.CheckBox : Accessible.StaticText
     Accessible.name: title + (subtitle ? ", " + subtitle : "") + (switchVisible ? (checked ? ", on" : ", off") : "")
     Accessible.onPressAction: {
         if (navigable) root.rowClicked()
@@ -74,8 +76,11 @@ Item {
             visible: root.glyph !== ""
             text: root.glyph
             tone: root.checked ? "accent" : root.navigable ? "text" : "muted"
-            font.pixelSize: Commons.Style.font.iconLarge
+            font.family: root.glyphFamily
+            font.pixelSize: root.glyphSize
             wrapMode: Text.NoWrap
+            horizontalAlignment: Text.AlignHCenter
+            Layout.preferredWidth: Commons.Style.space(Icons.ROW_GLYPH)
             Layout.alignment: Qt.AlignVCenter
             Accessible.ignored: true
         }

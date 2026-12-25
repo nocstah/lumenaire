@@ -11,7 +11,8 @@
 # apply-openrgb, the schedule deferral, the clip skip, the reaper, the
 # unmeasured refusal, the request shapes per device type, status/themes v1.2),
 # and the screens (screens plan: theme screens and media, v1.3's media field,
-# the preview's screens part and the on/off screens yields, in section 9).
+# the preview's screens part and the on/off screens yields, in section 9), and
+# contract v1.6: moving light in themes --json, and effects --json.
 #
 #   tests/engine-contract.sh [engine]   (or PCL=<engine>; default ~/.local/bin/pc-lights)
 #
@@ -176,6 +177,23 @@ jcheck "status: truncated config.json/clips.json give null sections, rc $rc" '.a
 cp "$fx/config.full" "$fx/.config/lianli/config.json"; rm -f "$K/clips.json"
 jcheck "themes: still valid" 'type == "array" and length > 0' "$(pcl themes --json)"
 
+# The status in words, for a person or an agent on a PC that lacks one thing or
+# another: what is there, and never a jq error.
+words() {   # words <name> <home> <regex...>: "status" exits 0, and says each
+  local n=$1 h=$2 rc=0 out re miss=; shift 2
+  out=$(HOME=$h PCL_TEST_OVERRIDES=$stubs "$PCL" status 2>&1) || rc=$?
+  for re in "$@"; do grep -qE "$re" <<<"$out" || miss+=" $re"; done
+  if (( rc == 0 )) && [[ -z $miss ]] && ! grep -qE 'jq: |parse error|No such file' <<<"$out"; then ok "status, $n: in words, no jq error"
+  else bad "status, $n: exit $rc${miss:+, without$miss}" "$(head -c 600 <<<"$out")"; fi
+}
+words "as it should be" "$fx" '^screens on USB:' 'sakura'
+bare=$fx/bare; mkdir -p "$bare/.config/pc-lights" "$bare/.cache/pc-lights"
+words "nothing set up" "$bare" 'lian li: +not set up here'
+mkdir -p "$bare/.config/lianli"; echo '{"lcds": [' >"$bare/.config/lianli/config.json"
+words "a broken Lian Li config" "$bare" 'is not valid JSON'
+rc=0; out=$(HOME=$bare PCL_TEST_OVERRIDES=$stubs "$PCL" schedule on 2>&1) || rc=$?
+if (( rc != 0 )) && grep -q 'night_theme' <<<"$out" && grep -q 'schedule.json' <<<"$out"; then ok "schedule on without a schedule.json: says what to put in it"; else bad "schedule on without a schedule.json: exit $rc" "$out"; fi
+
 # ---- 2. lock independence, clips next --nowait -------------------------------
 setsid flock "$K/lock" sleep 30 & bg+=($!); disown
 wait_for 5 bash -c "! flock -n '$K/lock' true"
@@ -253,6 +271,27 @@ check "exit 3: ui-requested still names the queued pick" bash -c "[[ \$(cat '$K/
 kill -9 -- "-$holder" 2>/dev/null || true
 wait_for 40 units_gone "$u" || true
 jcheck "exit 3: the queued pick still applied" ".op == \"pick\" and .theme == \"abyss\" and .unit == \"$u\" and .rc == 0" "$(cat "$K/last-run.json")"
+
+# ---- 4c. undo: back to the theme before the last change ----------------------
+jcheck "undo: before.json has the theme before, the day theme and the screens" '.v == 1 and .theme == "cyberpunk" and .to == "abyss" and .day == "cyberpunk" and (.lcds | length) == 7' "$(cat "$K/before.json" 2>/dev/null || echo null)"
+rc=0; out=$(pcl --detach undo 2>/dev/null) || rc=$?
+u=$(jq -r '.unit // ""' <<<"$out"); units+=("$u")
+if (( rc == 0 )) && [[ $u == pc-lights-ui-undo-* ]]; then ok "--detach undo: queued, exit 0"; else bad "--detach undo: exit $rc $out"; fi
+wait_for 40 units_gone "$u" || true
+jcheck "undo: ran as a pick of the theme before" ".op == \"pick\" and .theme == \"cyberpunk\" and .unit == \"$u\" and .rc == 0" "$(cat "$K/last-run.json")"
+check "undo: scheme and day-scheme are cyberpunk again" bash -c "[[ \$(cat '$C/scheme') == cyberpunk && \$(cat '$C/day-scheme') == cyberpunk ]]"
+# A night boundary is not a change to undo, and the theme on the case is then
+# not the one the last change put there.
+cp "$K/before.json" "$fx/before.kept"; sched_night; rm -f "$K/schedule-boundary"
+echo off >"$C/lights"; pcl schedule tick >/dev/null 2>&1 || true; echo on >"$C/lights"   # off: no daemon asked for
+if [[ $(cat "$C/scheme") == stealth ]]; then
+  check "undo: the schedule leaves before.json alone" cmp -s "$K/before.json" "$fx/before.kept"
+  rc=0; out=$(pcl --detach undo 2>/dev/null) || rc=$?
+  if (( rc == 2 )) && jq -e '.error | test("nothing was undone")' >/dev/null <<<"$out"; then ok "--detach undo at night: exit 2, nothing changes"; else bad "--detach undo at night: exit $rc $out"; fi
+else bad "undo: the tick did not put the night theme on ($(cat "$C/scheme"))"; fi
+sched_day; echo abyss >"$C/scheme"; echo abyss >"$C/day-scheme"
+rm -f "$K/before.json"; rc=0; out=$(pcl --detach undo 2>/dev/null) || rc=$?
+if (( rc == 2 )) && jq -e '.error | test("no change")' >/dev/null <<<"$out"; then ok "--detach undo with nothing to undo: exit 2"; else bad "--detach undo with nothing to undo: exit $rc $out"; fi
 
 # ---- 5. last-run.json: die, SIGTERM, night skip ------------------------------
 rc=0; pcl switch broken >/dev/null 2>&1 || rc=$?
@@ -393,6 +432,24 @@ jcheck "v1.1 themes: a v3 theme has schema 3, its palette, derived colours and c
   and (.swatch | length) > 0 and .coverage.counts.palette > 0 and .coverage.summary == "leds-only"' "$tj"
 check "v1.1: the compiled EFF is cached" compgen -G "$K/compiled/v3demo.*.json"
 
+# v1.6: a theme that moves says so, and what there is to choose from is told
+# without a device and without starting Python.
+mkdir -p "$C/themes/v3move" "$fx/watch"
+echo '{"v": 3, "palette": {"primary": "ff0000", "secondary": "00ff00", "accent": "0000ff"}, "scene": {"effect": "ember"}, "roles": {"strimers": {"effect": "rain"}}}' >"$C/themes/v3move/theme.json"
+# shellcheck disable=SC2016 # $0 is the stand-in's own
+printf '#!/bin/sh\necho "$0 $*" >>"%s"\nexit 1\n' "$fx/watch/log" >"$fx/watch/python3"; chmod +x "$fx/watch/python3"
+tj=$(PATH=$fx/watch:$PATH pcl themes --json)
+jcheck "v1.6 themes: moving is the scene's effect, else null; every painted colour is there" '
+  (.[] | select(.name == "v3move") | .moving == "ember" and .colors.fans_top == ["#ff0000", "#0000ff", "#00ff00"] and .coverage.roles["fans.side"] == "scene" and .coverage.roles["strimer.gpu"] == "group")
+  and ([.[] | select(.name != "v3move") | .moving] | unique) == [null] and all(.[]; has("moving"))' "$tj"
+jcheck "v1.6 effects --json: ours, the blend, the limits, the devices' modes" '.v == 1 and (.effects | map(.name)) == ["drift", "breathe", "aurora", "ember", "rain"]
+  and all(.effects[]; (.text | length) > 20 and (.defaults | keys) == ["floor", "period", "reverse", "spread"]) and .gradient.defaults == {reverse: false}
+  and .limits == {colors: [2, 8], period: [8, 600], floor: [0, 1], spread: [0, 1], breath: 3} and (.modes | keys) == ["fan", "ring", "strand", "strimer"]
+  and all(.modes[][]; has("mode", "min_colors", "max_colors", "speed", "directions"))' "$(PATH=$fx/watch:$PATH pcl effects --json)"
+if [[ ! -e $fx/watch/log ]]; then ok "v1.6: neither starts Python"; else bad "v1.6: neither starts Python" "$(<"$fx/watch/log")"; fi
+if out=$(pcl effects) && [[ $out == *"drift "* && $out == *"Drizzling"* ]] && ! pcl effects nope >/dev/null 2>&1; then ok "v1.6: effects in words"; else bad "v1.6: effects in words" "$out"; fi
+rm -rf "$C/themes/v3move"
+
 # sensors --json on this machine (read-only), then on fixture sysfs trees.
 out=$(pcl sensors --json)
 jcheck "v1.1 sensors: shape (profile sources resolved to files)" '.v == 1 and .source == "profile"
@@ -425,23 +482,38 @@ jcheck "v1.1 sensors: a profile source this machine lacks reads as unavailable" 
 rm -f "$C/profile.json"
 rm -rf "$T/sys/class/hwmon"/*
 jcheck "v1.1 sensors, nothing at all: nulls and empty lists" '.cpu == null and .gpu == null and .gpus == [] and .ram == []' "$(psens)"
+# plain <cmd...>: the engine as the plugin runs it, with no stubs: a stub file
+# makes the engine load every module, and gives "sensors --json" and "status
+# --json" a longer way round than the plugin's polls take. Only for those
+# reads; they need no stub, since they change nothing and ask no device.
+plain() { env -u PCL_TEST_OVERRIDES HOME="$fx" "$PCL" "$@"; }
+# On that path there is no temp dir, which detection has to make up for.
+rc=0; out=$(plain sensors --json 2>"$fx/plain.err") || rc=$?
+if (( rc == 0 )) && [[ ! -s $fx/plain.err ]] && jq -e '.v == 1 and .source == "detected"' >/dev/null 2>&1 <<<"$out"; then
+  ok "v1.1 sensors, no profile, as the plugin runs it: an answer and no complaint"
+else bad "v1.1 sensors, no profile, as the plugin runs it: exit $rc" "$(head -c 300 "$fx/plain.err")"; fi
 # The median of 20 runs in ms, re-measured once when over budget: a few slow
-# runs on a busy machine (parallel test suites, ffmpeg jobs) shouldn't fail
-# the check, a real slowdown still does.
+# runs shouldn't fail the check, a real slowdown still does. With most of the
+# CPU threads taken (parallel test suites, ffmpeg jobs) every run waits its
+# turn and the clock says nothing about the engine, so over budget is then
+# "skip", with the load, and only a pass counts.
 median_ms() {
   local i t0 t1 ts=()
-  for i in {1..20}; do t0=$(now_ms); pcl "$@" >/dev/null; t1=$(now_ms); ts+=($((t1 - t0))); done
+  for i in {1..20}; do t0=$(now_ms); plain "$@" >/dev/null; t1=$(now_ms); ts+=($((t1 - t0))); done
   printf '%s\n' "${ts[@]}" | sort -n | sed -n 10p
 }
 timing_check() {
   local label=$1 budget=$2 m; shift 2
   m=$(median_ms "$@")
   (( m <= budget )) || { sleep 2; m=$(median_ms "$@"); }
-  if (( m <= budget )); then ok "$label: median $m ms a run (<= $budget)"; else bad "$label: median $m ms a run (> $budget)"; fi
+  local load; read -r load _ </proc/loadavg
+  if (( m <= budget )); then ok "$label: median $m ms a run (<= $budget)"
+  elif (( ${load%.*} * 2 > $(nproc) )); then echo "skip $label: median $m ms a run (> $budget), but the machine is busy (load $load); run it again when it is quiet"
+  else bad "$label: median $m ms a run (> $budget)"; fi
 }
 timing_check "v1.1 sensors --json" 30 sensors --json
 cp "$(dirname "$(readlink -f "$0")")/fixtures/profile.example-desktop.json" "$C/profile.json"
-pcl themes --json >/dev/null
+plain themes --json >/dev/null
 for c in status themes; do timing_check "v1.1 $c --json" 40 "$c" --json; done
 
 # --detach detect: queued in its own unit (detect_cmd is stubbed); bad
@@ -482,6 +554,10 @@ rc=0; pcl media --bogus >/dev/null 2>&1 || rc=$?
 if (( rc != 0 )); then ok "media <unknown verb>: refused (exit $rc)"; else bad "media <unknown verb> exited 0"; fi
 jcheck "status --json: v1.3 media (running, jobs) once v_minor is 3" \
   'if .v_minor >= 3 then (.media | type == "object") and (.media.jobs | type == "array") and (.media.running | type == "number") else .v_minor == 2 end' "$(sj)"
+jcheck "status --json: v1.5 omarchy (source, bundled, agent) beside what was there" \
+  '.v_minor < 5 or (.omarchy | (keys - ["agent","bundled","source"]) == ["current","generating","mapping","maps_to","paired","requested"]
+    and .current == "sakura" and .maps_to == "sakura" and .mapping == "explicit" and .source == "map"
+    and .bundled == false and (.agent | type) == "boolean")' "$(sj)"
 rm -rf "$C/themes/v3screens"
 rm -f "$C/profile.json"
 

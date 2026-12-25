@@ -1,10 +1,14 @@
 #!/bin/bash
 # Unit checks for backend-lianli.sh helpers that talk to the daemon after a
 # live reload. The module runs nothing at source time; daemon_guarded, log and
-# sleep are stubbed, so nothing reaches the socket or the hardware.
+# sleep are stubbed, so nothing reaches the socket or the hardware. Then
+# loops.sh: moving light, from an apply to a heat alert and back, and screens.sh:
+# a screen whose video stopped, and the brightness only where it differs.
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+# shellcheck disable=SC2034 # the module reads it
+CACHE=$TMP/cache
 passed=0 failed=0
 ok() { passed=$((passed + 1)); printf 'ok   %s\n' "$1"; }
 bad() { failed=$((failed + 1)); printf 'FAIL %s\n' "$1"; }
@@ -75,5 +79,72 @@ daemon_call() { cat "$TMP/caps.saved"; }; cp "$TMP/caps.json" "$TMP/caps.saved"
 : >"$TMP/sent"; CFG=$TMP/c.json fetch_caps 12
 [[ $(grep -c '^sleep' "$TMP/sent") == 0 ]] && ok "fetch_caps doesn't wait for a device that only moved bus" || bad "fetch_caps waited"
 
+# lianli_template: a template as the daemon wants it, every file by its full path.
+mkdir -p "$TMP/theme/us88"
+jq -n '{id: "t", base_width: 1920, base_height: 480, background: {type: "image", path: "us88/bg.png"}, widgets: [
+  {id: "a", kind: {type: "clock_digital", font: {path: "us88/a.otf"}}},
+  {id: "b", kind: {type: "clock_analog", numbers_font: {path: "us88/b.otf"}}},
+  {id: "c", kind: {type: "sparkline", axis_label_font: {path: "us88/c.otf"}, font: {path: "/usr/share/fonts/x.ttf"}}},
+  {id: "d", kind: {type: "image", path: "us88/d.png"}},
+  {id: "e", kind: {type: "label", text: "us88/not-a-path"}}]}' >"$TMP/theme/us88/t.template.json"
+want=$(jq -nc --arg r "$TMP/theme" '["\($r)/us88/bg.png", "\($r)/us88/a.otf", "\($r)/us88/b.otf", "\($r)/us88/c.otf", "/usr/share/fonts/x.ttf", "\($r)/us88/d.png"] | sort')
+files='[.background.path, (.widgets[].kind | .font.path?, .numbers_font.path?, .axis_label_font.path?, .path?)] | map(strings) | sort'
+[[ $(lianli_template "$TMP/theme" us88/t.template.json | jq -c "$files") == "$want" ]] &&
+  ok "a template's pictures and fonts, the analog clock's and the axis's too, get full paths" || bad "template: $(lianli_template "$TMP/theme" us88/t.template.json | jq -c "$files")"
+
+# tools/lcd-preview, against a socket of our own that answers one request.
+if command -v socat >/dev/null; then
+  mkdir -p "$TMP/run"; echo '{}' >"$TMP/theme/theme.json"
+  P=$ROOT/lib/pc-lights/tools/lcd-preview
+  answer() {   # answer <json>: the next request lands in $TMP/asked, and gets this
+    rm -f "$TMP/run/lianli-daemon.sock" "$TMP/asked"; printf '%s\n' "$1" >"$TMP/answer"
+    socat "UNIX-LISTEN:$TMP/run/lianli-daemon.sock" SYSTEM:"head -n1 >'$TMP/asked'; cat '$TMP/answer'" 2>/dev/null &
+    for _ in {1..50}; do [[ -S $TMP/run/lianli-daemon.sock ]] && return 0; command sleep 0.05; done
+  }
+  answer "$(jq -nc --arg b "$(printf 'a picture' | base64)" '{status: "ok", data: {jpeg_base64: $b}}')"
+  out=$(XDG_RUNTIME_DIR=$TMP/run "$P" "$TMP/theme/us88/t.template.json" "$TMP/out.jpg" 2>&1); wait
+  [[ $out == "$TMP/out.jpg" && $(cat "$TMP/out.jpg") == "a picture" && $(jq -c ".params.template | $files" "$TMP/asked") == "$want" ]] &&
+    jq -e '.method == "RenderTemplatePreview" and .params.width == 1920 and .params.height == 480' "$TMP/asked" >/dev/null &&
+    ok "lcd-preview: the daemon's picture of a template, files found from the theme folder" || bad "lcd-preview: $out"
+  answer '{"status": "error", "message": "unknown widget"}'; rm "$TMP/out.jpg"; rc=0
+  out=$(XDG_RUNTIME_DIR=$TMP/run "$P" "$TMP/theme/us88/t.template.json" "$TMP/out.jpg" 2>&1) || rc=$?; wait
+  [[ $rc == 1 && $out == *"unknown widget"* && ! -e $TMP/out.jpg ]] && ok "lcd-preview: what the daemon says when it can't" || bad "lcd-preview, refused: exit $rc, $out"
+  mkdir -p "$TMP/norun"; rc=0; out=$(XDG_RUNTIME_DIR=$TMP/norun "$P" "$TMP/theme/us88/t.template.json" "$TMP/out.jpg" 2>&1) || rc=$?
+  [[ $rc == 1 && $out == *"not running"* ]] && ok "lcd-preview: no daemon, said plainly" || bad "lcd-preview without a daemon: exit $rc, $out"
+fi
+
+# screens_back ("undo"): what every screen showed before, on the bus as it is
+# now. $SCREENS_BACK is what bin/lumenaire kept; the new theme sets s1 only.
+usb_serial_map() { jq -n '{s1:"hid:1cbe:a018:6-1",s2:"hid:1cbe:a068:6-2",s3:"hid:1cbe:a088:6-3"}' >"$TMP/usbmap.json"; echo "$TMP/usbmap.json"; }
+screens_state() { echo "${SCR:-on}"; }
+touch "$TMP/a.mp4" "$TMP/b.mp4"
+back() {   # back <brightness state then>: the config after an undo, in $TMP/c.json
+  jq -n --arg d "$TMP" --arg s "$1" '{v: 1, theme: "old", to: "new", screens: $s, templates: [{id: "clock", n: "then"}, {id: "unused"}], lcds: [
+    {serial: "hid:1cbe:a018:6-1", type: "video", path: "\($d)/a.mp4"},
+    {serial: "hid:1cbe:a068:8-2", type: "video", path: "\($d)/b.mp4", orientation: 90, brightness: (if $s == "off" then 0 else 30 end)},
+    {serial: "hid:1cbe:a088:6-3", type: "custom", path: null, template_id: "clock"},
+    {serial: "hid:1cbe:a018:6-9", type: "video", path: "\($d)/a.mp4"}]}' >"$TMP/before.json"
+  jq -n '{rgb: {devices: []}, lcds: [{serial: "hid:1cbe:a018:6-1", type: "image", path: "/new1"}, {serial: "hid:1cbe:a068:6-2", type: "image", path: "/new2", brightness: 80},
+    {serial: "hid:1cbe:a088:6-3", type: "image", path: "/new3"}]}' >"$TMP/c.json"
+  echo '{"templates": [{"id": "mine"}, {"id": "clock", "n": "now"}]}' >"$TMP/t.json"
+  echo '{"screens": [{"serial": "s1", "type": "image", "path": "x"}]}' >"$TMP/eff.json"
+  CFG=$TMP/c.json TPL_FILE=$TMP/t.json SCREENS_BACK=$TMP/before.json screens_back "$TMP/eff.json"
+}
+back on
+jq -e --arg d "$TMP" '(.lcds | length) == 3 and .lcds[0].path == "/new1" and .lcds[2].template_id == "clock"
+  and .lcds[1] == {serial: "hid:1cbe:a068:6-2", type: "video", path: "\($d)/b.mp4", orientation: 90, brightness: 30}' "$TMP/c.json" >/dev/null &&
+  ok "undo: the screens the theme leaves alone show what they showed, on the bus as it is now" || bad "screens_back: $(jq -c .lcds "$TMP/c.json")"
+jq -e '.templates == [{id: "mine"}, {id: "clock", n: "then"}]' "$TMP/t.json" >/dev/null && ok "undo: the template it showed comes back, the others stay" || bad "screens_back templates: $(jq -c . "$TMP/t.json")"
+SCR=off back on; jq -e '.lcds[1].brightness == 0' "$TMP/c.json" >/dev/null && ok "undo: screens that are off stay dark" || bad "screens_back, off: $(jq -c '.lcds[1]' "$TMP/c.json")"
+back off; jq -e '.lcds[1] | has("brightness") | not' "$TMP/c.json" >/dev/null && ok "undo: screens that were off then and are on now light up" || bad "screens_back, were off: $(jq -c '.lcds[1]' "$TMP/c.json")"
+rm "$TMP/b.mp4"; back on; jq -e '.lcds[1].path == "/new2"' "$TMP/c.json" >/dev/null && ok "undo: a video that is gone is not asked for" || bad "screens_back, gone: $(jq -c '.lcds[1]' "$TMP/c.json")"
+
+# The whole engine against a fake daemon: moving light, and the screens.
+"$ROOT/tests/lianli/loops.sh" "$ROOT/bin/lumenaire" >"$TMP/loops.out" 2>&1 & "$ROOT/tests/lianli/screens.sh" "$ROOT/bin/lumenaire" >"$TMP/screens.out" 2>&1 & wait
+for part in loops screens; do
+  grep -E '^(ok|FAIL|     )' "$TMP/$part.out"
+  if read -r p f < <(sed -nE 's/^passed ([0-9]+), failed ([0-9]+)$/\1 \2/p' "$TMP/$part.out"); then passed=$((passed + p)) failed=$((failed + f))
+  else bad "$part.sh: $(tail -n3 "$TMP/$part.out")"; fi
+done
 echo; echo "passed $passed, failed $failed"
 (( failed == 0 ))

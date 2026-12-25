@@ -1,0 +1,26 @@
+{
+  "description": "One part couldn't play it and holds still: one quiet line names it.",
+  "base": "normal",
+  "statusPatch": [
+    {
+      "op": "replace",
+      "path": "/v_minor",
+      "value": 6
+    },
+    {
+      "op": "add",
+      "path": "/lights_scene",
+      "value": {
+        "effect": "aurora",
+        "theme": "sakura",
+        "playing": 5,
+        "failed": [
+          {
+            "role": "pump.ring",
+            "reason": "the pump took none of the sizes"
+          }
+        ]
+      }
+    }
+  ]
+}

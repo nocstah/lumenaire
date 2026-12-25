@@ -1,0 +1,18 @@
+{
+  "description": "An engine before v1.5 (no omarchy.source): the row says what it knows and opens nothing.",
+  "base": "wallpaper-row",
+  "statusPatch": [
+    {
+      "op": "add",
+      "path": "/omarchy",
+      "value": {
+        "current": "sakura-ink-pagoda",
+        "requested": "sakura-ink-pagoda",
+        "maps_to": "sakura",
+        "mapping": "explicit",
+        "paired": true,
+        "generating": false
+      }
+    }
+  ]
+}

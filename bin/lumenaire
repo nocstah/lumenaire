@@ -14,7 +14,13 @@
 #   pc-lights render [name]                 (dry run: print what "on" would write)
 #   pc-lights schedule [status|on|off|tick] (day/night theme switching)
 #   pc-lights clips [status|on|off|next]    (rotate a screen's clips, see "clips")
-#   pc-lights omarchy <slug>                (pair with an Omarchy theme; hook entry)
+#   pc-lights undo                          (back to before the last change of theme)
+#   pc-lights omarchy pair [<slug>]         (pair with an Omarchy theme; hook entry)
+#   pc-lights omarchy [status|list|map|unmap|build|scene|brief|bundle|unbundle|design] ...
+#                                           (which case theme goes with which Omarchy theme, and
+#                                            what an agent needs to design one; lib/pc-lights/omarchy.sh)
+#   pc-lights effects [--json]              (Lumenaire's own effects and the modes built into the
+#                                            devices; lib/pc-lights/theme.sh)
 #   pc-lights apply-openrgb                 (login service entry point)
 #   pc-lights ram-drift [status|run]        (a drifting RAM gradient; run = the
 #                                            animator lumenaire-ram-drift.service starts)
@@ -75,7 +81,8 @@ PCL_UNIT=${PCL_UNIT:-}
 # the EXIT trap reads.
 die() {
   RUN_ERR="$*"
-  printf '%s' "$*" >"$TMP/run-err" 2>/dev/null || true
+  # The hot read-only paths have no $TMP, and nothing there reads the file.
+  if [[ -n $TMP ]]; then printf '%s' "$*" >"$TMP/run-err" 2>/dev/null || true; fi
   echo "pc-lights: $*" >&2; exit 1
 }
 log() { echo "pc-lights: $*" >&2; logger -t pc-lights -- "$*" 2>/dev/null || true; }
@@ -119,6 +126,7 @@ on_exit() {
     # shellcheck disable=SC2016 # jq, not shell
     pv_upd "$PV_WORKER_ID" --arg e "the preview worker stopped (exit $rc)" '.worker = false | .error = (.error // $e)' 2>/dev/null || true
   fi
+  if [[ -n ${OM_STAGE:-} ]]; then rm -rf "$OM_STAGE"; fi   # an "omarchy bundle" that stopped halfway
   if [[ -n $TMP ]]; then rm -rf "$TMP"; fi
 }
 trap on_exit EXIT
@@ -160,7 +168,7 @@ if [[ -z ${PCL_TEST_OVERRIDES:-} ]]; then
       source "$PCL_LIB/sensors.sh"
       ;;
     *)
-      for pcl_m in theme backend-lianli backend-openrgb backends json previews profile detect sensors migrate install preview desktop; do
+      for pcl_m in theme backend-lianli loops backend-openrgb backends json previews profile detect sensors migrate install preview desktop omarchy; do
         [[ -f $PCL_LIB/$pcl_m.sh ]] || die "missing $PCL_LIB/$pcl_m.sh (set PCL_LIB to the lib/pc-lights folder)"
       done
       unset pcl_m
@@ -168,6 +176,8 @@ if [[ -z ${PCL_TEST_OVERRIDES:-} ]]; then
       source "$PCL_LIB/theme.sh"
       # shellcheck source=../lib/pc-lights/backend-lianli.sh
       source "$PCL_LIB/backend-lianli.sh"
+      # shellcheck source=../lib/pc-lights/loops.sh
+      source "$PCL_LIB/loops.sh"
       # shellcheck source=../lib/pc-lights/backend-openrgb.sh
       source "$PCL_LIB/backend-openrgb.sh"
       # shellcheck source=../lib/pc-lights/backends.sh
@@ -196,12 +206,14 @@ if [[ -z ${PCL_TEST_OVERRIDES:-} ]]; then
       fi
       # shellcheck source=../lib/pc-lights/desktop.sh
       source "$PCL_LIB/desktop.sh"
+      # shellcheck source=../lib/pc-lights/omarchy.sh
+      source "$PCL_LIB/omarchy.sh"
       # shellcheck source=../lib/pc-lights/preview.sh
       source "$PCL_LIB/preview.sh"
       ;;
   esac
 else
-  for pcl_m in theme backend-lianli backend-openrgb backends json previews profile detect sensors migrate install preview desktop; do
+  for pcl_m in theme backend-lianli loops backend-openrgb backends json previews profile detect sensors migrate install preview desktop omarchy; do
     [[ -f $PCL_LIB/$pcl_m.sh ]] || die "missing $PCL_LIB/$pcl_m.sh (set PCL_LIB to the lib/pc-lights folder)"
   done
   unset pcl_m
@@ -209,6 +221,8 @@ else
   source "$PCL_LIB/theme.sh"
   # shellcheck source=../lib/pc-lights/backend-lianli.sh
   source "$PCL_LIB/backend-lianli.sh"
+  # shellcheck source=../lib/pc-lights/loops.sh
+  source "$PCL_LIB/loops.sh"
   # shellcheck source=../lib/pc-lights/backend-openrgb.sh
   source "$PCL_LIB/backend-openrgb.sh"
   # shellcheck source=../lib/pc-lights/backends.sh
@@ -239,7 +253,9 @@ else
         source "$PCL_LIB/media.sh"
       fi
       # shellcheck source=../lib/pc-lights/desktop.sh
-      source "$PCL_LIB/desktop.sh" ;;
+      source "$PCL_LIB/desktop.sh"
+      # shellcheck source=../lib/pc-lights/omarchy.sh
+      source "$PCL_LIB/omarchy.sh" ;;
   esac
   # shellcheck source=../lib/pc-lights/preview.sh
   source "$PCL_LIB/preview.sh"
@@ -253,10 +269,11 @@ fi
 # the middle of another's apply. So every state change holds this lock.
 # Lock FD registry (non-overlapping across all modules):
 #   4: desktop.sh (desktop/lock)       5: backend-openrgb.sh (openrgb.lock)
-#   6: editor.sh (drafts/.lock)        7: bin/lumenaire (auto-theme.lock)
+#   6: editor.sh (drafts/.lock)        7: omarchy.sh (auto-theme.lock)
 #   8: bin/lumenaire ($LOCK)           9: bin/pcl-heavy (slot$i)
 #  10: preview.sh (preview.lock)      11: previews.sh (previews.lock)
 #  12: media.sh (jobs/.lock)          13: media.sh (index*.lock)
+#  14: omarchy.sh, and editor.sh for a rename (omarchy-map.lock)
 take_lock() {
   exec 8>"$LOCK"
   flock -w 600 8 || die "another pc-lights run held the lock for 10 min; gave up"
@@ -319,7 +336,8 @@ write_last_run() {
 # request wins) and drop their pending entries. A timer stays active until
 # its service ends, and stopping it doesn't stop a switch that already fired
 # and waits for the lock: that one keeps its entry, and "switch" drops out on
-# its own once it sees the newer request.
+# its own once it sees the newer request. APPLIES_STOPPED: there was one.
+APPLIES_STOPPED=
 stop_apply_timers() {
   local u
   while IFS= read -r u; do
@@ -327,7 +345,7 @@ stop_apply_timers() {
     u=${u%.timer}
     if systemctl --user is-active --quiet "$u.service" 2>/dev/null; then continue; fi
     rm -f "$PENDING/$u.json"
-    systemctl --user stop "$u.timer" 2>/dev/null || true
+    if systemctl --user stop "$u.timer" 2>/dev/null; then APPLIES_STOPPED=1; fi
   done < <(systemctl --user list-units --plain --no-legend --no-pager 'pc-lights-apply-*.timer' 2>/dev/null | awk '{print $1}')
 }
 
@@ -342,6 +360,9 @@ screens_state() { cat "$STATE_DIR/screens" 2>/dev/null || echo on; }
 # theme picked at night holds until the next boundary.
 sched() { jq -r "$1" "$SCHED" 2>/dev/null; }
 sched_enabled() { [[ $(sched '.enabled // false') == true ]]; }
+sched_missing() {
+  echo "there is no night schedule yet. Write one to $SCHED first, such as: {\"enabled\": true, \"night_theme\": \"<case theme>\", \"night_start\": \"23:00\", \"night_end\": \"07:00\"}"
+}
 
 # Print "<ISO time of the last boundary> night|day" for now.
 last_boundary() {
@@ -381,12 +402,75 @@ set_day_scheme() {
   put_text "$DAY_SCHEME" "$name"
 }
 
+# ---- what the case has ----------------------------------------------------
+# applied.json: {v, theme, sha, source}: the theme the lights got last, and the
+# sums of its files then. The name alone doesn't say: a theme is edited, put back
+# to an older version and made again for Omarchy, all under the same name.
+APPLIED=$CACHE/applied.json
+theme_sums() {   # theme_sums <theme>: "<sum of theme.json> <of src/source.json, or ->"
+  local a='' b=''
+  read -r a _ < <(sha256sum "$THEME_DIR/$1/theme.json" 2>/dev/null) || true
+  if [[ -f $THEME_DIR/$1/src/source.json ]]; then read -r b _ < <(sha256sum "$THEME_DIR/$1/src/source.json") || true; fi
+  echo "${a:--} ${b:--}"
+}
+applied_note() {   # applied_note <theme> <sum> <sum>: the case has it, as it was then
+  jq -nc --arg t "$1" --arg a "$2" --arg b "$3" '{v: 1, theme: $t, sha: $a, source: $b}' | put_json "$APPLIED" || true
+}
+applied_is() {   # applied_is <theme>: 0 the case has it as it is now, 1 it has not, 2 nobody knows
+  local t='' a='' b=''
+  { read -r t; read -r a; read -r b; } < <(jq -r '.theme // "", .sha // "", .source // ""' "$APPLIED" 2>/dev/null) || true
+  [[ -n $t && -n $a ]] || return 2
+  [[ $t == "$1" && "$a $b" == "$(theme_sums "$1")" ]]
+}
+
+# ---- undo -----------------------------------------------------------------
+# before.json: what the case was like before the last change of theme: {v, theme,
+# to, version, at, day, screens, lcds, templates}. Going back by name alone is not
+# enough: a look for the lights alone sets no screen, so the newer theme's
+# pictures would stay up. version: the theme stayed and its theme.json changed
+# (theme save, theme restore): the file in its history with the one before, else
+# null. switch_to keeps it once the change went through; a day/night boundary is
+# nobody's change and doesn't count.
+BEFORE=$CACHE/before.json
+BEFORE_DAY=     # the day theme, for a caller that has already put the new one down
+SCREENS_BACK=   # the before.json "undo" goes back to (backend-lianli.sh screens_back)
+keep_before() {   # keep_before <new theme>: into $TMP; switch_to moves it into place
+  local version='' sha now
+  rm -f "$TMP/before.json"
+  [[ $RUN_OP != schedule-tick ]] || return 0
+  if [[ $1 == "$(active_name)" ]]; then
+    sha=$(jq -r --arg t "$1" 'select(.theme == $t) | .sha // ""' "$APPLIED" 2>/dev/null) || sha=
+    read -r now _ < <(theme_sums "$1")
+    [[ -n $sha && $sha != "$now" ]] || return 0
+    version=$(find "$STATE_DIR/theme-history/$1" -maxdepth 1 -name "*-${sha:0:12}.json" -printf '%f\n' 2>/dev/null | sort | tail -n1) || true
+    [[ -n $version ]] || return 0
+  fi
+  jq -nc --arg theme "$(active_name)" --arg to "$1" --arg version "$version" --argjson at "$EPOCHSECONDS" --arg day "$BEFORE_DAY" \
+    --arg screens "$(screens_state)" --slurpfile c <(cat "$CFG_LIVE" 2>/dev/null || true) \
+    --slurpfile t <(cat "$TPL_LIVE" 2>/dev/null || true) "$nul_jq"'
+    {v: 1, theme: $theme, to: $to, version: ($version | n), at: $at, day: ($day | n), screens: $screens,
+     lcds: ($c[0].lcds? // []), templates: ($t[0].templates? // [])}' >"$TMP/before.json" 2>/dev/null || rm -f "$TMP/before.json"
+}
+# undo_to: the theme "undo" goes back to; dies when there is nothing to undo.
+undo_to() {
+  local t='' to='' v=''
+  { read -r t; read -r to; read -r v; } < <(jq -r '.theme // "", .to // "", .version // ""' "$BEFORE" 2>/dev/null) || true
+  [[ -n $t && -n $to ]] || die "there is no change of theme to undo"
+  [[ $to == "$(active_name)" ]] ||
+    die "the last change put $to on the case, and it has $(active_name) now; nothing was undone (lumenaire pick <theme> puts one on)"
+  theme_exists "$t" || die "$t, the theme before this one, is not there any more; nothing was undone"
+  if [[ -n $v ]]; then
+    [[ -f $STATE_DIR/theme-history/$t/$v ]] || die "the version of $t before this one is not there any more; nothing was undone"
+  else validate_theme "$t"; fi
+  echo "$t"
+}
+
 # Switch to a theme and, if the lights are on, apply it. Lock must be held.
 # The new name is saved only once the apply went through, so a failed switch
 # leaves the old theme active and a later switch to the same theme retries.
 # $2 = force: apply even when it is already active (the UI's re-apply).
 switch_to() {
-  local name=$1 force=${2:-}
+  local name=$1 force=${2:-} sums
   theme_exists "$name" || die "no theme $THEME_DIR/$name/theme.json"
   [[ -z $force && $name == "$(active_name)" ]] && { echo "pc-lights: $name already active"; return 0; }
   validate_theme "$name"
@@ -396,6 +480,8 @@ switch_to() {
     local op=$RUN_OP
     case $op in schedule-tick) op=schedule ;; switch | "") op=omarchy ;; esac
     preview_yield "$op" "$name"
+    keep_before "$name"
+    read -ra sums < <(theme_sums "$name")
     log "applying theme $name"
     THEME=$name
     progress "lian li"
@@ -403,14 +489,19 @@ switch_to() {
     progress openrgb
     apply_openrgb
     THEME=
+    applied_note "$name" "${sums[@]}"
   else
+    keep_before "$name"
     log "theme set to $name (lights are off, applied at the next 'on')"
   fi
   put_text "$STATE_DIR/scheme" "$name"
+  if [[ -s $TMP/before.json ]]; then put_json "$BEFORE" <"$TMP/before.json" || true; fi
 }
 
 schedule_tick() {
   preview_reap_locked   # an abandoned theme preview ends here too (no session: no-op)
+  lianli_loops_tick || true   # moving light the daemon has dropped (none: no-op)
+  lianli_screens_tick || true   # a screen whose video the daemon has stopped
   sched_enabled || return 0
   local b want
   b=$(last_boundary)
@@ -442,85 +533,6 @@ schedule_status() {
   echo "next boundary: $(next_boundary)"
   echo "day theme: $(day_scheme); active: $(active_name); lights: $(lights_state)"
   echo "timer: $(systemctl --user is-active pc-lights-schedule.timer 2>/dev/null || true)"
-}
-
-# ---- Omarchy pairing ----------------------------------------------------
-# omarchy-map.json maps Omarchy theme slugs to pc-lights themes; "_default"
-# (or a mapped theme that doesn't exist yet) -> "auto": tools/auto-theme
-# builds themes/omarchy-<slug>/, and rebuilds it when the Omarchy theme's
-# colors.toml, wallpapers or selected wallpaper changed (a fast no-op when it
-# is up to date or its theme.json was edited by hand). The apply is debounced
-# in a transient timer so flipping themes quickly applies only the last one
-# and never blocks.
-
-# The omarchy-map.json entry for an Omarchy slug: a theme name, or "auto"
-# (unmapped with "_default" auto or unset, or no map at all).
-omarchy_mapped() {
-  jq -r --arg s "$1" '.[$s] // ._default // "auto"' "$STATE_DIR/omarchy-map.json" 2>/dev/null || echo auto
-}
-
-# The theme an Omarchy slug pairs with, found the way omarchy_pair finds it
-# but with no side effect (nothing generated, no lock): the mapped theme when
-# it exists, else the auto-theme omarchy-<slug>, which may not be built yet.
-# The desktop wallpaper settings (desktop.sh) follow it.
-omarchy_theme_for() {
-  local name
-  name=$(omarchy_mapped "$1")
-  if [[ $name == auto ]] || ! theme_exists "$name"; then name=omarchy-$1; fi
-  echo "$name"
-}
-
-omarchy_pair() {
-  local slug=$1 name req=$CACHE/omarchy-requested asked
-  [[ $slug =~ ^[A-Za-z0-9._-]+$ ]] || die "bad omarchy theme slug '$slug'"
-  asked=$(date +%s%N)
-  put_text "$req" "$slug"
-  name=$(omarchy_mapped "$slug")
-  if [[ $name == auto ]] || ! theme_exists "$name"; then
-    name=omarchy-$slug
-    # A local tools/auto-theme wins; the shipped one is the fallback.
-    local gen=$STATE_DIR/tools/auto-theme
-    [[ -x $gen ]] || gen=$PCL_LIB/tools/auto-theme
-    if [[ -x $gen ]]; then
-      # Serialise generations and skip stale requests.
-      exec 7>"$CACHE/auto-theme.lock"; flock 7
-      [[ $(cat "$req") == "$slug" ]] || { log "omarchy: $slug superseded before generating"; return 0; }
-      if theme_exists "$name"; then
-        "$gen" "$slug" || log "omarchy: refreshing $name failed; keeping the existing one"
-      else
-        log "omarchy: generating theme $name"
-        "$gen" "$slug" || die "auto-theme failed for $slug"
-        theme_exists "$name" || die "auto-theme did not create $THEME_DIR/$name/theme.json"
-      fi
-      exec 7>&-
-    elif ! theme_exists "$name"; then
-      die "no mapping for '$slug' and $gen is missing"
-    fi
-  fi
-  [[ $(cat "$req") == "$slug" ]] || { log "omarchy: $slug superseded by $(cat "$req")"; return 0; }
-  take_lock
-  set_day_scheme "$name"
-  mark_boundary
-  if is_night; then
-    log "omarchy: $slug -> $name saved as the day theme; night theme stays until $(sched .night_end)"
-    return 0
-  fi
-  drop_lock
-  stop_apply_timers
-  # The queued unit carries PCL_UNIT, and pending/<unit>.json tells the UI
-  # what is coming and when; the run drops the file once it has the lock.
-  local unit pf
-  unit=pc-lights-apply-$(date +%s%N) pf=$PENDING/$unit.json
-  jq -nc --arg theme "$name" --arg unit "$unit" --arg slug "$slug" --argjson now "$EPOCHSECONDS" '
-    {v: 1, op: "switch", target: null, theme: $theme, unit: $unit, source: "omarchy", slug: $slug,
-     queued: $now, due: ($now + 5)}' | put_json "$pf" || true
-  if ! systemd-run --user --quiet --collect --on-active=5 --unit="$unit" --setenv=PCL_UNIT="$unit" \
-      --setenv=PCL_SLUG="$slug" --setenv=PCL_ASKED="$asked" \
-      -- "$(readlink -f "$0")" switch "$name"; then
-    rm -f "$pf"
-    die "omarchy: could not queue the apply of $name"
-  fi
-  log "omarchy: $slug -> $name, applying in 5 s"
 }
 
 # ---- clip rotation --------------------------------------------------------
@@ -647,7 +659,7 @@ clips_resume() {
 # "unit": ...} (exit 0; exit 3 if systemd-run failed). pending/<unit>.json
 # shows the request until the run takes the lock. For pick, ui-requested holds
 # "<name> <ns>": a queued pick that isn't the latest when it gets the lock
-# drops out, so the last pick wins.
+# drops out, so the last pick wins. An undo counts as a pick.
 detach_fail() {
   echo "pc-lights: $2" >&2
   jq -nc --arg e "$2" '{error: $e}'
@@ -656,7 +668,7 @@ detach_fail() {
 
 detach() {
   local op=${1:-} name= tgt= jop= err a ns unit pf prev_req= extra=()
-  local usage="usage: pc-lights --detach pick <theme> | on|off [lights|screens|all] | schedule on|off | clips next --nowait | previews [--force] [theme...] | detect [--probe|--no-openrgb]"
+  local usage="usage: pc-lights --detach pick <theme> | undo | on|off [lights|screens|all] | schedule on|off | clips next --nowait | previews [--force] [theme...] | detect [--probe|--no-openrgb]"
   case $op in
     pick)
       (( $# == 2 )) || detach_fail 2 "$usage"
@@ -667,6 +679,17 @@ detach() {
         detach_fail 2 "$(tail -n1 <<<"$err" | sed 's/^pc-lights: //')"
       fi
       ;;
+    undo)
+      (( $# == 1 )) || detach_fail 2 "$usage"
+      jop=pick name=$(active_name)
+      # With a pairing still on its way, undo only takes that back.
+      if ! compgen -G "$PENDING/pc-lights-apply-*.json" >/dev/null; then
+        if ! name=$( (undo_to) 2>"$TMP/undo.err" ); then
+          sed '$d' "$TMP/undo.err" >&2
+          detach_fail 2 "$(tail -n1 "$TMP/undo.err" | sed 's/^pc-lights: //')"
+        fi
+      fi
+      ;;
     on | off)
       (( $# <= 2 )) || detach_fail 2 "$usage"
       tgt=${2:-lights} jop=$op
@@ -674,7 +697,7 @@ detach() {
       ;;
     schedule)
       [[ $# == 2 && $2 =~ ^(on|off)$ ]] || detach_fail 2 "$usage"
-      [[ -f $SCHED ]] || detach_fail 2 "no $SCHED"
+      [[ -f $SCHED ]] || detach_fail 2 "$(sched_missing)"
       tgt=$2 jop=schedule-set
       ;;
     clips)
@@ -703,7 +726,7 @@ detach() {
   # A failed systemd-run puts the previous request back: left pointing at a
   # unit that never started, it would make a queued earlier pick drop out as
   # superseded and nothing would apply.
-  if [[ $op == pick ]]; then
+  if [[ $op =~ ^(pick|undo)$ ]]; then
     prev_req=$(cat "$CACHE/ui-requested" 2>/dev/null || true)
     printf '%s %s\n' "$name" "$ns" | put_json "$CACHE/ui-requested"
   fi
@@ -717,7 +740,7 @@ detach() {
   if ! systemd-run --user --quiet --collect --unit="$unit" --setenv=PCL_UNIT="$unit" --setenv=PCL_REQ="$ns" \
       --setenv=HOME="$HOME" "${extra[@]}" -- "$(readlink -f "$0")" "$@"; then
     rm -f "$pf"
-    if [[ $op == pick && $(cat "$CACHE/ui-requested" 2>/dev/null || true) == "$name $ns" ]]; then
+    if [[ $op =~ ^(pick|undo)$ && $(cat "$CACHE/ui-requested" 2>/dev/null || true) == "$name $ns" ]]; then
       if [[ -n $prev_req ]]; then printf '%s\n' "$prev_req" | put_json "$CACHE/ui-requested"
       else rm -f "$CACHE/ui-requested"; fi
     fi
@@ -752,11 +775,13 @@ case $cmd in
       *) preview_yield on ;;
     esac
     if [[ $target != screens ]]; then
+      read -ra sums < <(theme_sums "$(active_name)")
       progress "lian li"
       lianli_lights "$cmd"
       put_text "$STATE_DIR/lights" "$cmd"
       progress openrgb
       apply_openrgb
+      if [[ $cmd == on ]]; then applied_note "$(active_name)" "${sums[@]}"; fi
     fi
     if [[ $target != lights ]]; then
       progress screens
@@ -796,16 +821,51 @@ case $cmd in
       exit 0
     fi
     claim_run pick "" "$2"
+    BEFORE_DAY=$(day_scheme)
     set_day_scheme "$2"
     mark_boundary
     switch_to "$2" force
+    ;;
+  undo)
+    # Back to how the case was before the last change of theme: the theme, the
+    # day theme, and what every screen showed. Undoing twice is a redo.
+    (( $# == 1 )) || die "usage: pc-lights undo"
+    mkdir -p "$STATE_DIR"
+    # A pairing waits 5 s before it applies. One that still does is the change
+    # to take back: the case never had it.
+    stop_apply_timers
+    take_lock
+    if [[ -n ${PCL_REQ:-} && $(cat "$CACHE/ui-requested" 2>/dev/null || true) != *" $PCL_REQ" ]]; then
+      log "undo: superseded"
+      exit 0
+    fi
+    if [[ -n $APPLIES_STOPPED ]]; then
+      put_text "$DAY_SCHEME" "$(active_name)"
+      echo "the change that was on its way is dropped; the case keeps $(active_name)"
+      exit 0
+    fi
+    undo_name=$(undo_to)
+    claim_run pick "" "$undo_name"
+    cp "$BEFORE" "$TMP/undo.json"
+    undo_day=$(jq -r '.day // .theme' "$TMP/undo.json")
+    theme_exists "$undo_day" || undo_day=$undo_name
+    BEFORE_DAY=$(day_scheme)
+    put_text "$DAY_SCHEME" "$undo_day"
+    mark_boundary
+    undo_version=$(jq -r '.version // ""' "$TMP/undo.json")
+    if [[ -n $undo_version ]]; then ed_put_back "$undo_name" "$undo_version"; fi
+    SCREENS_BACK=$TMP/undo.json
+    switch_to "$undo_name" force
+    # Off means the lights: the screens may be showing the newer pictures.
+    if [[ $(lights_state) == off ]]; then lianli_screens_back "$undo_name"; fi
+    echo "the case is back to $undo_name${undo_version:+ as it was before its last change}"
     ;;
   render) shift; render "$@" ;;
   schedule)
     case ${2:-status} in
       status) schedule_status ;;
       on | off)
-        [[ -f $SCHED ]] || die "no $SCHED"
+        [[ -f $SCHED ]] || die "$(sched_missing)"
         take_lock
         claim_run schedule-set "$2"
         jq --argjson e "$([[ $2 == on ]] && echo true || echo false)" '.enabled = $e' "$SCHED" >"$TMP/sched.json"
@@ -818,10 +878,7 @@ case $cmd in
       *) die "usage: pc-lights schedule [status|on|off|tick]" ;;
     esac
     ;;
-  omarchy)
-    [[ -n ${2:-} ]] || die "usage: pc-lights omarchy <omarchy-theme-slug>"
-    omarchy_pair "$2"
-    ;;
+  omarchy) shift; omarchy_cmd "$@" ;;
   switch)
     # Debounced apply started by "omarchy"; the schedule may have turned to
     # night since it was queued.
@@ -845,7 +902,8 @@ case $cmd in
       RUN_SKIPPED=1 RUN_ERR="night: kept $(active_name)"
       log "switch: night now, keeping $(active_name)"; exit 0
     fi
-    switch_to "$2"
+    # The look may have been made again under its old name since.
+    switch_to "$2" "$(applied_is "$2" || echo force)"
     mark_boundary
     ;;
   clips)
@@ -889,19 +947,23 @@ case $cmd in
     sensors_json
     ;;
   explain) shift; explain_cmd "$@" ;;
+  effects) shift; effects_cmd "$@" ;;
   migrate) shift; migrate_cmd "$@" ;;
   install) shift; install_cmd "$@" ;;
-  apply-openrgb) take_lock; claim_run apply-openrgb; preview_yield apply-openrgb; progress openrgb; apply_openrgb ;;
+  apply-openrgb)
+    take_lock; claim_run apply-openrgb; preview_yield apply-openrgb; progress openrgb; apply_openrgb
+    lianli_loops_tick || true   # at login the daemon is new, and has no loops yet
+    ;;
   ram-drift)
     # The RAM drift (lib/pc-lights/ramdrift.py): "run" is the animator
     # lumenaire-ram-drift.service starts; the engine starts and stops that
     # unit itself around every OpenRGB call (backend-openrgb.sh orgb_begin).
     case ${2:-status} in
-      run) rm -rf "$TMP"; trap - EXIT; exec python3 "$PCL_LIB/ramdrift.py" run ;;
+      run) rm -rf "$TMP"; trap - EXIT; exec python3 -I "$PCL_LIB/ramdrift.py" run ;;
       status)
         echo "unit: $RAM_DRIFT_UNIT $(if ram_drift_installed; then systemctl --user is-active "$RAM_DRIFT_UNIT" 2>/dev/null || true; else echo "(not installed)"; fi)"
-        if [[ -s $RAM_DRIFT_JSON ]]; then python3 "$PCL_LIB/ramdrift.py" describe "$RAM_DRIFT_JSON" | sed 's/^# //'
-        else echo "ram drift: none (the active theme's ram doesn't drift, or the lights are off)"; fi ;;
+        if [[ -s $RAM_DRIFT_JSON ]]; then python3 -I "$PCL_LIB/ramdrift.py" describe "$RAM_DRIFT_JSON" | sed 's/^# //'
+        else echo "ram drift: none (the active theme's ram doesn't move, or the lights are off)"; fi ;;
       *) die "usage: pc-lights ram-drift [status|run]" ;;
     esac
     ;;
@@ -919,5 +981,5 @@ case $cmd in
       editor_cmd "$@"
     fi
     ;;
-  *) die "usage: pc-lights on|off [lights|screens|all] | scheme [name] | pick <name> | render [name] | schedule [status|on|off|tick] | clips [status|on|off|pause|resume|next [--nowait]] | omarchy <slug> | status [--json] | themes --json | previews [--force] [name...] | detect | profile | sensors --json | explain <theme> | migrate | install | theme <verb> ... | media <verb> ... | desktop ... | ram-drift [status|run] | --detach <cmd...>" ;;
+  *) die "usage: pc-lights on|off [lights|screens|all] | scheme [name] | pick <name> | undo | render [name] | schedule [status|on|off|tick] | clips [status|on|off|pause|resume|next [--nowait]] | omarchy [status|list|map|unmap|pair|build|scene|brief|bundle|unbundle|design] ... | status [--json] | themes --json | previews [--force] [name...] | detect | profile | sensors --json | explain <theme> | effects [--json] | migrate | install | theme <verb> ... | media <verb> ... | desktop ... | ram-drift [status|run] | --detach <cmd...>" ;;
 esac

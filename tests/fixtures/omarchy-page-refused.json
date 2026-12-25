@@ -1,0 +1,26 @@
+{
+  "description": "The look inside the theme can't be used, and why under it: the one made from its colours stands in.",
+  "base": "omarchy-row-auto",
+  "statusPatch": [
+    {
+      "op": "replace",
+      "path": "/omarchy/bundled",
+      "value": true
+    }
+  ],
+  "omarchyDetailPatch": [
+    {
+      "op": "replace",
+      "path": "/bundled",
+      "value": {
+        "present": true,
+        "ok": false,
+        "reason": "media/fan.sh is not a picture, a video, a font or JSON"
+      }
+    }
+  ],
+  "ui": {
+    "page": "omarchy",
+    "omarchy": {}
+  }
+}

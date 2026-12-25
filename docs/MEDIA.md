@@ -67,8 +67,9 @@ lumenaire media --index             (internal: the indexer, in its unit)
 `screen.pump`, `screen.main`) or an LCD model (`TlFlexLcd`); a role needs a
 profile, a model doesn't. Nothing takes the engine's main lock.
 
-**Exit codes.** 0 ok; 1 an internal error; 2 bad input, with `{"error",
-"code"}` on stdout; 3 systemd-run could not start the job; 5 no profile.
+**Exit codes.** 0 ok; 1 an internal error; 2 bad input; 3 systemd-run could not
+start the job; 5 no profile. A failure is one line on stderr, and with `--json`
+`{"error", "code"}` on stdout as well.
 
 | `code` | Meaning |
 | --- | --- |

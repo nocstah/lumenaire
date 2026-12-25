@@ -1,0 +1,21 @@
+{
+  "description": "The lights are off: nothing moves, so nothing is said about it.",
+  "base": "lights-off-gap",
+  "statusPatch": [
+    {
+      "op": "replace",
+      "path": "/v_minor",
+      "value": 6
+    },
+    {
+      "op": "add",
+      "path": "/lights_scene",
+      "value": {
+        "effect": "aurora",
+        "theme": "sakura",
+        "playing": 6,
+        "failed": []
+      }
+    }
+  ]
+}

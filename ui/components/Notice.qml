@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import qs.Commons as Commons
+import qs.Ui as Ui
 import "../../js/Icons.js" as Icons
 import "../../js/Look.js" as Look
 
@@ -13,6 +14,8 @@ SurfaceCard {
     property string text: ""
     property string level: "info"            // info | urgent
     property string glyph: ""
+    property string detail: ""               // one muted line under it: why
+    property string tooltipText: ""          // the rest, for who asks
     property var actions: []
     property bool dismissable: false
     property bool busy: false
@@ -27,6 +30,10 @@ SurfaceCard {
     implicitHeight: body.implicitHeight + Commons.Style.space(12) * 2
     Accessible.role: Accessible.AlertMessage
     Accessible.name: text
+    Accessible.description: [detail, tooltipText].filter(x => x !== "").join("\n")
+
+    MouseArea { id: plate; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton }
+    Ui.PanelToolTip { visible: plate.containsMouse && root.tooltipText !== ""; text: root.tooltipText }
 
     RowLayout {
         id: body
@@ -52,9 +59,22 @@ SurfaceCard {
             Layout.alignment: Qt.AlignTop
             spacing: Commons.Style.space(8)
 
-            Label {
+            ColumnLayout {
                 Layout.fillWidth: true
-                text: root.text
+                spacing: Commons.Style.space(2)
+                Label {
+                    Layout.fillWidth: true
+                    text: root.text
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: root.detail !== ""
+                    text: root.detail
+                    tone: "muted"
+                    font.pixelSize: Commons.Style.font.bodySmall
+                    maximumLineCount: 3
+                    elide: Text.ElideRight
+                }
             }
             ProgressBar {
                 Layout.fillWidth: true

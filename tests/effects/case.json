@@ -1,0 +1,22 @@
+{
+  "_about": "A made-up case for the moving light: one entry per device layout, as GetRgbCapabilities describes it, with the role a profile gives it. Used by check.py; ids are invented.",
+  "devices": [
+    {"role": "screen.main.ring", "lines": 1, "device_id": "hid:0000:0000:1-1", "zones": [{"name": "Ring", "led_count": 60}], "effect_regions": ["All"], "render_profile": {"family": "UniversalScreen"}},
+    {"role": "pump.ring", "lines": 1, "lit": 35, "device_id": "hid:0000:0000:1-2", "zones": [{"name": "Ring", "led_count": 45}], "effect_regions": ["All"], "render_profile": {"family": "HydroShiftIIOled"}},
+    {"role": "fans.side", "lines": 2, "device_id": "wireless:02:00:00:00:00:01", "zones": [{"name": "Fan 1", "led_count": 26}, {"name": "Fan 2", "led_count": 26}, {"name": "Fan 3", "led_count": 26}], "effect_regions": ["All", "Top", "Bottom"], "render_profile": {"family": "Tl"}},
+    {"role": "fans.top", "lines": 2, "device_id": "wireless:02:00:00:00:00:02", "zones": [{"name": "Fan 1", "led_count": 26}, {"name": "Fan 2", "led_count": 26}], "effect_regions": ["All", "Top", "Bottom"], "render_profile": {"family": "Tl"}},
+    {"role": "fans.bottom", "lines": 2, "device_id": "wireless:02:00:00:00:00:03", "zones": [{"name": "Fan 1", "led_count": 26}, {"name": "Fan 2", "led_count": 26}, {"name": "Fan 3", "led_count": 26}, {"name": "Fan 4", "led_count": 26}], "effect_regions": ["All", "Top", "Bottom"], "render_profile": {"family": "Tl"}},
+    {"role": "strimer.atx24", "lines": 6, "device_id": "wireless:02:00:00:00:00:04", "zones": [{"name": "LED Strip", "led_count": 132}], "effect_regions": ["All", "Segment1"], "render_profile": {"family": "Strimer"}},
+    {"role": "strimer.gpu", "lines": 6, "device_id": "wireless:02:00:00:00:00:05", "zones": [{"name": "LED Strip", "led_count": 174}], "effect_regions": ["All", "Segment1"], "render_profile": {"family": "Strimer"}},
+    {"role": "strimer.gpu2", "lines": 4, "device_id": "wireless:02:00:00:00:00:06", "zones": [{"name": "LED Strip", "led_count": 116}], "effect_regions": ["All", "Segment1"], "render_profile": {"family": "Strimer"}},
+    {"role": "fans.rear", "lines": 3, "device_id": "wireless:02:00:00:00:00:07", "zones": [{"name": "Fan 1", "led_count": 44}, {"name": "Fan 2", "led_count": 44}, {"name": "Fan 3", "led_count": 44}], "effect_regions": ["All", "Inner", "Outer"], "render_profile": {"family": "SlInf"}},
+    {"role": "screen.aux1.ring", "lines": 1, "device_id": "wireless:02:00:00:00:00:08", "zones": [{"name": "Screen Ring", "led_count": 88}], "effect_regions": ["All"], "render_profile": {"family": "UniversalScreen"}}
+  ],
+  "palettes": {
+    "pink": ["ff4a9a", "ff3a8a", "ff1a70"],
+    "polar": ["00ff8a", "00d8ff", "7a1aff"],
+    "gruvbox": ["ea6962", "d8a657", "a9b665", "7daea3"],
+    "opposites": ["ffd900", "0055ff"],
+    "eight": ["ff0000", "ff8000", "ffff00", "00ff00", "00ffff", "0000ff", "ff00ff", "ffffff"]
+  }
+}

@@ -117,7 +117,13 @@ sensors_detect() {
     # shellcheck source=detect.sh
     source "$PCL_LIB/detect.sh"
   fi
-  PCL_SYSFS=$SENSORS_SYS PCL_PROCFS=$SENSORS_PROC detect_sensors_json
+  # "sensors --json" runs without the engine's temp dir (it saves the fork when
+  # a profile answers), and the detection writes its working files in one.
+  local TMP=$TMP own='' rc=0
+  if [[ -z $TMP ]]; then TMP=$(mktemp -d) || return 1; own=$TMP; fi
+  PCL_SYSFS=$SENSORS_SYS PCL_PROCFS=$SENSORS_PROC detect_sensors_json || rc=$?
+  if [[ -n $own ]]; then rm -rf "$own"; fi
+  return "$rc"
 }
 
 # pc-lights sensors --json: no lock, no socket, target under 30 ms. The

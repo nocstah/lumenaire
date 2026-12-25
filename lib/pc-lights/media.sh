@@ -118,13 +118,13 @@ media_rename_draft() { md_load; media_rename_draft "$@"; }
 [[ -n $MD_LOADING ]] || return 0
 
 # ---- errors, jq, small helpers ------------------------------------------------------------
-# md_fail <rc> <code> <message>: the error object on stdout ({error, code},
-# plan §1.2), the message on stderr, exit <rc> (2 bad input, 3 systemd-run,
-# 5 not editable).
+# md_fail <rc> <code> <message>: the message on stderr, with --json the error
+# object on stdout too ({error, code}, plan §1.2), exit <rc> (2 bad input,
+# 3 systemd-run, 5 not editable).
 MD_JSON=
 md_fail() {
   echo "pc-lights: $3" >&2
-  jq -nc --arg e "$3" --arg c "$2" '{error: $e, code: $c}'
+  if [[ -n $MD_JSON ]]; then jq -nc --arg e "$3" --arg c "$2" '{error: $e, code: $c}'; fi
   exit "$1"
 }
 # md_out <json> <text>: the JSON with --json, the text line otherwise.
@@ -417,7 +417,7 @@ for i in range(0, len(f) - 5, 6):
 '
 # md_keys: NUL records of 6 fields (tag path size mtime dev ino) on stdin ->
 # the same with the item id and the thumbnail key (8 fields).
-md_keys() { python3 -c "$MD_KEYS_PY"; }
+md_keys() { python3 -I -c "$MD_KEYS_PY"; }
 # md_index_todo: MD_TODO = the wanted files (thumb.want first, drained, then
 # index.want) that still need a probe or a thumbnail; MD_TODO_REC = their
 # fresh record ("" when they need a probe).
@@ -1827,9 +1827,13 @@ md_gc_cmd() {
 
 # ---- the "media" command ------------------------------------------------------------------
 media_cmd() {
-  local verb=${1:-}
+  local verb=${1:-} arg
   (( $# )) && shift
+  # Looked for first, so an error before it is answered as JSON too. The
+  # worker's own errors stay objects.
   MD_JSON=
+  if [[ $verb == --* ]]; then MD_JSON=1; fi
+  for arg in "$@"; do if [[ $arg == --json ]]; then MD_JSON=1; fi; done
   mkdir -p "$MEDIA_DIR"
   case $verb in
     list) md_list "$@" ;;

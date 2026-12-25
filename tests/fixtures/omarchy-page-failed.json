@@ -1,0 +1,12 @@
+{
+  "description": "A verb that failed for a reason with a path in it: plain words, the engine's sentence as the tooltip.",
+  "base": "omarchy-page",
+  "service": {
+    "omarchyError": "That couldn't be saved.",
+    "omarchyErrorTip": "Could not write /home/you/.config/pc-lights/omarchy-map.json."
+  },
+  "ui": {
+    "page": "omarchy",
+    "omarchy": {}
+  }
+}

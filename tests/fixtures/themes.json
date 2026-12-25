@@ -684,6 +684,7 @@
     "preview": "previews/omarchy-oxblood-parchment.webp",
     "preview_mtime": 1790230000,
     "preview_stale": false,
+    "palette": {"primary": "ff1700", "secondary": "ff6800"},
     "swatch": [
       "#ff1700",
       "#ff6800",

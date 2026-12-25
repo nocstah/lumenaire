@@ -115,10 +115,17 @@ QtObject {
     property string editorState: "closed"
     property string editorError: ""
     property string editorErrorCode: ""
+    property string editorErrorDetail: ""
+    property bool saveWaiting: false
     property string editorName: ""
     readonly property bool editorOpen: editorState !== "closed"
     property bool editPending: false
     property var drafts: []
+    // Another kind of light on its way to the engine (`theme light`), and what
+    // the last one had to say; the harness never answers, a fixture brings them.
+    property var lightNow: null
+    property var lightQueue: []
+    property var lightNote: null
     property var preview: null
     property bool previewEnabled: true
     property real previewCountdown: -1
@@ -169,6 +176,25 @@ QtObject {
     readonly property var desktop: desktopTheme && desktopRead && desktopRead.theme === desktopTheme ? Format.desktopWith(desktopRead, desktopLocal[desktopTheme]) : null
     readonly property var desktopCurrent: !desktopStatus ? null
         : Format.desktopWith(desktopHomeRead && desktopHomeRead.theme === desktopHome ? desktopHomeRead : Format.desktopStub(desktopStatus, desktopHome), desktopLocal[desktopHome])
+
+    // The Omarchy theme and the case (contract v1.5): the pairing is in
+    // status.omarchy; the page's reads come as `omarchyEntry` (the theme's
+    // row of omarchy.list.json) and `omarchyDetail` (omarchy.status.json).
+    readonly property bool omarchyAvailable: !!omarchy && !!omarchy.current && !!omarchy.source
+    readonly property bool omarchyAgent: omarchyAvailable && omarchy.agent === true
+    property var omarchyEntry: null
+    property var omarchyDetail: null
+    property string omarchyBusy: ""
+    property string omarchyError: ""
+    property string omarchyErrorTip: ""
+    property var omarchyDone: null
+    property string omarchyReplace: ""
+    property var omarchyAdded: ({})
+    // Moving light for automatic looks: `effects` is `effects --json`.
+    property var effects: null
+    property string sceneWant: ""
+    readonly property string omarchyScene: sceneWant !== "" ? sceneWant
+        : omarchyDetail && omarchyDetail.scene !== undefined && effects ? String(omarchyDetail.scene || "off") : ""
 
     // Fixture-only: the op kinds whose changes wait for a running apply.
     property var blockedKinds: []
@@ -248,13 +274,17 @@ QtObject {
         editorState = editor ? "idle" : "closed"
         editorError = ""
         editorErrorCode = ""
+        editorErrorDetail = ""
+        saveWaiting = false
+        lightNow = null; lightQueue = []; lightNote = null
         preview = fixture.preview && typeof fixture.preview === "object" ? fixture.preview : null
         previewEnabled = true
         previewCountdown = -1
         previewIdleLeft = -1
         previewUnmeasured = false
         previewCheckCommand = "lumenaire theme preview --measure"
-        for (const k of ["editorState", "editorError", "editorErrorCode", "editorName", "previewEnabled", "previewCountdown", "previewIdleLeft", "editPending",
+        for (const k of ["editorState", "editorError", "editorErrorCode", "editorErrorDetail", "saveWaiting", "editorName", "previewEnabled", "previewCountdown", "previewIdleLeft", "editPending",
+                         "lightNow", "lightQueue", "lightNote",
                          "previewUnmeasured", "previewCheckCommand"])
             if (sv[k] !== undefined) root[k] = sv[k]
         if (sv.lights !== undefined) lights = sv.lights
@@ -300,6 +330,19 @@ QtObject {
         desktopError = ""
         desktopErrorTip = ""
         for (const k of ["desktopTheme", "desktopState", "desktopError", "desktopErrorTip", "desktopLocal"])
+            if (sv[k] !== undefined) root[k] = sv[k]
+        // v1.5: the Omarchy theme and the case.
+        omarchyEntry = fixture.omarchyEntry && typeof fixture.omarchyEntry === "object" ? fixture.omarchyEntry : null
+        omarchyDetail = fixture.omarchyDetail && typeof fixture.omarchyDetail === "object" ? fixture.omarchyDetail : null
+        omarchyBusy = ""
+        omarchyError = ""
+        omarchyErrorTip = ""
+        omarchyDone = null
+        omarchyReplace = ""
+        omarchyAdded = ({})
+        effects = fixture.effects && typeof fixture.effects === "object" ? fixture.effects : null
+        sceneWant = ""
+        for (const k of ["omarchyBusy", "omarchyError", "omarchyErrorTip", "omarchyDone", "omarchyReplace", "omarchyAdded", "sceneWant"])
             if (sv[k] !== undefined) root[k] = sv[k]
         calls = []
     }
@@ -360,6 +403,12 @@ QtObject {
         editPending = true
         return true
     }
+    function setLight(where, choice, bar) {
+        record("setLight", [where, choice, bar || ""])
+        lightQueue = lightQueue.filter(x => x.where !== where || x.bar !== (bar || "")).concat([{ where: where, choice: choice, bar: bar || "" }])
+        editPending = true
+        return true
+    }
     function setPreviewEnabled(on) { record("setPreviewEnabled", !!on); previewEnabled = !!on }
     function previewNow() { record("previewNow") }
     function keepPreviewing() { record("keepPreviewing") }
@@ -417,4 +466,13 @@ QtObject {
         return true
     }
     function resetDesktop(theme) { record("resetDesktop", theme) }
+
+    // ---- the Omarchy theme (v1.5): the calls are recorded.
+    function openOmarchy() { record("openOmarchy"); return omarchyAvailable }
+    function closeOmarchy() { record("closeOmarchy") }
+    function mapOmarchy(theme) { record("mapOmarchy", theme); return true }
+    function unmapOmarchy() { record("unmapOmarchy"); return true }
+    function bundleOmarchy(theme, replace) { record("bundleOmarchy", [theme, !!replace]); return true }
+    function designOmarchy() { record("designOmarchy"); return true }
+    function setOmarchyScene(name) { record("setOmarchyScene", name); sceneWant = String(name || "off"); return true }
 }

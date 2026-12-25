@@ -10,7 +10,7 @@
 # Public: be_openrgb_{probe,detect,validate,build,render,apply,kinds} apply_openrgb openrgb_args
 #         openrgb_params openrgb_py ram_ids openrgb_preview_args be_openrgb_preview
 #         orgb_begin orgb_end ram_drift_{installed,params,sync,resume}; constants GPU BOARD RAM_CACHE
-#         ORGB_LIST ORGB_LOCK RAM_DRIFT_UNIT RAM_DRIFT_JSON; state RAM_IDS RAM_IDS_DONE ORGB_DRIFT_WAS
+#         ORGB_LIST ORGB_LOCK RAM_DRIFT_JSON; state RAM_IDS RAM_IDS_DONE ORGB_DRIFT_WAS
 # The whole engine is checked from bin/pc-lights; checked alone, a module
 # can't see the globals it shares with the core, hence the disables.
 # shellcheck shell=bash disable=SC2034,SC2153,SC2154
@@ -41,13 +41,10 @@ ORGB_LIST=$CACHE/openrgb-list.txt
 # ram_drift_sync starts the unit again only when the lights are on and the
 # theme drifts. Nothing here runs when the unit isn't installed (tests, other
 # machines): then only the lock is taken.
-RAM_DRIFT_UNIT=lumenaire-ram-drift.service
+# (RAM_DRIFT_UNIT and ram_drift_installed are in json.sh: status --json asks too.)
 RAM_DRIFT_JSON=$CACHE/ram-drift.json
 ORGB_LOCK=$CACHE/openrgb.lock
 ORGB_DRIFT_WAS=
-
-# Where install --units puts it (install.sh inst_units).
-ram_drift_installed() { [[ -f $HOME/.config/systemd/user/$RAM_DRIFT_UNIT ]]; }
 
 # orgb_begin: stop the drift (remembering whether it ran) and take openrgb.lock
 # on fd 5. Fails (after 60 s) only if something else still holds the lock.
@@ -76,12 +73,13 @@ orgb_end() {
 }
 
 # ram_drift_params <eff>: the animator's parameters (JSON) for <eff> with the
-# current RAM_IDS, or nothing when its ram doesn't drift.
+# current RAM_IDS, or nothing when its ram doesn't move ("drift", or one of our
+# effects, which the compiled theme has under "_paint").
 ram_drift_params() {
   local eff=$1 op
-  jq -e '.ram | objects | has("drift")' "$eff" >/dev/null 2>&1 || return 0
+  jq -e '(.ram | type == "object" and has("drift")) or any(._paint.ram[]?; .kind == "loop")' "$eff" >/dev/null 2>&1 || return 0
   op=$(openrgb_params)
-  python3 "$PCL_LIB/ramdrift.py" params "$eff" "$RAM_IDS" "$op" "$ORGB_LIST"
+  python3 -I "$PCL_LIB/ramdrift.py" params "$eff" "$RAM_IDS" "$op" "$ORGB_LIST"
 }
 
 # ram_drift_sync: after OpenRGB showed a theme (the params in $TMP/orgb.drift):
@@ -200,7 +198,7 @@ openrgb_params() {
 # then run the board's built-in rainbow), so every apply resizes the headers
 # and sets modes explicitly. The resize is -sz (OpenRGB 1.0rc's -s is speed:
 # until 2026-09-24 this passed "-s 120" and never resized anything); OpenRGB
-# also saves it to sizes.ors.
+# also saves it itself (Configuration.json since 1.1, sizes.ors before).
 openrgb_args() {
   local state=$1 sf='' op name
   [[ $state == on ]] && sf=${2:-$(scheme_file)}
@@ -219,7 +217,7 @@ openrgb_args() {
 # constants swapped for parameters: at 30 GPU LEDs and 8 per stick they give
 # byte-identical arguments.
 openrgb_py() {
-  python3 - "$1" "$2" "$3" "$BOARD" "$GPU" "${4:-}" "$PCL_LIB" <<'PY'
+  python3 -I - "$1" "$2" "$3" "$BOARD" "$GPU" "${4:-}" "$PCL_LIB" <<'PY'
 import json, re, sys
 state, sf, ram_ids, board_name, gpu_name, op, pcl_lib = sys.argv[1:8]
 ram_ids = ram_ids.split()
@@ -306,7 +304,13 @@ if state == 'on':
     argb = static(ab) if isinstance(ab, str) else mode_args(ab)
     r = th.get('ram', '000000')
     n = len(ram_ids)
-    if isinstance(r, dict) and 'drift' in r:
+    if any(p.get('kind') == 'loop' for p in (th.get('_paint') or {}).get('ram') or []):
+        # One of our effects (effects.py): its frame 0, as with a drift.
+        sys.path.insert(0, pcl_lib)
+        import ramdrift
+        v = ramdrift.moving(th)
+        ram = [direct(cs) for cs in ramdrift.effect_frames(v, n, lpd, 0.0)]
+    elif isinstance(r, dict) and 'drift' in r:
         # A drifting gradient (ramdrift.py): its frame 0, which the
         # animator (lumenaire-ram-drift.service) moves on from.
         sys.path.insert(0, pcl_lib)
@@ -418,7 +422,7 @@ be_openrgb_render() {
   mapfile -t args <"$TMP/orgb.args"
   echo "# openrgb (RAM ids: $RAM_IDS)"
   printf '%q ' timeout 120 openrgb "${args[@]}"; echo
-  if [[ -s $TMP/orgb.drift ]]; then python3 "$PCL_LIB/ramdrift.py" describe "$TMP/orgb.drift"; fi
+  if [[ -s $TMP/orgb.drift ]]; then python3 -I "$PCL_LIB/ramdrift.py" describe "$TMP/orgb.drift"; fi
 }
 
 be_openrgb_apply() {

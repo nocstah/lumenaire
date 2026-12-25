@@ -36,9 +36,10 @@ Scope {
     property string editorState: "closed"     // closed | opening | idle | syncing | saving | failed
     property string editorError: ""
     property string editorErrorCode: ""
+    property string editorErrorDetail: ""     // why, when something failed: a refusal or a note has none
     property string editorName: ""
     readonly property bool editorOpen: editorState !== "closed"
-    readonly property bool editPending: pendingOps.length > 0 || inflightOps.length > 0
+    readonly property bool editPending: pendingOps.length > 0 || inflightOps.length > 0 || lightNow !== null || lightQueue.length > 0
         || (mediaService ? (mediaService.draftBusy || mediaService.draftQueue.length > 0) : false)
     property var pendingOps: []
     property var inflightOps: []
@@ -46,7 +47,14 @@ Scope {
     property int staleRetries: 0
     property var saveRetry: null
     property var saveAfterFlush: null
-    property var closeDrain: null             // {name, ops, mediaOps}: flushed in background when closing mid-edit
+    // A Save on its way: behind the edits it waits for, or behind a running change.
+    readonly property bool saveWaiting: saveAfterFlush !== null || saveRetry !== null
+    property var closeDrain: null             // {name, ops, lights, mediaOps}: flushed in background when closing mid-edit
+    // Another kind of light for a part (`theme light`): the engine carries the
+    // part's colours into it, so these wait for its answer, one at a time.
+    property var lightQueue: []               // [{where, choice, bar}]
+    property var lightNow: null
+    property var lightNote: null              // {where, text, level, tip}: what the last one had to say
     readonly property var drafts: status && Array.isArray(status.drafts) ? status.drafts : []
 
     // ---- live preview state -----------------------------------------------
@@ -104,9 +112,9 @@ Scope {
     function duplicateTheme(fromName, newName) { return newTheme(newName, fromName, null) }
     function openEditor(name, args) {
         if (closeDrain && closeDrain.name === name) closeDrain = null
-        resetEditor()
+        // Straight to "opening": "closed" on the way would send the person off the page.
+        resetEditor("opening")
         editorName = name
-        editorState = "opening"
         run(args, (c, o, e) => {
             if (editorName !== name) return
             const r = Format.parseJsonReply(o)
@@ -122,9 +130,52 @@ Scope {
         for (const op of ops) q = Format.queueOp(q, op)
         pendingOps = q
         editorDraft = Format.applyOps(editorDraft || {}, ops)
+        lightNote = null                      // it was about the change before this one
         editFlush.restart()
         armPreview()
         return true
+    }
+    // `where`: a role, a group or "scene"; `choice`: colour, gradient, an effect,
+    // a built-in mode, strands or off; `bar`: inner or outer, for one bar of a fan.
+    function setLight(where, choice, bar) {
+        where = String(where || ""); choice = String(choice || ""); bar = String(bar || "")
+        if (!editorOpen || !editorName || !where || !choice) return false
+        lightQueue = lightQueue.filter(x => x.where !== where || x.bar !== bar).concat([{ where: where, choice: choice, bar: bar }])
+        lightNote = null
+        armPreview()
+        pumpLight()
+        return true
+    }
+    // Edits made before it go first; the ones made after it wait for its answer.
+    function pumpLight() {
+        if (lightNow || lightQueue.length === 0 || !editorName || flushBusy || (mediaService && mediaService.draftBusy)) return
+        if (pendingOps.length) { editFlush.stop(); flushEdits(); return }
+        const job = lightQueue[0], name = editorName
+        lightQueue = lightQueue.slice(1)
+        lightNow = job
+        if (editorState === "idle") editorState = "syncing"
+        run(["theme", "light", name, job.where, job.choice].concat(job.bar ? ["--bar", job.bar] : [], ["--json"]), (c, o, e) => {
+            // Closed, or thrown away and opened again meanwhile.
+            if (lightNow !== job) {
+                if (closeDrain && closeDrain.name === name) drainClosedDraft()
+                return
+            }
+            lightNow = null
+            const r = Format.parseJsonReply(o)
+            if (c === 0 && r && r.theme) {
+                acceptView(r)
+                const notes = (Array.isArray(r.notes) ? r.notes : []).filter(n => n).map(n => String(n.text || n))
+                if (notes.length) lightNote = { where: job.where, text: notes[0], level: "", tip: notes.slice(1).join("\n") }
+            } else {
+                lightNote = { where: job.where, text: "That light didn't go through.", level: "urgent",
+                              tip: Format.cleanError(r && r.error ? r.error : e) || "The engine exited " + c }
+                console.warn("[lumenaire] theme light exit " + c + ": " + String(e).slice(0, 2000))
+                stopSave(lightNote.tip)
+            }
+            if (editorState === "syncing") editorState = "idle"
+            if (pendingOps.length) editFlush.restart()
+            else afterFlush()
+        })
     }
     function scheduleFlush() { editFlush.restart() }
     function stopFlush() { editFlush.stop() }
@@ -164,7 +215,7 @@ Scope {
         if (o.force) args.push("--force")
         args.push("--json")
         editorState = "saving"
-        editorError = ""; editorErrorCode = ""
+        clearError(); lightNote = null
         run(args, (c, out, e) => {
             if (editorName !== name) return
             const r = Format.parseJsonReply(out)
@@ -204,7 +255,7 @@ Scope {
                 editor = Object.assign({}, editor, { problems: r.problems })
                 return
             }
-            failEditor(c, r, e)
+            failEditor(c, r, e, "It couldn't be saved.")
             editorState = "idle"
         })
         return true
@@ -215,7 +266,8 @@ Scope {
         const name = editorName
         const mode = editor ? editor.mode : "edit"
         const from = editor ? editor.from : ""
-        pendingOps = []; inflightOps = []; editFlush.stop()
+        pendingOps = []; inflightOps = []; lightQueue = []; lightNow = null; lightNote = null; editFlush.stop()
+        saveAfterFlush = null; saveRetry = null
         if (mode !== "edit") {
             run(["theme", "discard", name], () => openEditor(name, ["theme", "new", name].concat(from ? ["--from", from] : []).concat(["--json"])))
             return true
@@ -231,11 +283,12 @@ Scope {
         const name = editorName
         const rev = editor && isFinite(Number(editor.rev)) ? Number(editor.rev) : null
         const remainingOps = pendingOps.slice()
+        const remainingLights = lightQueue.slice()
         const remainingMedia = mediaService ? mediaService.draftQueue.slice() : []
-        const busyNow = flushBusy || (mediaService && mediaService.draftBusy)
+        const busyNow = flushBusy || lightNow !== null || (mediaService && mediaService.draftBusy)
         if (previewLive || previewSent) endPreview("closed")
-        if (name && keep && (remainingOps.length > 0 || remainingMedia.length > 0)) {
-            closeDrain = { name: name, rev: rev, ops: remainingOps, mediaOps: remainingMedia }
+        if (name && keep && (remainingOps.length > 0 || remainingLights.length > 0 || remainingMedia.length > 0)) {
+            closeDrain = { name: name, rev: rev, ops: remainingOps, lights: remainingLights, mediaOps: remainingMedia }
             resetEditor()
             if (!busyNow) drainClosedDraft()
             statusDirty()
@@ -253,9 +306,15 @@ Scope {
         if (!d || !d.name) return
         if (d.ops && d.ops.length > 0) {
             const ops = d.ops
-            closeDrain = { name: d.name, rev: d.rev, ops: [], mediaOps: d.mediaOps || [] }
+            closeDrain = { name: d.name, rev: d.rev, ops: [], lights: d.lights || [], mediaOps: d.mediaOps || [] }
             const args = ["theme", "set", d.name, "--patch-json", JSON.stringify(ops), "--json"]
             run(args, () => drainClosedDraft())
+            return
+        }
+        if (d.lights && d.lights.length > 0) {
+            const l = d.lights[0]
+            closeDrain = { name: d.name, rev: d.rev, ops: [], lights: d.lights.slice(1), mediaOps: d.mediaOps || [] }
+            run(["theme", "light", d.name, l.where, l.choice].concat(l.bar ? ["--bar", l.bar] : [], ["--json"]), () => drainClosedDraft())
             return
         }
         if (d.mediaOps && d.mediaOps.length > 0) {
@@ -310,33 +369,47 @@ Scope {
         if (r && r.code === "in-use") return Format.themeName(name) + " is in use (" + Format.cleanError(r.error) + "). Pick another theme first."
         return "Deleting " + Format.themeName(name) + " failed: " + (Format.cleanError(r && r.error ? r.error : e) || "exit " + c) + "."
     }
-    function resetEditor() {
+    function clearError() { editorError = ""; editorErrorCode = ""; editorErrorDetail = "" }
+    // A Save that waited for a change that failed would save something else than
+    // was asked for. Said at the top: the change's own line may be out of sight.
+    function stopSave(why) {
+        if (saveAfterFlush === null) return
+        saveAfterFlush = null
+        editorError = "A change didn't go through, so nothing is saved yet."
+        editorErrorDetail = why
+    }
+    function resetEditor(next) {
         editFlush.stop(); previewDebounce.stop(); previewTick.stop()
-        editor = null; editorDraft = null; editorName = ""; editorState = "closed"
-        editorError = ""; editorErrorCode = ""
+        editor = null; editorDraft = null; editorName = ""; editorState = next || "closed"
+        clearError()
         pendingOps = []; inflightOps = []; staleRetries = 0; saveAfterFlush = null; saveRetry = null
+        lightQueue = []; lightNow = null; lightNote = null
         previewCountdown = -1; previewWanted = false; previewSent = false
         if (mediaService) mediaService.resetScreens()
     }
     function acceptView(v) {
         const first = !editor
+        clearError()                          // the engine answers again
         editor = v
         editorDraft = Format.applyOps(v.theme || {}, pendingOps)
         if (mediaService) mediaService.onEditorView(v, first)
     }
-    function failEditor(c, r, e) {
+    // `what`: what didn't happen, for a theme that is open: the reason is then the line under it.
+    function failEditor(c, r, e, what) {
         const code = r && r.code ? String(r.code) : ""
         editorErrorCode = code
+        editorErrorDetail = ""
         if (c === 5) editorError = Format.editBlockText(code === "not-v3" ? "v2" : code === "no-profile" ? "no-profile" : "v2")
         else if (c === 127 || c === 126) editorError = "The Lumenaire engine isn't installed."
         else if (c === 2 && code === "exists") editorError = "That name is taken."
         else if (c === 1 && /usage:|unknown/.test(String(e))) { editorError = Format.editBlockText("engine"); editorErrorCode = "engine" }
         else editorError = (r && r.error ? Format.cleanError(r.error) : Format.cleanError(e) || "the engine exited " + c) + "."
         if (!editor) editorState = "failed"
+        else if (what && ["engine", "not-v3", "no-profile"].indexOf(editorErrorCode) < 0) { editorErrorDetail = editorError; editorError = what }
         console.warn("[lumenaire] editor exit " + c + ": " + String(e).slice(0, 2000))
     }
     function flushEdits() {
-        if (mediaService && mediaService.draftBusy) return
+        if (lightNow || (mediaService && mediaService.draftBusy)) return
         if (flushBusy || pendingOps.length === 0 || !editorName) {
             if (!flushBusy && pendingOps.length === 0) afterFlush()
             return
@@ -376,19 +449,26 @@ Scope {
                     }
                     const v = Format.parseJsonReply(o2)
                     if (c2 === 0 && v && v.theme) { acceptView(v); editFlush.restart() }
-                    else { failEditor(c2, v, e2); if (editorState === "syncing") editorState = "idle" }
+                    else { pendingOps = []; loseEdits(c2, v, e2) }
                 })
                 return
-            } else {
-                staleRetries = 0
-                failEditor(c, r, e)
-                if (editorState === "syncing") editorState = "idle"
-            }
+            } else loseEdits(c, r, e)
             if (pendingOps.length) editFlush.restart()
             else afterFlush()
         })
     }
+    // The engine didn't take the last edits: the page goes back to what the draft
+    // holds, with only what was changed since on top, and says so.
+    function loseEdits(c, r, e) {
+        staleRetries = 0
+        failEditor(c, r, e, "That change didn't go through.")
+        stopSave(editorErrorDetail)
+        editorDraft = Format.applyOps(editor && editor.theme ? editor.theme : {}, pendingOps)
+        if (editorState === "syncing") editorState = "idle"
+    }
     function afterFlush() {
+        if (lightNow) return
+        if (lightQueue.length) { pumpLight(); return }
         if (mediaService && mediaService.draftQueue.length) { mediaService.pumpDraft(); return }
         if (mediaService && mediaService.pendingJobReload) { mediaService.readJobs() }
         if (saveAfterFlush) { const o = saveAfterFlush; saveAfterFlush = null; saveTheme(o); return }
@@ -445,7 +525,7 @@ Scope {
         onTriggered: {
             root.previewCountdown = -1
             previewTick.stop()
-            if (root.flushBusy || root.pendingOps.length) return
+            if (root.flushBusy || root.pendingOps.length || root.lightNow || root.lightQueue.length) return
             root.sendPreview()
         }
     }

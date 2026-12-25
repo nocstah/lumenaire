@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# lcd-preview <template.json> [out.jpg] [width height] — a picture of an LCD
+# template, drawn by the running lianli-daemon (RenderTemplatePreview: it only
+# reads, and the screens keep what they show). Paths inside the template are
+# looked up from its theme folder, as in an apply.
+set -euo pipefail
+die() { echo "lcd-preview: $*" >&2; exit 1; }
+[[ -n ${1:-} && $1 != -* ]] || { echo "usage: lcd-preview <template.json> [out.jpg] [width height]" >&2; exit 2; }
+[[ -f $1 ]] || die "no template $1"
+tpl=$(readlink -f "$1") out=${2:-lcd-preview.jpg}
+root=${tpl%/*}
+if [[ ! -f $root/theme.json && -f ${root%/*}/theme.json ]]; then root=${root%/*}; fi
+w=${3:-$(jq -er '.base_width | numbers' "$tpl" 2>/dev/null)} || die "$1 is not a template: it has no base_width"
+h=${4:-$(jq -er '.base_height | numbers' "$tpl" 2>/dev/null)} || die "$1 is not a template: it has no base_height"
+sock=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/lianli-daemon.sock
+[[ -S $sock ]] || die "lianli-daemon is not running (no $sock)"
+answer=$(jq -c --argjson w "$w" --argjson h "$h" --arg root "$root" '
+    (.background, (.widgets[]?.kind | objects | ., .font, .numbers_font, .axis_label_font)
+      | objects | select(.path | type == "string" and (startswith("/") | not)) | .path) |= $root + "/" + .
+    | {method: "RenderTemplatePreview", params: {template: ., width: $w, height: $h}}' "$tpl" |
+  timeout 30 socat -t 30 - "UNIX-CONNECT:$sock") || die "lianli-daemon did not answer"
+if ! jq -e '.data.jpeg_base64 | strings | length > 0' <<<"$answer" >/dev/null 2>&1; then
+  die "lianli-daemon could not draw it: $(jq -r '.message // .error // "no picture in its answer"' <<<"$answer" 2>/dev/null)"
+fi
+jq -r '.data.jpeg_base64' <<<"$answer" | base64 -d >"$out"
+echo "$out"

@@ -1,0 +1,30 @@
+{
+  "description": "The Omarchy theme's page: paired by the person with Sakura, Hellfire on the case now; use it, design, put it in the theme, back to automatic.",
+  "base": "omarchy-row",
+  "statusPatch": [
+    {
+      "op": "replace",
+      "path": "/theme",
+      "value": "hellfire"
+    },
+    {
+      "op": "replace",
+      "path": "/day_theme",
+      "value": "hellfire"
+    },
+    {
+      "op": "replace",
+      "path": "/screens_show",
+      "value": "hellfire"
+    },
+    {
+      "op": "replace",
+      "path": "/omarchy/paired",
+      "value": false
+    }
+  ],
+  "ui": {
+    "page": "omarchy",
+    "omarchy": {}
+  }
+}

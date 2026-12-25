@@ -104,6 +104,9 @@ render() {
     be_lianli_build "$state"
     echo "# theme: $name (screens state: $(screens_state))"
     be_lianli_render
+    # The moving light goes out after that config, as loops of its own.
+    if [[ -n $LOOPS_NEXT ]]; then python3 -I "$PCL_LIB/effects.py" describe "$LOOPS_NEXT"; fi
+    if [[ -n $LOOPS_ERR ]]; then echo "# light loop: none: $LOOPS_ERR"; fi
   fi
   if backend_skipped openrgb; then
     backend_skip_note openrgb

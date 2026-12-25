@@ -8,8 +8,8 @@
 # <inputs dir> has the layout of a golden capture's inputs/ (tests/golden/
 # capture.sh): daemon/<Method>.json (no daemon/ = daemon not answering),
 # sysfs-usb.tsv, hwmon.tsv, nvidia-information, cmdline, OpenRGB.json,
-# openrgb-list.txt, sizes.ors, pacman-q.txt, systemd/lianli-daemon.service.d/, and two
-# files only fixtures have: "have" (the commands installed, one per line;
+# openrgb-list.txt, sizes.ors, Configuration.json, pacman-q.txt,
+# systemd/lianli-daemon.service.d/, and two files only fixtures have: "have" (the commands installed, one per line;
 # default: lianli-daemon openrgb nvidia-smi) and "hostname" (default
 # example-desktop). Nothing here reaches the hardware: the daemon socket, guarded
 # writes, units and OpenRGB are replaced, and HOME is a fixture.
@@ -22,6 +22,7 @@ FX=$PCL_DETECT_FX
 CFG_LIVE=$FX/lianli/config.json CFG=$FX/lianli/config.json
 ORGB_JSON=$FX/OpenRGB.json
 LIANLI_DROPINS=$FX/systemd/lianli-daemon.service.d
+ORGB_CONFIG=$FX/Configuration.json
 ORGB_SIZES=$FX/sizes.ors
 
 daemon_call() {

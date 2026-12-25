@@ -9,6 +9,7 @@ light, and optionally what each LCD screen shows. Themes live in
 - [Schema (v3)](#schema-v3)
 - [What the palette fills in](#what-the-palette-fills-in)
 - [Lighting roles](#lighting-roles)
+- [Moving light](#moving-light)
 - [Screens](#screens)
 - [Heat warning](#heat-warning)
 - [Colours that work on LEDs](#colours-that-work-on-leds)
@@ -17,6 +18,7 @@ light, and optionally what each LCD screen shows. Themes live in
 - [Editing screens](#editing-screens)
 - [v2 themes and migrate](#v2-themes-and-migrate)
 - [Generated themes (auto-theme)](#generated-themes-auto-theme)
+- [A look that travels with an Omarchy theme](#a-look-that-travels-with-an-omarchy-theme)
 
 ## The smallest theme
 
@@ -62,7 +64,8 @@ editing them in place, since hard-linked files share their content.
   led?: { calibrated_for?: string }       // see CALIBRATION.md
   palette: { primary, secondary?, accent?, alert?, led_safe?: bool }
   motion?: { mode?, speed?: 0-4, direction?: "Clockwise"|"CounterClockwise" }   // Strimer defaults
-  roles?: { [role or group]: value }      // explicit values; override the palette
+  roles?: { [role or group]: value }      // explicit values; override the scene and the palette
+  scene?: { effect, colors?, period?, floor?, spread?, reverse?, roles? }   // moving light for the whole case
   alert?: { color?, cpu?: {threshold?, color?}, gpu?: {threshold?, color?} }
   screens?: { [screen role | "screen.fan" | "model:<Family>"]: entry | [entry, …] }
   templates?: [path]                      // Universal Screen templates to install
@@ -74,7 +77,8 @@ Only `v` and `palette.primary` are required. `secondary` defaults to
 
 ## What the palette fills in
 
-For every role in your profile that the theme doesn't set:
+For every role in your profile that the theme doesn't set, and that no
+[scene](#moving-light) covers:
 
 | Role | Gets |
 | --- | --- |
@@ -94,8 +98,9 @@ written.
 
 ## Lighting roles
 
-Set a whole group with its group key, or one role by name; a role beats its
-group, and both beat the palette:
+Set a whole group with its group key, or one role by name. A role beats its
+group, a group beats the [scene](#moving-light), and all of them beat the
+palette:
 
 ```json
 "roles": {
@@ -113,14 +118,126 @@ group, and both beat the palette:
 | Key | Forms |
 | --- | --- |
 | `fans`, `fans.<pos>` | `{"inner": hex, "outer": hex}`; each may also be a list of 1-4 hex, one per fan in the group (the last repeats), e.g. a bright-to-dark cascade |
-| `strimers`, `strimer.<name>` | `{"mode", "colors": [6 hex], "speed": 0-4, "direction"}`. `mode` is a lian-li-linux effect (Static, Wave, Drizzling, Meteor, Rainbow, Breathing, …); wave-like modes cycle through exactly 6 colour slots, so give 6 |
+| `strimers`, `strimer.<name>` | `"hex"` for the whole cable; `{"mode", "colors": [1-6 hex], "speed": 0-4, "direction"}` for an effect built into it (wave-like ones run through 6 colours; fewer are repeated) |
 | `rings`, `pump.ring`, `screen.main.ring` | hex |
+| fans, Strimers and rings | also a gradient, one of Lumenaire's effects or a built-in one: [Moving light](#moving-light) |
 | `gpu` | `"hex"`; `{"gradient": [a, b]}`; `{"gradient": [3+ stops]}` (evenly spaced); `{"mode": "<OpenRGB mode>", "colors": [...], "speed"?, "brightness"?}` |
 | `board`, `board.argb` | `"hex"` or `{"mode", "colors"}` |
-| `ram` | `"hex"`; `{"gradient": [2+], "span": "across"\|"stick", "drift"?: {...}}`; `{"leds": [hex per LED]}`; `{"mode", "colors", "speed"?}`. `drift` slides the gradient slowly along the sticks: see [RAM drift](#ram-drift) |
+| `ram` | `"hex"`; `{"gradient": [2+], "span": "across"\|"stick", "drift"?: {...}}`; `{"leds": [hex per LED]}`; `{"mode", "colors", "speed"?}`; `{"effect", ...}` ([Moving light](#moving-light)). `drift` slides the gradient slowly along the sticks: see [RAM drift](#ram-drift) |
 | `peripherals`, `keyboard`, `mouse`, … | `"hex"` or `{"mode", "colors"}`; only applied to devices you set to managed |
 
 OpenRGB mode names depend on the device; `openrgb --list-devices` lists them.
+
+## Moving light
+
+The fans, the Strimers, the rings and the RAM can move in the theme's colours.
+One line does it for the whole case:
+
+```json
+"scene": {"effect": "aurora"}
+```
+
+| Effect | What you see | Suits | One round |
+| --- | --- | --- | --- |
+| `drift` | the colours slide slowly along every light | two or three colours that blend | 60 s |
+| `breathe` | the light breathes, and moves to the next colour at each low point | one calm colour, or a few | 24 s |
+| `aurora` | slow curtains of colour cross, brighten and fade | night, sea, sky | 40 s |
+| `ember` | every spot glows and dims on its own, like coals | fire, lava, autumn | 20 s |
+| `rain` | soft drops light up here and there on a dim base, and fade | rain, water, neon streets | 14 s |
+
+A scene lights every part the theme gives no light of its own, so a value in
+`roles` still wins: leave out the parts that should follow. All its other keys
+are optional.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `colors` | the palette | 2-8 colours |
+| `period` | see above | seconds for one whole round, 8-600; higher is calmer. A number too short for the effect and its colours is made longer (below) |
+| `floor` | drift 1, breathe 0.45, aurora 0.5, ember 0.35, rain 0.25 | how dark it gets, 0 (off) to 1 (it never dims) |
+| `spread` | 0.5 | how far apart the parts of the case are in the pattern: 0, they are all at the same place in it; 1, it runs through the whole case |
+| `reverse` | false | the other way round |
+| `roles` | `["fans", "strimers", "rings", "ram"]` | which roles or groups it covers (only in `scene`) |
+
+```json
+"scene": {"effect": "ember", "colors": ["ff5a00", "ff1a00"], "period": 30, "floor": 0.25, "roles": ["fans", "strimers"]}
+```
+
+The GPU, the motherboard and other OpenRGB devices can't take an effect. They
+keep the palette's colours, or the theme's own.
+
+**One part.** The same object is a value for any of these roles, without
+`roles`. On a fan it is for both bars, or for one:
+
+```json
+"roles": {
+  "pump.ring": {"effect": "breathe", "colors": ["00d8ff", "7a1aff"]},
+  "fans.top": {"inner": {"effect": "rain"}, "outer": "7a1aff"},
+  "ram": {"effect": "drift", "period": 120}
+}
+```
+
+**A gradient that stands still**, LED by LED: along a cable, along each bar of
+a fan, or around a ring. 2-8 colours, and `reverse`.
+
+```json
+"roles": {"strimers": {"gradient": ["00ff8a", "00d8ff", "7a1aff"]}, "rings": {"gradient": ["00d8ff", "7a1aff"], "reverse": true}}
+```
+
+**Effects built into the device** play in the fans, the rings and the cables
+themselves. `lumenaire effects` lists them for each kind of part, and with
+`--json` how many colours each takes. A list that is too short is repeated, one
+that is too long is cut.
+
+```json
+"roles": {"fans.side": {"mode": "Meteor", "colors": ["00d8ff", "7a1aff"], "speed": 1, "direction": "Clockwise", "brightness": 3}}
+```
+
+**Strand by strand.** A Strimer is six strands, and each can have a built-in
+effect of its own: `Off`, `Rainbow`, `Wave`, `Static`, `Breathing`,
+`RainbowMorph` or `Paint`. With fewer than six in the list, the last one goes
+for the rest.
+
+```json
+"roles": {"strimer.gpu": {"strands": [
+  {"mode": "Static", "colors": ["00d8ff"]},
+  {"mode": "Breathing", "colors": ["7a1aff"], "speed": 1}
+]}}
+```
+
+Good to know:
+
+- **It never flashes.** The colours run round without a jump, and no spot goes
+  half its light up and down within a second. That needs time: `breathe` takes
+  3 seconds a colour, `drift` 2 and 1 more a colour, `aurora` 7 and `rain` 11
+  the same way, `ember` 18 in all, and nothing less than 8. A shorter `period`
+  is drawn as long as it needs, and the editor and `lumenaire explain` say so
+  in a note. Effects built into the devices are theirs: some do flash, and
+  Lumenaire can't change that.
+- **`breathe` works with one colour**: it dims and comes back.
+- **A fan can't show a built-in effect on one bar and an effect or a gradient on
+  the other.** One of the two may always be a plain colour. Two effects on one
+  fan share a round, the slower one's: a fan holds one loop.
+- **Fans and Strimers keep step with each other**, all the wireless ones. The
+  pump's and the screen's rings are on USB and run on their own: they start
+  together and part slowly, so `"spread": 0` is exact only among the first.
+- **A built-in effect may need two colours to move.** With one, or with the same
+  twice, some stand still or hardly show; the editor says so in a note. The six
+  strands of a cable run at one pace, the first one's `speed`.
+- **Every colour gets the same care** as one that stands still: the palette's
+  are made LED-safe, all are corrected for your LEDs
+  ([CALIBRATION.md](CALIBRATION.md)), and the editor gives the same hints.
+- **The devices play it by themselves.** Lumenaire draws a round once and hands
+  it over; nothing keeps running for it, the RAM apart (as with [RAM
+  drift](#ram-drift)). If a device can't take it, that part stands still in the
+  right colours, and `lumenaire status` says which and why
+  ([BACKENDS.md](BACKENDS.md), "Moving light").
+- **The heat warning always wins.** The light moves again when it is over. After
+  that, and after a restart of `lianli-daemon`, it can stand still for up to a
+  minute and a half, in the right colours; `lumenaire status` says so.
+- **RGB sync in the Lian Li app** draws one effect over all wireless lights,
+  whatever is saved for each. An apply (`off` too) turns it off, and says so.
+- In the [live preview](#editing-themes) the RAM shows an effect's first picture
+  only; it moves once the theme is applied.
 
 ### RAM drift
 
@@ -236,9 +353,9 @@ hardware:
 
 - **Green is much brighter on LEDs.** Warm colours with a green-to-red ratio
   above about 0.6 (gold `ffc048`, bronze `c07a10`) come out lemon-yellow. For
-  gold or amber keep G/R around 0.35-0.6 (`ff9a30`, `ff6a00`); on fan frames,
-  which are the most green-heavy, aim for G/R 0.3 or less (`ff7a1a`,
-  `ff4a00`).
+  gold or amber keep G/R around 0.35-0.6 (`ff8a1a`, `ff6a00`); on fan frames,
+  which are the most green-heavy, aim for G/R 0.3 or less (`ff4a00`,
+  `ff401a`).
 - **Pastels wash out to white.** Any near-white tint reads as white. Pinks
   need low green (G/R under about 0.4: `ff4a9a`, `ff1a70`, not `ffd0e6`).
 - **Blues, cyans and magentas behave.** `00e5ff` reads as true cyan. Magenta
@@ -248,21 +365,30 @@ hardware:
 - **Judge from a photo, never from the hex on screen.** LCD art looks right
   where LED colours don't.
 
+A palette colour is made bright and saturated before it colours a light, so
+`b01000` there comes out as `ff1700`. For a dim or muted light set its role,
+where a dark colour stays dark, or `"led_safe": false` in the palette for all
+of them. `theme show` prints both, `b01000 -> ff1700`.
+
 [CALIBRATION.md](CALIBRATION.md) turns these rules into a per-PC correction
 that the engine applies for you.
 
 ## Checking a theme
 
 ```bash
-lumenaire explain mine     # each role: theme / group / palette / none, the value, the device
+lumenaire explain mine     # each role: theme / group / scene / palette / none, the value, the device
 lumenaire render mine      # validation plus exactly what "on" would write; touches nothing
 lumenaire pick mine        # apply it (it also becomes the day theme)
+lumenaire undo             # back to the theme, the day theme and the screens before that; after an
+                           # edit of the theme on the case, back to how that theme was
 ```
 
 `themes --json` gives each theme a **coverage** summary for this PC, which the
 plugin shows as a chip: `full` (every role and screen has a value), `partial`
 (some screens have nothing that fits), `leds-only` (no screen media for this
-PC), or `foreign` (a v2 theme made for other hardware).
+PC), or `foreign` (a v2 theme made for other hardware). `moving` names the
+effect it moves with on this PC (the scene's, else the first part's that has
+one), or is `null`.
 
 ## Editing themes
 
@@ -276,6 +402,7 @@ lumenaire theme duplicate sakura sakura-2    # = new sakura-2 --from sakura (a v
 lumenaire theme edit sakura                  # open (or resume) a draft of a saved theme
 lumenaire theme set sakura /palette/accent ff3a8a /roles/fans.side/inner ff4a9a
 lumenaire theme set sakura --unset /roles/fans.side          # back to the group / palette
+lumenaire theme light sakura scene aurora     # moving light for the whole case; "off" ends it
 lumenaire theme show sakura                  # the draft: every role, its source, what the LEDs get
 lumenaire theme save sakura                  # or --as sakura-3; --apply / --no-apply
 lumenaire theme revert sakura | discard sakura
@@ -283,7 +410,8 @@ lumenaire theme rename sakura blossom | delete blossom
 lumenaire theme history sakura | restore sakura <stamp>
 ```
 
-Add `--json` for the plugin's answer: one JSON object (the editor view for
+Without `--json` the answer is text, and so is a failure (on stderr). Add it for
+the plugin's answer: one JSON object (the editor view for
 `new`, `edit`, `show` and `set`), or `{"error", "code", "problems"?}` with
 exit 2 (bad input: `usage`, `invalid`, `exists`, `not-found`, `bad-name`,
 `in-use`, `stale-rev`, and for screens `no-role`, `unfit`, `unsupported`,
@@ -300,19 +428,44 @@ as JSON (`3`, `["ff0000","00ff00"]`) or else as text. `--patch-json` takes
 theme is tidied: hex in lower case, empty roles (and an empty `roles`)
 dropped, `"v": 3` kept. Setting `/roles/fans/inner` on a fan group written as
 one colour splits it into `{inner, outer}`. `set` never refuses a value that
-breaks the schema: the problems come back in the view, each with its path,
-and `save` refuses until they are fixed. `--base-rev N` makes a set fail
+breaks the schema: the problems come back in the view (`.problems`, or a
+`problem:` line), each with its path, and `save` refuses until they are fixed.
+What is allowed but won't look as written (`.warnings`, or a `note:` line) stops
+nothing.
+`--base-rev N` makes a set fail
 (`stale-rev`) when another editor changed the draft in between.
+
+**Another kind of light, in one step.** `lumenaire theme light <name> <where>
+<choice>` turns a part into something else and always leaves a value that
+works. It keeps the colours the part has, as many as fit, and the settings
+that still mean something.
+
+```bash
+lumenaire theme light sakura fans.side ember              # one of the five effects
+lumenaire theme light sakura strimers gradient            # or colour, or strands (Strimers)
+lumenaire theme light sakura fans Meteor --bar outer      # a built-in effect, on one bar
+lumenaire theme light sakura fans.side dark               # not lit
+lumenaire theme light sakura fans.side off                # back to what it follows
+lumenaire theme set sakura /scene/period 90 /scene/colors/0 ff3a8a
+```
+
+`<where>` is a role, a group (`fans`, `strimers`, `rings`, `ram`) or `scene`.
+The answer is that of `theme set`, with `notes` for what changed besides (the
+other bar of a fan, when the two can't be shown together).
 
 **The view** (`show --json`) lists each lighting role of this PC with its
 fields (fan `inner`/`outer`; Strimer `mode`, `speed`, `direction`, `colors`;
 ring and board `colour`; GPU and RAM `stops` or one `colour`, RAM `span`),
 and per field: its `source` (`role`: the theme names this role; `group`: the
-theme's `fans`/`strimers`/`rings` key; `palette`: derived), the path that
+theme's `fans`/`strimers`/`rings` key; `scene`; `palette`: derived), the path that
 value comes from (`source_path`), and `shows`, what the LEDs get after this
 PC's calibration. Per-fan lists and OpenRGB `{mode, colors}` values are
 read-only there (`form: "readonly"`): edit theme.json, or replace them with
-one colour. Screens have their own view and verbs: see [Editing
+one colour. For the parts that can move, `light` says what each bar, ring, cable
+or the RAM shows (`slots`: the kind, the name, its colours and settings with the
+path, source and range of each) and what it could show (`choices`); `scene` has
+the same for the scene, with the roles it `covers` and those that have their
+`own` light. Screens have their own view and verbs: see [Editing
 screens](#editing-screens).
 
 **LED hints.** Each colour carries the lessons from "Colours that work on
@@ -336,9 +489,15 @@ writes the new one as a new file, so hard-linked copies keep their bytes. A
 new or duplicated theme is built as a hidden `.new-<name>` folder, with the
 media hard-linked from the source (never its `src/source.json`), and moved
 into place in one step. Saving the active theme with the lights on applies
-it (a queued pick); a live preview of the draft ends with the save. `delete`
+it (a queued pick), and `lumenaire undo` then brings the version before back; a
+live preview of the draft ends with the save. `theme restore <name> <stamp>` puts
+an old version back in the file and leaves the case alone: `lumenaire pick <name>`
+shows it. What an old theme had already may be saved again, even a mode that this
+PC's lights haven't got; the draft says so in a note. `delete`
 moves the folder to `~/.config/pc-lights/themes.trash/` and refuses a theme
-that is active, the day or night theme, or mapped to an Omarchy theme;
+that is active, the day or night theme, or mapped to an Omarchy theme, and one
+whose pictures a screen still shows (it would go dark; `--force` deletes that
+one all the same);
 `rename` also rewrites those references, the draft, the history and the
 previews. Drafts live in `~/.config/pc-lights/drafts/`.
 
@@ -471,15 +630,133 @@ is the top-mounted fan group. Never mix the two in one file.
 
 ## Generated themes (auto-theme)
 
-With the Omarchy hook installed, every Omarchy theme without a mapping gets a
-case theme `omarchy-<slug>`, built by `tools/auto-theme` in a few seconds:
-lighting from the Omarchy palette (hues kept, made LED-safe; light themes use
-their accent family), and, when your profile has LCD screens, fan loops, a pump
-pan and a Universal Screen banner cut from the wallpaper. It is rebuilt when
-the Omarchy theme's colours or wallpaper change, and never overwrites a
-`theme.json` you edited by hand. Map a slug to your own theme instead in
-`~/.config/pc-lights/omarchy-map.json`:
+With the Omarchy hook installed, every Omarchy theme without a mapping, and
+without a look of its own (next section), gets a case theme `omarchy-<slug>`,
+built by `tools/auto-theme` in a few seconds: lighting from the Omarchy palette
+(hues kept, made LED-safe; light themes use their accent family), and, when
+your profile has LCD screens, fan loops, a pump pan and a Universal Screen
+banner cut from the wallpaper. It is rebuilt when the Omarchy theme's colours
+or wallpaper change, and never overwrites a `theme.json` you edited by hand, not
+even one with a slip in it. A theme of your own by that name, which auto-theme
+didn't make, is left alone as well. `auto-theme <slug> --force` builds it again
+all the same, and puts yours in `~/.cache/pc-lights/trash/`.
+
+In these looks only the cables move, with the wave built into them. To have all
+the lights move, each look in its own colours:
+
+```bash
+lumenaire omarchy scene aurora       # or drift, breathe, ember, rain; "off" ends it
+```
+
+The case follows at once when it shows such a theme; the pictures and videos are
+not made again. A look that comes with a theme keeps the light it came with.
+
+To give an Omarchy theme one of your own case themes instead:
+
+```bash
+lumenaire omarchy map tokyo-night glacier --now    # --now: the case follows at once
+lumenaire omarchy unmap tokyo-night                # back to what it gets by itself
+lumenaire omarchy list                             # which theme gets which, and why
+lumenaire omarchy status tokyo-night               # what the case would do if you switched to it
+```
+
+That writes `~/.config/pc-lights/omarchy-map.json`, which you can edit too.
+`"_default"` is for every theme that has neither an entry nor a look of its
+own; `"auto"` means made from its colours; `"_scene"` is the moving light above:
 
 ```json
-{"_default": "auto", "tokyo-night": "glacier", "gruvbox": "ember"}
+{"_default": "auto", "_scene": "drift", "tokyo-night": "glacier", "gruvbox": "ember"}
 ```
+
+To design a look for an Omarchy theme, start with `lumenaire omarchy brief
+<slug>`, or hand the job to your agent with `lumenaire omarchy design <slug>`.
+`lumenaire omarchy build <slug>` makes `omarchy-<slug>` without putting it on
+the case: a start for a theme of your own with the wallpaper's pictures in it
+(`lumenaire theme new mine --from omarchy-<slug>`).
+
+## A look that travels with an Omarchy theme
+
+An Omarchy theme can bring its case look along, so whoever installs the theme
+gets both. It is an ordinary v3 case theme in a folder of its own inside the
+Omarchy theme:
+
+```
+~/.config/omarchy/themes/<slug>/
+  colors.toml  backgrounds/  ...
+  lumenaire/
+    theme.json      a v3 theme; only "v" and "palette.primary" are needed
+    media/          its pictures and videos, when it has screens of its own
+    us88/           its Universal Screen template, background and font
+```
+
+A saved case theme goes in with one command, and comes out the same way on
+anyone's PC:
+
+```bash
+lumenaire omarchy bundle my-look <slug>      # --force replaces the look that is there
+lumenaire omarchy unbundle <slug>            # takes it out again, into ~/.cache/pc-lights/trash/
+```
+
+It reaches others when you publish or send the whole theme folder; they need
+Lumenaire, with its hook. It is a copy, so bundle it again after a change.
+
+- **Keep it to a palette and a few roles** if you can. It then works on any PC,
+  and Lumenaire adds the screens: loops cut from the theme's wallpaper, on a PC
+  that has LCD screens. With `screens` in it, the theme is used as it is, media
+  and all.
+- **It may move.** A `scene` in your theme's mood ([Moving light](#moving-light))
+  works on any PC with lights that can.
+- **The person always wins.** Their own entry in `omarchy-map.json` comes before
+  the look you ship, and `lumenaire omarchy map <slug> auto` leaves it out.
+- **Leave out `led.calibrated_for`.** It names your PC; without it every other
+  PC corrects the colours for its own LEDs. `bundle` drops it for you.
+- **The heat warning's temperatures stay the person's.** A look may give the
+  warning a colour that stands out (`alert.color`, or `palette.alert`), never
+  the `threshold`: that depends on the PC's cooling. `bundle` leaves it out,
+  and one in a shipped look is ignored.
+
+**Never put lighting in `colors.toml`,** such as a table
+
+```toml
+[rgb]
+accent = "ff7a1a"
+```
+
+Omarchy fills its templates with every key it finds in that file and pays no
+attention to the table a key is in, so this `accent` replaces the desktop's
+own accent colour.
+
+**It is data, and it is checked.** People install themes without reading them,
+so a look can't do anything but be a look. Lumenaire refuses the whole folder,
+says why (in `lumenaire omarchy status` and the journal), and makes the case's
+look from the theme's colours instead, when:
+
+- `theme.json` is not a v3 theme that passes the usual checks, a `.json` file
+  is over 256 KB or nested more than 50 deep, or one is there that `theme.json`
+  doesn't name;
+- a path in it, or in a template, is absolute, has `..`, or names a file that
+  is not in the folder;
+- the folder has a link, a pipe or a device in it, a file that is empty, more
+  than 500 files, or more than 512 MB;
+- a file is not a picture (`png jpg jpeg webp gif bmp`), a video (`mp4 webm mkv
+  mov`), a font (`ttf otf`) or `json`: a README or a script belongs elsewhere
+  in the theme. The first bytes of a file count, not its name: a playlist called
+  `fan.mp4` is no video;
+- a template runs a command. lian-li-linux has a sensor source for that
+  (`{"type": "command", "cmd": …}`); in your own themes it is yours to use, in
+  a shipped one it never runs;
+- a template is one the daemon could not load (it reads all templates or none):
+  a kind of widget, a sensor or a field that lian-li-linux 1.2 doesn't have, a
+  field that is missing or of the wrong type, or a number that makes no sense.
+  A background is a colour or a picture;
+- the heat warning's colour is too dark to be seen;
+- a value in `roles` or `scene` is outside its limits, or has a key that kind of
+  light doesn't have;
+- a value in `roles` would become an option for OpenRGB (it starts with `-` or
+  has a line break), or can't be applied on this PC.
+
+Top-level keys a theme doesn't have are dropped; notes (`_…`) stay, up to 2000
+characters each. A template is installed under an id of its own,
+`omarchy-<slug>-<id>`, so it can't take the place of one of yours. Try your look
+with `lumenaire omarchy status <slug>`, which says why one isn't used; `bundled`
+in `--json` has the reason too.

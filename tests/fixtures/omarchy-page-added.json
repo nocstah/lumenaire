@@ -1,0 +1,20 @@
+{
+  "description": "Back on the page after Sakura was put in the theme: Update, not Replace….",
+  "base": "omarchy-row",
+  "statusPatch": [
+    {
+      "op": "replace",
+      "path": "/omarchy/bundled",
+      "value": true
+    }
+  ],
+  "service": {
+    "omarchyAdded": {
+      "sakura-ink-pagoda": "sakura"
+    }
+  },
+  "ui": {
+    "page": "omarchy",
+    "omarchy": {}
+  }
+}

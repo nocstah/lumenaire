@@ -8,9 +8,9 @@
         "@fans",
         "fans.side"
       ],
-      "picker": "field:fans.side:inner",
+      "picker": "field:fans.side:inner.colours/0",
       "pickerOriginal": "ff4a9a",
-      "cursor": "field:fans.side:inner",
+      "cursor": "field:fans.side:inner.colours/0",
       "keyFocus": true,
       "pickerPart": 0,
       "more": [

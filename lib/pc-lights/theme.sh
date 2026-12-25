@@ -8,9 +8,10 @@
 #
 # Owner: WP3 (theme v3)
 # Public: active_name theme_name theme_exists theme_dir scheme_file theme_schema theme_eff
-#         theme_jq validate_theme explain_cmd; constant STRIMER_MODES; state THEME
-# The v3 logic itself (compile, coverage, calibration, explain rows, v3
-# checks) is lib/pc-lights/theme.jq, loaded with theme_jq.
+#         theme_jq theme_light_jq validate_theme explain_cmd effects_cmd; constant STRIMER_MODES; state THEME
+# The v3 logic itself (compile, coverage, calibration) is lib/pc-lights/theme.jq,
+# and theme-check.jq has the v3 checks, the explain rows and the list of what a
+# light can be; theme_jq loads both.
 # The whole engine is checked from bin/pc-lights; checked alone, a module
 # can't see the globals it shares with the core, hence the disables.
 # shellcheck shell=bash disable=SC2034,SC2153,SC2154
@@ -40,8 +41,9 @@ scheme_file() { local d; d=$(theme_dir) || exit 1; theme_eff "$(theme_name)"; }
 theme_profile() { echo "${PROFILE:-$STATE_DIR/profile.json}"; }
 theme_models() { echo "${PCL_MODELS:-$PCL_LIB/models.json}"; }
 theme_presets() { echo "${PCL_CAL_PRESETS:-$PCL_LIB/calibration-presets.json}"; }
-# theme_jq <jq args...> <filter>: jq -n with theme.jq loaded and $P, $M, $C bound
-# (profile, models, presets; null/{} when missing). The filter comes last.
+# theme_jq <jq args...> <filter>: jq -n with theme.jq and theme-check.jq loaded
+# and $P, $M, $C bound (profile, models, presets; null/{} when missing). The
+# filter comes last.
 theme_jq() {
   local f=${*: -1} pf mf cf
   pf=$(theme_profile) mf=$(theme_models) cf=$(theme_presets)
@@ -49,7 +51,20 @@ theme_jq() {
     --slurpfile pcl_p <([[ -f $pf ]] && cat "$pf" || echo null) \
     --slurpfile pcl_m <([[ -f $mf ]] && cat "$mf" || echo '{}') \
     --slurpfile pcl_c <([[ -f $cf ]] && cat "$cf" || echo '{}') \
-    'include "theme"; $pcl_p[0] as $P | $pcl_m[0] as $M | $pcl_c[0] as $C | '"$f"
+    'include "theme"; '"$(<"$PCL_LIB/theme-check.jq")"'
+    $pcl_p[0] as $P | $pcl_m[0] as $M | $pcl_c[0] as $C | '"$f"
+}
+# theme_light_jq: the same with $L bound too, the modes built into Lian Li devices
+# (lianli-modes.json) and every RgbMode's name, for what checks or lists lighting.
+# THEME_STRICT=1 (a draft in the editor, a look that comes with a theme): a
+# Strimer is held to that table too, and to the keys it knows, and not only a
+# fan or a ring. THEME_BASE is the theme.json a draft started from: what it had
+# already may stay.
+# shellcheck disable=SC2016 # jq filters: $x is jq's, not the shell's
+theme_light_jq() {
+  local lf=$PCL_LIB/lianli-modes.json
+  theme_jq --arg pcl_known "$STRIMER_MODES" --arg pcl_strict "${THEME_STRICT:-}" --slurpfile pcl_l <([[ -f $lf ]] && cat "$lf" || echo '{}') \
+    "${@:1:$#-1}" '($pcl_l[0] + {known: $pcl_known, strict: ($pcl_strict == "1")}) as $L | '"${*: -1}"
 }
 # theme_schema <theme.json>: 3 for a v3 theme, otherwise 2.
 theme_schema() { if jq -e '.v == 3' "$1" >/dev/null 2>&1; then echo 3; else echo 2; fi; }
@@ -96,7 +111,8 @@ validate_theme() {
   # same checks as a v2 file (media paths still come from theme.json).
   local tf=$sf
   if [[ $(theme_schema "$sf") == 3 ]]; then
-    errs=$(theme_jq -r --arg modes "$STRIMER_MODES" --slurpfile t "$sf" '$t[0] | v3_problems($modes)') || die "could not check $sf"
+    errs=$(theme_light_jq -r --slurpfile t "$sf" --slurpfile base <([[ -f ${THEME_BASE:-} ]] && cat "$THEME_BASE" || echo null) '
+      $t[0] | if $L.strict then draft_problems($L; $P; $base[0]) else v3_problems($L; $P) end') || die "could not check $sf"
     if [[ -n $errs ]]; then
       while IFS= read -r p; do log "theme $name: $p"; done <<<"$errs"
       die "theme $name is invalid; nothing changed"
@@ -107,7 +123,7 @@ validate_theme() {
     die "$af is not valid JSON"
   fi
   errs=$(jq -r --arg modes "$STRIMER_MODES" --slurpfile a <(cat "$af" 2>/dev/null || echo '{}') '
-    def hex: type == "string" and test("^#?[0-9a-fA-F]{6}$");
+    def hex: type == "string" and test("^#?[0-9a-fA-F]{6}\\z");
     def ok(f): [try f catch false] | length > 0 and all;
     def chk(f; $msg): if ok(f) then empty else $msg end;
     def int($lo; $hi): type == "number" and . == floor and . >= $lo and . <= $hi;
@@ -118,17 +134,19 @@ validate_theme() {
           chk(.[$k].threshold == null or (.[$k].threshold | type == "number" and . >= 0 and . <= 255);
               "\($w).\($k).threshold must be a number 0-255 (C)"),
           chk(.[$k].color == null or (.[$k].color | hex); "\($w).\($k).color must be 6 hex digits"));
-    ($modes | split(" ")) as $ml
-    | def fan_colour: hex or (type == "array" and length >= 1 and length <= 4 and all(hex));
+    # A compiled v3 theme may hold a built-in effect here, checked above.
+    ($modes | split(" ")) as $ml | (._compiled.schema == 3) as $v3
+    | ["Clockwise", "CounterClockwise", "Up", "Down", "Spread", "Gather"] as $dirs
+    | def moving: $v3 and type == "object";
+      def fan_colour: hex or moving or (type == "array" and length >= 1 and length <= 4 and all(hex));
       [ chk(.fans.top | fan_colour; "fans.top must be 6 hex digits or a list of 1-4 (one per fan)"),
         chk(.fans.bottom | fan_colour; "fans.bottom must be 6 hex digits or a list of 1-4 (one per fan)"),
-        chk(.rings | hex; "rings must be 6 hex digits"),
+        chk(.rings | hex or moving; "rings must be 6 hex digits"),
         chk(.strimers.mode | IN($ml[]); "strimers.mode \(.strimers.mode | tojson) is not a lian-li-linux RgbMode"),
         chk(.strimers.colors | type == "array" and length == 6 and all(hex); "strimers.colors must be exactly 6 hex colours"),
         chk(.strimers.speed | int(0; 4); "strimers.speed must be a whole number 0-4"),
         chk(.strimers.brightness == null or (.strimers.brightness | int(0; 4)); "strimers.brightness must be a whole number 0-4"),
-        chk(.strimers.direction | IN("Clockwise", "CounterClockwise", "Up", "Down", "Spread", "Gather");
-            "strimers.direction must be Clockwise or CounterClockwise"),
+        chk(.strimers.direction | IN($dirs[]); "strimers.direction must be \($dirs[:-1] | join(", ")) or \($dirs[-1])"),
         chk(.alert == null or (.alert | type == "object"); "alert must be an object"),
         (.alert | objects | alert("alert")),
         ($a[0] | objects | alert("alerts.json")),
@@ -183,12 +201,12 @@ explain_cmd() {
   if [[ $(theme_schema "$sf") == 3 && ! -f $pf ]]; then
     die "theme $name is a v3 theme and there is no hardware profile; run: pc-lights detect"
   fi
-  rows=$(theme_jq --slurpfile t "$sf" '
+  rows=$(theme_light_jq --slurpfile t "$sf" '
     $t[0] as $T
     | if ($T.v // 2) == 3 then
         {schema: 3, machine: ($P.machine.name // null), calibrated_for: ($T.led.calibrated_for // null),
          calibrated: compile($T; $P; $M; $C)._compiled.calibrated, palette: ($T.palette // null),
-         rows: explain_rows($T; $P; $M; $C), coverage: coverage($T; $P; $M)}
+         rows: explain_rows($T; $P; $M; $C; $L), coverage: coverage($T; $P; $M), notes: [$T | v3_notes($L; $P)]}
       else
         {schema: 2, machine: ($P.machine.name // null), calibrated: false,
          rows: [coverage($T; $P; $M).roles | to_entries[] | .key as $R | ($R | role_kind) as $k
@@ -213,4 +231,32 @@ explain_cmd() {
   jq -r '(.rows[] | [ .role, .source, (.value // "-") + (if .raw then "  (was \(.raw))" else "" end),
                  ((.name // .device // "-") + (if .label then " [\(.label)]" else "" end)) ] | @tsv)' <<<"$rows" |
     column -t -s $'\t' -o '  '
+  jq -r '.notes // [] | select(length > 0) | "", (.[] | "note: \(.)")' <<<"$rows"
+}
+
+# lumenaire effects [--json]: what a light can do: Lumenaire's own effects, a
+# still blend, and the modes built into the devices. It starts no Python and
+# asks no device.
+# shellcheck disable=SC2016 # jq filters: $x is jq's, not the shell's
+effects_cmd() {
+  local json='' out
+  case $# in 0) ;; 1) [[ $1 == --json ]] || die "usage: lumenaire effects [--json]"; json=1 ;; *) die "usage: lumenaire effects [--json]" ;; esac
+  out=$(PROFILE=/dev/null theme_light_jq 'effects_listing($L)') || die "could not list the effects"
+  if [[ -n $json ]]; then echo "$out"; return 0; fi
+  jq -r '
+    def pad($n): . + " " * ([$n - length, 1] | max);
+    def names: map(.mode + (if .per_fan then "*" else "" end)) | join(", ");
+    "Lumenaire draws these itself, LED by LED:",
+    (.effects[] | "  " + (.name | pad(10)) + .text + " (\(.defaults.period) s a round)"),
+    "  " + ("gradient" | pad(10)) + .gradient.text,
+    "",
+    "Built into the devices:",
+    "  " + ("fans" | pad(10)) + (.modes.fan | names),
+    "  " + ("rings" | pad(10)) + (.modes.ring | names),
+    "  " + ("strimers" | pad(10)) + (.modes.strimer | names),
+    "  " + ("strands" | pad(10)) + (.modes.strand | names),
+    "  * one colour per fan in the group",
+    "",
+    "Try one:  lumenaire omarchy scene drift   (themes that come from Omarchy)",
+    "          lumenaire theme light <draft> scene drift   (a theme you are editing)"' <<<"$out"
 }

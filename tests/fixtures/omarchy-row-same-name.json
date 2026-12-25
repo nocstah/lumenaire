@@ -1,0 +1,16 @@
+{
+  "description": "An Omarchy theme and a case theme of one name, paired: the name once.",
+  "base": "omarchy-row",
+  "statusPatch": [
+    {
+      "op": "replace",
+      "path": "/omarchy/current",
+      "value": "sakura"
+    },
+    {
+      "op": "replace",
+      "path": "/omarchy/requested",
+      "value": "sakura"
+    }
+  ]
+}

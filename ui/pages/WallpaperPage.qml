@@ -71,9 +71,17 @@ FocusScope {
         if (custom) r.push("defaults")
         return r
     }
+    // Where the keys go while the page's own cursor has them. A button that was
+    // reached with Tab keeps Enter for itself, and the cursor is not drawn then:
+    // two marks would promise two things.
+    Item { id: rest; focus: true }
+    readonly property bool tabbed: activeFocus && !rest.activeFocus
+    readonly property bool cursorOn: keyNav && !tabbed
+
     function moveCursor(d) {
         const r = rows
         if (r.length === 0) return
+        rest.forceActiveFocus()
         if (!keyNav) { keyNav = true; cursorKey = r.indexOf(cursorKey) >= 0 ? cursorKey : r[0] }
         else {
             let i = r.indexOf(cursorKey)
@@ -164,6 +172,7 @@ FocusScope {
                 visible: root.line.text !== ""
                 text: root.line.text
                 level: root.line.level === "urgent" ? "urgent" : "info"
+                tooltipText: root.line.tip
             }
 
             C.SurfaceCard {
@@ -190,7 +199,7 @@ FocusScope {
                             : root.animated ? "The wallpaper moves while " + root.themeTitle + " is on"
                             : "The still wallpaper while " + root.themeTitle + " is on"
                         checked: root.animated
-                        rowCursor: root.keyNav && root.cursorKey === "animated"
+                        rowCursor: root.cursorOn && root.cursorKey === "animated"
                         onToggled: { root.cursorKey = "animated"; root.set("animated", !root.animated) }
                         Component.onCompleted: root.register("animated", animatedRow)
                     }
@@ -213,7 +222,7 @@ FocusScope {
                         subtitle: "Holds still while you use the keyboard or mouse"
                         tooltipText: "It stops while you type or move the mouse, and goes on once you stop"
                         checked: root.pauses
-                        rowCursor: root.keyNav && root.cursorKey === "pause"
+                        rowCursor: root.cursorOn && root.cursorKey === "pause"
                         onToggled: { root.cursorKey = "pause"; root.set("pause_while_active", !root.pauses) }
                         Component.onCompleted: root.register("pause", pauseRow)
                     }
@@ -240,7 +249,7 @@ FocusScope {
                                 options: Format.resumeOptions(root.resume).map(o => Object.assign({}, o, { tooltip: "Goes on after " + o.label + " without typing or moving the mouse" }))
                                 value: String(root.resume)
                                 fontSize: Commons.Style.font.body
-                                cursorIndex: root.keyNav && root.cursorKey === "resume" ? Math.max(0, options.findIndex(o => o.value === value)) : -1
+                                cursorIndex: root.cursorOn && root.cursorKey === "resume" ? Math.max(0, options.findIndex(o => o.value === value)) : -1
                                 onChanged: function(v) { root.cursorKey = "resume"; root.set("resume_after_idle", Number(v)) }
                                 Component.onCompleted: root.register("resume", resumeGroup)
                             }
@@ -264,7 +273,7 @@ FocusScope {
                                 ]
                                 value: root.whileActive
                                 fontSize: Commons.Style.font.body
-                                cursorIndex: root.keyNav && root.cursorKey === "while" ? (root.whileActive === "still" ? 1 : 0) : -1
+                                cursorIndex: root.cursorOn && root.cursorKey === "while" ? (root.whileActive === "still" ? 1 : 0) : -1
                                 onChanged: function(v) { root.cursorKey = "while"; root.set("while_active", v) }
                                 Component.onCompleted: root.register("while", whileGroup)
                             }
@@ -278,7 +287,7 @@ FocusScope {
                 visible: root.custom
                 text: "Use defaults"
                 tooltipText: "Back to the settings every theme starts with"
-                hasCursor: root.keyNav && root.cursorKey === "defaults"
+                hasCursor: root.cursorOn && root.cursorKey === "defaults"
                 Layout.leftMargin: -inset
                 onClicked: root.useDefaults()
                 Component.onCompleted: root.register("defaults", defaultsLink)

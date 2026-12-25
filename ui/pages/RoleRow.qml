@@ -128,7 +128,7 @@ ColumnLayout {
         active: root.expanded
         visible: active
         sourceComponent: root.unit.form === "fan" ? fanForm
-            : root.unit.form === "strimer" ? strimerForm
+            : root.unit.form === "light" || root.unit.form === "strimer" ? lightForm
             : root.unit.form === "gradient" ? gradientForm
             : root.unit.form === "readonly" ? readonlyForm
             : colourForm
@@ -139,51 +139,29 @@ ColumnLayout {
         readonly property string rkey: "reset:" + root.unit.id
         visible: root.expanded && root.look.custom && root.unit.form !== "readonly"
         Layout.leftMargin: root.textX - inset
+        Layout.bottomMargin: root.kids.length > 0 ? 0 : Commons.Style.space(6)
         text: root.editor.resetLabel(root.unit)
-        tooltipText: root.depth > 0 ? "Drop this device's own colours" : "Drop the colours set here and follow Main, Second and Accent"
+        tooltipText: root.depth > 0 ? (root.unit.light ? "Drop this device's own light" : "Drop this device's own colours")
+            : text === "Follow the moving light" ? "Drop the light set here"
+            : (text === "Reset this part" ? "Drop the light set here" : "Drop the colours set here") + " and follow Main, Second and Accent"
+        enabled: root.editor.kindPending(root.unit, "all") === ""
         hasCursor: root.editor.keyNav && root.editor.cursorKey === rkey
         onClicked: root.editor.resetPart(root.unit.id)
         Component.onCompleted: root.editor.register(rkey, resetLink)
         Component.onDestruction: root.editor.unregister(rkey, resetLink)
     }
 
-    Ui.CursorSurface {
+    C.MoreRow {
         id: moreRow
         readonly property string mkey: "more:" + root.unit.id
-        readonly property bool open: root.editor.isMore(root.unit.id)
         visible: root.expanded && root.kids.length > 0
         Layout.leftMargin: root.textX - Commons.Style.space(8)
-        implicitWidth: moreLine.implicitWidth + Commons.Style.space(16)
-        implicitHeight: moreLine.implicitHeight + Commons.Style.space(8)
-        hasCursor: moreMouse.containsMouse || (root.editor.keyNav && root.editor.cursorKey === mkey)
-        Accessible.role: Accessible.Button
-        Accessible.name: "Customise each " + (open ? ", open" : "")
+        text: "Customise each…"
+        open: root.editor.isMore(root.unit.id)
+        marked: root.editor.keyNav && root.editor.cursorKey === mkey
+        onClicked: { root.editor.cursorKey = mkey; root.editor.toggleMore(root.unit.id) }
         Component.onCompleted: root.editor.register(mkey, moreRow)
         Component.onDestruction: root.editor.unregister(mkey, moreRow)
-
-        Row {
-            id: moreLine
-            anchors.centerIn: parent
-            spacing: Commons.Style.space(4)
-            C.Label {
-                text: moreRow.open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT
-                tone: "muted"
-                wrapMode: Text.NoWrap
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            C.Label {
-                text: "Customise each…"
-                wrapMode: Text.NoWrap
-                anchors.verticalCenter: parent.verticalCenter
-            }
-        }
-        MouseArea {
-            id: moreMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: { root.editor.cursorKey = moreRow.mkey; root.editor.toggleMore(root.unit.id) }
-        }
     }
 
     component Swatches: ColumnLayout {
@@ -222,7 +200,7 @@ ColumnLayout {
 
     Component { id: fanForm; Swatches { names: [["inner", "Inner"], ["outer", "Outer"]] } }
     Component { id: colourForm; Swatches { names: [["colour", "Colour"]] } }
-    Component { id: strimerForm; StrimerEditor { unit: root.unit; editor: root.editor } }
+    Component { id: lightForm; LightEditor { unit: root.unit; editor: root.editor } }
     Component { id: gradientForm; GradientEditor { unit: root.unit; editor: root.editor } }
     Component {
         id: readonlyForm

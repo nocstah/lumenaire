@@ -1,0 +1,10 @@
+{
+  "description": "Editor: the keyboard's place on one of the theme's colours, plain on a light panel too.",
+  "base": "editor-role-override",
+  "ui": {
+    "page": "editor",
+    "editor": {
+      "cursor": "pal:secondary"
+    }
+  }
+}

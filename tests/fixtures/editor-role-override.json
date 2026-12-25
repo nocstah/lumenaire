@@ -69,7 +69,7 @@
       "more": [
         "@fans"
       ],
-      "cursor": "field:fans.top:outer"
+      "cursor": "field:fans.top:outer.colours/0"
     }
   }
 }

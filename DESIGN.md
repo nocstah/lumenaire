@@ -37,8 +37,9 @@ components:
 
 Lumenaire is an Operate and Monitor surface: a bar entry that says what the
 case is doing, and a compact popup for picking a lighting theme, switching the
-lights and the screens, moving the pump video along, setting how each theme's
-desktop wallpaper moves, and making or editing a theme. Its visual authority
+lights and the screens, moving the pump video along, choosing what the case
+wears with the desktop's Omarchy theme, setting how each theme's desktop
+wallpaper moves, and making or editing a theme. Its visual authority
 is the installed Omarchy shell: it inherits the current theme, font alias,
 control states and popup geometry, and introduces no palette of its own. This
 follows [PRODUCT.md](PRODUCT.md).
@@ -109,10 +110,12 @@ narrow the readings drop the space ("2548") so five fit on one row.
   inside a group. 2 only between a caption and its value.
 - One left and one right edge: headers, readings, tiles, cards, swatches and
   buttons sit on the content edges. Rows that highlight on hover (parts, menu
-  rows, the Wallpaper row) let their fill bleed 8 px past the edges so their
-  words stay on them; the back arrow is pulled out the same way so its glyph
+  rows, the Omarchy theme and Wallpaper rows) let their fill bleed 8 px past
+  the edges so their words stay on them; the back arrow is pulled out the same way so its glyph
   lines up. The page scrolls in a view 8 px wider on each side, so a bleed or
   a ring outside a card is never cut off.
+- A row's glyph sits centred in a 20 px column (`Icons.ROW_GLYPH`), so the
+  words of every row start on one line whatever the glyph's own width.
 - One divider, where two unrelated rows meet: between the pump video and the
   night theme on the main page (`Ui.PanelSeparator`, strength 0.08);
   everywhere else spacing separates.
@@ -156,14 +159,15 @@ Exactly three kinds, plus inline links for resets:
 
 | Kind | Look | Use |
 | --- | --- | --- |
-| Primary (`Action kind: "primary"`) | Filled accent, text in whichever of background and foreground stands out | The one main action of a view: Save, Create, Next, Use (crop), Detect hardware, Edit (notice). `kind: "danger"` fills it with urgent for a confirmed Delete or Discard. |
-| Secondary (`Action`) | Outlined | Every other action: ＋ New, Edit, Retry, Show log, Continue, Keep editing, Another, Copy command, Cancel, Change…, Remove, ＋ Add clip, Try again, Choose another, Crop to fit, Show more. |
-| Icon (`IconButton`) | A Nerd Font glyph in a 28 px square, the host hover-cursor fill and ring, always a tooltip | ⋯ (More), ✕ (Close, Dismiss, remove a clip), ← (Back), ✎ (Edit on a card, on a plate), ⏭ ⏸ ▶ (pump video), ＋ (add a colour), ↑ ↓ (move a clip). |
-| Link (`TextLink`) | Accent text, underlined on hover | Only one-click resets: "Use theme colours", "Same as all fans", "Use default" (brightness), "Reset framing", "Use defaults" (wallpaper). |
+| Primary (`Action kind: "primary"`) | Filled accent, text in whichever of background and foreground stands out | The one main action of a view: Save, Create, Next, Use (crop), Pair (a theme with the Omarchy theme), Detect hardware, Edit (notice), Replace (confirm), Let every part follow (while no part plays the moving light). `kind: "danger"` fills it with urgent for a confirmed Delete or Discard. |
+| Secondary (`Action`) | Outlined | Every other action: ＋ New, Edit, Retry, Show log, Continue, Keep editing, Another, Copy command, Cancel, Change…, Remove, Remove this colour, Let every part follow, ＋ Add clip, Try again, Choose another, Crop to fit, Show more, Design, Add, Update, Replace…. |
+| Icon (`IconButton`) | A Nerd Font glyph in a 28 px square, the host hover-cursor fill and ring, always a tooltip | ⋯ (More), ✕ (Close, Dismiss, remove a clip), ← (Back), ✎ (Edit on a card, on a plate), ⏭ ⏸ ▶ (pump video), ＋ (add a colour), ↑ ↓ (move a clip), ← → (move a colour). |
+| Link (`TextLink`) | Accent text, underlined on hover | Only one-click resets: "Use theme colours", "Reset this part", "Follow the moving light", "Same as all fans", "Use default" (brightness), "Reset framing", "Use defaults" (wallpaper), "Back to automatic" (Omarchy theme). |
 
 A disabled button dims to 0.45 and keeps its tooltip where the host allows.
 The keyboard cursor on a button is the host hover-cursor treatment; on a
-filled button, a 2 px accent ring outside the fill. States are words, never
+filled button, a 2 px accent ring outside the fill; on the chosen chip of a
+`Segmented`, a 2 px edge in the text's colour. States are words, never
 buttons: "󰄬 Active", "󰖔 Night", "Draft", "Custom", "Theme colours".
 
 ## Components
@@ -177,8 +181,10 @@ Top to bottom:
    it), then ⋯ and ✕. ⋯ opens a menu: a muted "Last change: Sakura applied at
    11:42 · 21 s", then Refresh, Rebuild previews, Show log. Esc closes.
 2. **Notices** (`Notice`): a calm plate per notice with a glyph, one sentence,
-   at most two buttons and ✕ when it can be dismissed. The service chooses the
-   sentence; an urgent one tints the plate and glyph, never the words. The
+   at most two buttons and ✕ when it can be dismissed. A reason worth reading
+   is a second, muted line. The service chooses the sentence; an urgent one
+   tints the plate and glyph, never the words. An Omarchy pairing that failed
+   stays until ✕ or the next pairing, so closing the panel can't lose it. The
    panel adds its own: "Saved Hellfire. Use it now?" (Use) after the editor
    saves a theme that isn't on, devices out of range, screens missing on USB.
    Media being prepared for a theme no open editor shows is one line too:
@@ -192,13 +198,33 @@ Top to bottom:
 4. **Power** (`PowerTile`): Lights and Screens side by side, each a glyph, the
    name, one muted word ("On", "Off", "On…", "Waiting…") and a switch; the
    whole tile toggles. Why it waits, and what it switches, are its tooltip.
+   While the case has moving light the Lights word says which: "On · Aurora",
+   or "On · Moving" when the parts play different ones (status
+   `lights_scene`). When a part couldn't play it, one short muted line under
+   the tiles says so: "󰀪 The pump ring holds still.", or "󰀪 3 parts hold
+   still."; which and why is its tooltip. When nothing plays for one reason the
+   line says that instead ("Ember holds still: a heat alert has the lights.").
+   Lights off: neither. The glyph stands beside the words, so a second line
+   starts under the first.
 5. **Pump video**: one row under the tiles, "Pump video", "2 of 6", a muted
    "next in 4:04", ⏭ and ⏸/▶. The clip's file name is the tooltip. Hidden
    without a rotating screen.
 6. **Night theme**: one row, the title, "Stealth · 00:00–07:00" (and "skipped
-   tonight" while a pick overrides it) and the switch. The Omarchy pairing and
-   when a change takes effect are the tooltip.
-7. **Wallpaper**: the same kind of row for the desktop's animated wallpaper
+   tonight" while a pick overrides it) and the switch. When a change takes
+   effect is the tooltip.
+7. **Omarchy theme**: one row under Omarchy's own mark (the bar's menu glyph),
+   titled "Omarchy theme". Its muted line names the desktop's Omarchy theme,
+   the case theme it goes with and how that came to be: "Sakura Ink Pagoda →
+   Sakura Light · your pairing" ("comes with the theme", "made from its
+   colours", "your default", "getting its look ready…"). When both have the
+   same name it stands once, "Tokyo Night · made from its colours". The line
+   is cut at the end where it is too long; the tooltip has all of it, and at
+   night when the look is on again ("On again at 07:00"). The answer is the
+   engine's (status `omarchy`), never worked out here. No switch; the row
+   opens its page (›). With an engine before v1.5
+   the row says what it knows and opens nothing. Without Omarchy there is no
+   row.
+8. **Wallpaper**: the same kind of row for the desktop's animated wallpaper
    (the Motion Wallpaper plugin), as the theme the desktop follows has it
    (the one paired with the Omarchy theme): "Wallpaper", one muted state
    ("Animated · pauses while you work", "Animated", "Still", "No animated
@@ -209,7 +235,7 @@ Top to bottom:
    only while the engine says the desktop takes the settings (status
    `desktop.available`, or before its first sync the view read when the
    panel opens).
-8. **Themes**, last, so every quick control above shows without scrolling
+9. **Themes**, last, so every quick control above shows without scrolling
    and the gallery is what scrolls: the section title, "Building previews…"
    while they build, and **＋ New**. A never-saved new theme waits as one row,
    "Neon Cyan isn't saved yet" (Continue). Then the grid, two columns at every
@@ -223,10 +249,12 @@ one state on the right: "󰄬 Active" (accent, plus the accent outline),
 "Applying… 0:12" (accent), "Queued", "Applies later" (saved while the lights
 are off), "Failed" (urgent), "󰖔 Night". A second small line only when it
 matters: "Draft" (accent) and how much of it this PC can't show ("Skips pump
-media", "LEDs only", details in the tooltip). A click picks it; hover or the
+media", "LEDs only", details in the tooltip). A theme that moves says so in
+the tooltip ("Moving light: Aurora"). A click picks it; hover or the
 keyboard cursor shows a ring and the ✎ button on the picture's corner; a
 right click or the menu key opens its menu: Edit, Wallpaper… (while the
-desktop takes the settings), Duplicate, Rename…, Delete….
+desktop takes the settings), Use with Sakura Ink Pagoda (the Omarchy theme now;
+not on the theme that goes with it already, however that came to be), Duplicate, Rename…, Delete….
 
 ### Menus and confirms
 
@@ -281,7 +309,14 @@ from a card or the editor opens straight on "Name it".
   (Keep editing, Discard…). Discard is the only confirm.
 - **Notices**, one line and one action each: can't save yet (the first
   problem, Show), changed outside the editor (Save as copy…; Overwrite is in
-  ⋯), made from Omarchy (Duplicate instead), the engine's own line.
+  ⋯), made from Omarchy (Duplicate instead), and what didn't go through. A
+  problem is said in the page's words, never with a path or a command:
+  "Rings: it needs 2-8 valid colours."; the engine's own words are its tooltip.
+  *Show* goes to the setting itself.
+- **When an edit fails** the page goes back to what the engine has, so it never
+  shows what isn't kept. One urgent line says "That change didn't go through."
+  with the reason under it, or "A change didn't go through, so nothing is saved
+  yet." when a Save was waiting for it. It goes with the next change that lands.
 - **Show on case** (`PreviewStatus`): the switch and one muted line: "Live",
   "Updating…", "On", "Off", "Paused while Hellfire applies", "Paused: heat
   warning is on", "Stops in 0:42" (Keep showing), "Stopped by the night theme"
@@ -291,18 +326,79 @@ from a card or the editor opens straight on "Name it".
   tooltip). The detail of each is its tooltip.
 - **Colours**: Main, Second and Accent as 44 px swatches with their names
   under them; a click selects one and opens the picker under the row.
+- **Moving light** (`SceneSection`), between Colours and Parts: one light for
+  the whole case. Chips (None, Drift, Breathe, Aurora, Ember, Rain: the
+  engine's list), then the strip playing it in this theme's colours, one line
+  on what it does (the engine's), and one muted line on who follows: "Fans,
+  Strimers and RAM follow it. Rings have a light of their own." (long names
+  make way for "some fans" and wait in the tooltip). While some don't, *Let
+  every part follow* (secondary; its tooltip says whose light it drops). When
+  no part follows, a pick changes nothing on the case, and the card must not
+  look as if it did: the strip is dimmed and still, the line says "Every part
+  has a light of its own, so the case doesn't play it yet.", and the button is
+  primary. It is a button and not done by itself, as those lights are somebody's
+  work. When the theme's colours are so alike that the light can't be seen to
+  move, the line on what it does says that instead ("Drift hardly shows here:
+  the colours are nearly alike. Add one under Customise…").
+  "Customise…" opens its colours and settings. None: only the chips and "Pick
+  one for the whole case. Parts with a light of their own keep it."
 - **Parts** (`RoleRow`): one row per part this PC has (Fans, Strimers, Rings,
   GPU, Motherboard, RAM): glyph, name, its colours as small chips, and a muted
-  "Theme colours" or an accent "Custom". The whole row expands to its controls
-  (Inner and Outer swatches, one Colour, or the Strimer and gradient
-  controls), then "Use theme colours" when it is custom, then "Customise
-  each…" when the part has several devices (fan groups, the two Strimers, the
-  pump and screen rings, the board's ARGB headers); those list as rows of
-  their own, with "Same as all fans" to follow the part again.
-- **Strimers**: Effect (dropdown), Speed (a slider from Slow to Fast),
-  Direction (↻ ↺, `Segmented`), six colour swatches. **GPU and RAM**: Style
-  (Solid, Blend), the colours with ＋, a bar of the blend, Remove under the
-  picker, and for RAM whether the blend runs across the sticks or on each.
+  "Theme colours" or "Moving light", or an accent "Custom". The whole row
+  expands to its controls, then the way back when it is custom ("Use theme
+  colours", "Follow the moving light" or "Reset this part", by what it would
+  do), then "Customise each…" when the part has several devices (fan groups,
+  the two Strimers, the pump and screen rings, the board's ARGB headers); those
+  list as rows of their own, with "Same as all fans" to follow the part again.
+- **A part's light** (`LightEditor`): the same editor for fans, Strimers, rings
+  and RAM. First what kind of light it is, in a menu (`LightMenu`): *Still
+  colour*, *Gradient*, our five under "Moving light" with a small strip and a
+  line each, then the device's own modes ("Tail chasing", never
+  "TailChasing"). Those are twenty and more, with only a name to tell them
+  apart, so they stand behind one last row, "Built into the fans" (the rings,
+  the Strimers), which opens in place; it is open when the part plays one, and
+  the search field looks through them all either way. The device's own Static
+  isn't listed: *Still colour* is the same thing.
+  Under it only what that kind has (`LightControls`), named by what a person
+  sees: the strip, Colours (swatches with ＋ and "Use theme colours"; under the
+  open picker Remove this colour and ← → while it can change), One round
+  ("40 s"), Speed ("Medium"),
+  Brightness ("Brightest"), How dark it gets ("Down to 45 %"), Across the case
+  ("Same everywhere" to "Spread through the case"), Direction (→ ← for ours, ↻
+  ↺ for the device's). A still colour is one swatch beside the menu. What a
+  setting does is its label's tooltip. For one of our five, the settings wait
+  behind "How it moves": the strip and the colours are what most people came
+  for. A setting that would change nothing isn't there: one part by itself has
+  no Across the case, and a breath no Direction.
+  - A fan has *Bars*: Together or Separate; separate bars are an Inner and an
+    Outer light. A fan can't play its own mode on one bar beside a painted
+    light on the other: the engine then changes both, and one muted line says
+    so.
+  - A Strimer told *Strand by strand* lists its strands as small rows (the mode
+    and its colours); each opens to the controls of a light. A strand with one
+    colour that is given a light with several gets one of the theme's too, or
+    there would be nothing to see move.
+  - Where a light does something else than it was told, the engine says so
+    (`warnings`) and one muted line under the part repeats it: "Runway stands
+    still in one colour. Give it another."
+  - A part that follows the moving light shows its name and "Follows the moving
+    light of the whole case. Pick a light here to give it its own."
+  - A colour per fan is shown as chips and not edited one by one; picking a
+    light replaces it.
+  - The menu closes at once and the controls wait dimmed until the engine has
+    answered; a choice it refuses is one urgent line, "That light didn't go
+    through.", its own words the tooltip. A line about the last pick goes with
+    the next edit.
+- **GPU, Motherboard**, and any part with an older engine, keep the plain
+  controls: Style (Solid, Blend), the colours with ＋, a bar of the blend.
+- **The strip** (`EffectStrip`): up to 60 LEDs on a black plate, drawn with the
+  engine's own maths (`js/Effects.js`), a run per part where each stands in the
+  pattern. It is the only thing in the panel that moves by itself, because the
+  movement is the setting. So it is kept cheap: 8 to 15 new pictures a second,
+  about 1 % of one core, and none while the panel is closed, the strip is
+  scrolled away or it plays nothing. With the desktop's animations off
+  (`Style.reduceMotion`) it holds still at a moment that tells the lights
+  apart. The LEDs keep the case's colours; everything around them doesn't.
 - **Screens**, between Parts and Advanced: the case map (see "Screens").
 - **Advanced**, collapsed: "Keep colours vivid on LEDs", "Colour correction
   for this PC", each with one muted line, and "Heat warning colour".
@@ -452,6 +548,48 @@ theme's own and apply at once, no Save:
   answering right now." or "Animated wallpapers need the Motion Wallpaper
   plugin." (muted, nothing else on the page), "Reading the settings…".
 
+### Omarchy theme page
+
+`OmarchyPage`, a page in the panel, from the Omarchy theme row or `o`. What
+the case wears with the desktop's Omarchy theme, and the few ways to change it:
+
+- **Header**: ← (Back to themes), "Omarchy theme" and the theme's name, muted.
+- **The look**: the case theme's preview, its name, how it came to be ("Your
+  pairing", "Comes with the theme", "Made from its colours", "Your default")
+  and "󰄬 Active" with the accent outline while it is on. While the night
+  theme is on, "󰖔 On again at 07:00" instead. Before the look is made, the
+  plate with the case glyph.
+- **What to do** (`ActionRow`: glyph, what it does, one muted line, its button
+  on the right), each row only while it applies:
+  *Pair with Hellfire* (Pair, the primary; "The theme on the case now") while
+  another theme is on: it goes with this Omarchy theme from now on. At night
+  it offers the day theme ("Your day theme") when that is another one, never
+  the night theme. *Design with your agent* (Design) where Omarchy has an
+  agent: opens a terminal with the person's own agent on the job and closes
+  the panel. *Add to the Omarchy theme* (Add; "Copies Sakura Light into
+  Sakura Ink Pagoda") for a hand-made case theme and an Omarchy theme of the
+  person's own. When that has a look already it is *Replace the theme's own
+  look* (Replace…), with one confirm saying the old one is kept as a backup;
+  for the look added from here since the shell started it is *Update the
+  theme's copy* (Update), no question.
+- **Back to automatic**, while the pairing is the person's own.
+- **Moving light for automatic themes**: a card with chips, Off or one of the
+  five, for every look made from a theme's colours, whichever is on. The strip
+  shows it when the look at hand is one of those, in the colours its lights
+  get; with a
+  paired or bundled one on there is no strip, as its colours would be wrong.
+  The pick shows at once; stepping through sends only the last one, and
+  "Making the looks again…" stands in the muted line meanwhile. Not there with
+  an engine that can't.
+- One line under the header, the first that applies: a refusal in plain words
+  ("That theme isn't there any more."; urgent, the engine's own words as its
+  tooltip), "Sakura Light is in Sakura Ink Pagoda now." and what to take out
+  before sharing the theme, "The case doesn't follow Omarchy yet." (Copy
+  command), "The look this theme brings can't be used." (the engine's reason
+  as its second line). A failure is still there when the panel opens again.
+- The page follows Omarchy: switching the desktop's theme while it is open
+  turns it to the new one.
+
 ### Swatches, picker and LED hint
 
 - **Swatch** (`Swatch`): the colour itself in a chip with a 1 px outline, an
@@ -483,35 +621,39 @@ The plugin is organised into three focused layers (loaded from `manifest.json`
 via `service/Service.qml` and `ui/BarWidget.qml`):
 
 - **`js/`**: Pure `.pragma library` helpers (`Icons.js`, `Look.js`,
-  `JsonPatch.js`, `LedColor.js`, `Palette.js`, `Format.js`), including
+  `JsonPatch.js`, `LedColor.js`, `Palette.js`, `Format.js`, `Light.js` for the
+  words and edits of a light, `Effects.js` for the strip's maths), including
   memoized WCAG AA colour contrast and path normalisation (`Format.normPath`).
 - **`service/`**: Decomposed singleton state & engine transport (`Service.qml`
   coordinator, `EngineState.qml`, `DaemonLink.qml`, `Sensors.qml`,
   `FileWatcher.qml`, `EditorService.qml`, `MediaService.qml`,
-  `DesktopService.qml`).
+  `DesktopService.qml`, `OmarchyService.qml`).
 - **`ui/`**: `BarWidget.qml`, lazy-loaded `Panel.qml` (`Ui.KeyboardPanel`
   `content: Component`, 660 px two-column Command Center collapsing cleanly
   below 560 px), `LightsContent.qml` router, reusable primitives in
   `ui/components/` (`PageHeader`, `SurfaceCard`, `HeroCaseCard`, `ThermalCard`,
-  `PowerTile`, `SwitchRow`, `SliderRow`, `ProgressBar`, `ConfirmOverlay`,
-  `MenuPopup`, `ThemeCard`, `CaseMap`, etc.), and five views in `ui/pages/`
-  (`MainPage`, `NewTheme`, `ThemeEditor`, `ScreenPage`, `WallpaperPage`), each
-  with a sticky `PageHeader` pinned above its scroll body.
+  `PowerTile`, `SwitchRow`, `ActionRow`, `SliderRow`, `ProgressBar`,
+  `ConfirmOverlay`, `MenuPopup`, `LightMenu`, `EffectStrip`, `ThemeCard`,
+  `CaseMap`, etc.), and six views
+  in `ui/pages/` (`MainPage`, `NewTheme`, `ThemeEditor`, `ScreenPage`,
+  `WallpaperPage`, `OmarchyPage`), each with a sticky `PageHeader` pinned above its scroll body.
 
 ## Keyboard
 
 - **Main page**: the arrows or h/j/k/l walk the theme grid (the first press
   shows the cursor), Enter applies, `e` edits the cursor card (or the active
-  theme), `n` starts a new theme, the menu key or Shift+F10 opens the card
-  menu, Tab moves to the next bar panel, Esc closes a popup, then the panel.
+  theme), `n` starts a new theme, `o` opens the Omarchy theme's page, the menu
+  key or Shift+F10 opens the card menu, Tab moves to the next bar panel, Esc
+  closes a popup, then the panel.
 - **New theme**: j/k walk the rows (the four cards are a 2×2 grid), h/l move
   across the cards, the colours and the themes, Enter chooses; in the name
   field Enter creates and Esc goes back.
 - **Editor**: j/k walk a flat list of rows (Show on case, the three colours,
-  the parts and their open controls, the screens in map order, the map's
-  action, Advanced and its settings), Enter or Space opens the picker,
-  expands, opens a screen or activates, h/l step a speed or a choice
-  and fold a row, `r` resets, `p` switches the preview, Ctrl+S saves, the menu
+  Moving light and its actions, the parts and their open controls, the screens
+  in map order, the map's action, Advanced and its settings), Enter or Space
+  opens the picker or the menu of lights, expands, opens a screen or
+  activates, h/l step a setting or a choice and fold a row; on a light's
+  colour Shift+H/L or Alt+←/→ move it and x or Delete removes it; `r` resets, `p` switches the preview, Ctrl+S saves, the menu
   key opens ⋯, Esc goes picker → popup → back. In the picker, Tab cycles
   square → hue → hex → presets and the arrows move by 2 % or 2° (Shift: 10).
 - **Screen page**: j/k walk its rows (Shows, the line's action, Change…,
@@ -524,13 +666,20 @@ via `service/Service.qml` and `ui/BarWidget.qml`):
   work, Resume after, While you work, Use defaults), Enter or Space switches
   or steps a choice, h/l set a switch off or on or step a choice, `r` uses
   the defaults, Esc goes back.
+- **Omarchy theme page**: j/k walk its rows (Pair, Design, Add or Replace…,
+  Back to automatic, Moving light), Enter or Space does it, h/l step the
+  moving light, `r` goes back to automatic, Esc goes back.
 - **Picker**: Tab/Shift+Tab or 1/2/3 switch the tabs, `/` goes to the
   search (Esc leaves it), the arrows or h/j/k/l move over the files (across
   the group captions, then to Show more), Enter chooses.
 - **Crop**: the arrows or h/j/k/l move the frame 1 % (Shift: 10 %), + and -
   zoom, [ and ] step the moment by 1 s (Shift: 5 s), 0 resets, Enter uses it,
   Esc goes back to the picker.
-- The cursor is always visible: a ring on cards, pictures and swatches, the
+- On the wallpaper and Omarchy theme pages Tab reaches the buttons too, and
+  Enter then presses that button; the row cursor hides meanwhile, so there is
+  one mark at a time. j/k take the keys back to the rows.
+- The cursor is always visible: a ring on cards, pictures and swatches (2 px
+  in the text's colour on a swatch, where an accent tint would be lost), the
   host hover-cursor fill and ring on rows and buttons, a ring outside filled
   buttons.
 
@@ -547,7 +696,8 @@ via `service/Service.qml` and `ui/BarWidget.qml`):
   and `10`), and look at every render. The screen fixtures draw their
   pictures from `tests/ui/thumbs/` (the theme previews cut up by
   `tests/ui/make-thumbs.py`); their words are checked by
-  `tests/ui/screens-parity.mjs`.
+  `tests/ui/screens-parity.mjs`, the wallpaper's by `desktop-parity.mjs`, the
+  Omarchy theme's by `omarchy-parity.mjs` and a light's by `light-parity.mjs`.
 
 ### Don't:
 
@@ -557,6 +707,7 @@ via `service/Service.qml` and `ui/BarWidget.qml`):
   media file's name, size and path are its tooltip).
 - Ask before leaving the editor: drafts are kept.
 - Add pulsing, spinners or custom transitions; the host's own motion only.
+  The strip is the one exception: it shows a movement the person is choosing.
 - Round what the host keeps square, or force a switch into a pill: corners
   are `Style.cornerRadius`, capped only for small things and pictures.
 - Hide a failure or a missing device behind a generic success.

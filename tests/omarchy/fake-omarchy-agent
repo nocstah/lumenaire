@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# fake-omarchy-agent — stands in for omarchy-agent in tests/omarchy: records
+# its arguments in $HOME/agent.args, one a line (a prompt's own line breaks
+# stay), and whether the engine's lock was free. It opens nothing.
+printf '%s\n' "$@" >"$HOME/agent.args"
+if flock -n "$HOME/.cache/pc-lights/lock" true; then echo free; else echo held; fi >"$HOME/agent.lock"

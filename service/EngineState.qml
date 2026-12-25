@@ -45,7 +45,7 @@ Scope {
     property bool failureUnseen: false
     property string lastRunKey: ""
     property var dismissed: ({})
-    property var flash: null              // {key, text, until}: a short-lived notice
+    property var flash: null              // {key, text, failed, until}: a short-lived notice
     property bool adopted: false
 
     readonly property var busy: status && status.busy ? status.busy : null
@@ -296,10 +296,14 @@ Scope {
     function tick() {
         now = Date.now() / 1000
         evaluate()
-        if (flash && now >= flash.until) flash = null
+        if (flash && !flash.failed && now >= flash.until) flash = null
     }
-    function showFlash(key, text) {
-        flash = { key: key, text: text, until: Date.now() / 1000 + 6 }
+    // `failed`: it stays until it is dismissed, as a failed op does (the panel
+    // may be closed by now). No text: take back the one with this key.
+    readonly property bool flashFailed: flash !== null && flash.failed === true
+    function showFlash(key, text, failed) {
+        if (!text) { if (flash && flash.key === key) flash = null; return }
+        flash = { key: key, text: text, failed: failed === true, until: Date.now() / 1000 + 6 }
     }
     function ack() { failureUnseen = false }
     function dismissNotice() {
@@ -468,6 +472,7 @@ Scope {
                            r.error || (Number(r.rc) === 143 ? "it was stopped" : "exit " + r.rc), false)
             return { key: rk, text: txt, level: "urgent", actions: ["retry", "log", "dismiss"] }
         }
+        if (flashFailed) return { key: flash.key, text: flash.text, level: "urgent", actions: ["dismiss"] }
         const b = s ? s.busy : null
         const pend = s && Array.isArray(s.pending) ? s.pending : []
         const fromOmarchy = pend.find(p => p && p.source === "omarchy") || null
@@ -496,9 +501,7 @@ Scope {
         if (fromOmarchy) {
             const due = Number(fromOmarchy.due)
             const left = isFinite(due) ? Math.ceil(due - t) : -1
-            const slug = fromOmarchy.slug || "a new theme"
-            return { key: "omarchy", text: "Omarchy switched to " + slug + "; applying " + displayName(fromOmarchy.theme)
-                     + (left > 0 ? " in " + left + " s…" : "…"), level: "info", actions: [] }
+            return { key: "omarchy", text: Format.omarchyApplying(fromOmarchy.theme, fromOmarchy.slug, left), level: "info", actions: [] }
         }
         // 7-9. notable recent results
         if (r && recent && !dismissed[rk]) {

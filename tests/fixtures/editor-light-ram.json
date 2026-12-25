@@ -1,0 +1,121 @@
+{
+  "description": "Editor: Rain on the RAM and a still gradient along the Strimers.",
+  "base": "editor-role-override",
+  "editorPatch": [
+    {"op": "replace", "path": "/theme/roles/strimers", "value": {"gradient": ["ff4a9a", "ff6a00", "7a00ff"]}},
+    {"op": "replace", "path": "/theme/roles/ram", "value": {"effect": "rain", "colors": ["ff7ab6", "c0105a"]}},
+    {"op": "replace", "path": "/groups/1/value", "value": {"gradient": ["ff4a9a", "ff6a00", "7a00ff"]}},
+    {
+      "op": "replace",
+      "path": "/groups/1/light/slots/0",
+      "value": {
+        "slot": "all",
+        "kind": "gradient",
+        "name": null,
+        "path": "/roles/strimers",
+        "source": "group",
+        "source_path": "/roles/strimers",
+        "colours": {
+          "path": "/roles/strimers/gradient",
+          "value": ["ff4a9a", "ff6a00", "7a00ff"],
+          "source": "group",
+          "source_path": "/roles/strimers/gradient",
+          "shows": ["ff4a9a", "ff6a00", "7a00ff"],
+          "changed": false,
+          "hints": [[], [], []],
+          "min": 2,
+          "max": 8
+        },
+        "settings": {"reverse": {"path": "/roles/strimers/reverse", "value": false, "source": "default", "range": null, "options": null}},
+        "offset": null
+      }
+    },
+    {"op": "replace", "path": "/roles/3/form", "value": "light"},
+    {"op": "replace", "path": "/roles/3/fields", "value": {}},
+    {
+      "op": "replace",
+      "path": "/roles/3/light/slots/0",
+      "value": {
+        "slot": "all",
+        "kind": "gradient",
+        "name": null,
+        "path": "/roles/strimer.atx24",
+        "source": "group",
+        "source_path": "/roles/strimers",
+        "colours": {
+          "path": "/roles/strimer.atx24/gradient",
+          "value": ["ff4a9a", "ff6a00", "7a00ff"],
+          "source": "group",
+          "source_path": "/roles/strimers/gradient",
+          "shows": ["ff4a9a", "ff6a00", "7a00ff"],
+          "changed": false,
+          "hints": [[], [], []],
+          "min": 2,
+          "max": 8
+        },
+        "settings": {"reverse": {"path": "/roles/strimer.atx24/reverse", "value": false, "source": "default", "range": null, "options": null}},
+        "offset": 0.375
+      }
+    },
+    {"op": "replace", "path": "/roles/4/form", "value": "light"},
+    {"op": "replace", "path": "/roles/4/fields", "value": {}},
+    {
+      "op": "replace",
+      "path": "/roles/4/light/slots/0",
+      "value": {
+        "slot": "all",
+        "kind": "gradient",
+        "name": null,
+        "path": "/roles/strimer.gpu",
+        "source": "group",
+        "source_path": "/roles/strimers",
+        "colours": {
+          "path": "/roles/strimer.gpu/gradient",
+          "value": ["ff4a9a", "ff6a00", "7a00ff"],
+          "source": "group",
+          "source_path": "/roles/strimers/gradient",
+          "shows": ["ff4a9a", "ff6a00", "7a00ff"],
+          "changed": false,
+          "hints": [[], [], []],
+          "min": 2,
+          "max": 8
+        },
+        "settings": {"reverse": {"path": "/roles/strimer.gpu/reverse", "value": false, "source": "default", "range": null, "options": null}},
+        "offset": 0.5
+      }
+    },
+    {"op": "replace", "path": "/roles/10/form", "value": "light"},
+    {"op": "replace", "path": "/roles/10/fields", "value": {}},
+    {
+      "op": "replace",
+      "path": "/roles/10/light/slots/0",
+      "value": {
+        "slot": "all",
+        "kind": "effect",
+        "name": "rain",
+        "path": "/roles/ram",
+        "source": "role",
+        "source_path": "/roles/ram",
+        "colours": {
+          "path": "/roles/ram/colors",
+          "value": ["ff7ab6", "c0105a"],
+          "source": "role",
+          "source_path": "/roles/ram/colors",
+          "shows": ["ff66b6", "c0105a"],
+          "changed": true,
+          "hints": [[{"code": "pink_green", "level": "info", "text": "Calibration corrects this on this PC: the LEDs get ff66b6.", "fix": "ff66b6"}], []],
+          "min": 2,
+          "max": 8
+        },
+        "settings": {
+          "period": {"path": "/roles/ram/period", "value": 14, "source": "default", "range": [8, 600], "options": null},
+          "floor": {"path": "/roles/ram/floor", "value": 0.25, "source": "default", "range": [0, 1], "options": null},
+          "spread": {"path": "/roles/ram/spread", "value": 0.5, "source": "default", "range": [0, 1], "options": null},
+          "reverse": {"path": "/roles/ram/reverse", "value": false, "source": "default", "range": null, "options": null}
+        },
+        "offset": 0.875
+      }
+    }
+  ],
+  "ui": {"page": "editor", "editor": {"expanded": ["ram", "@strimers"]}}
+}

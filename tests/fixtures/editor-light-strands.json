@@ -1,0 +1,138 @@
+{
+  "description": "Editor: the Strimers told strand by strand, the second one open.",
+  "base": "editor-role-override",
+  "editorPatch": [
+    {
+      "op": "replace",
+      "path": "/theme/roles/strimers",
+      "value": {
+        "strands": [
+          {"mode": "Static", "colors": ["ff4a9a"]},
+          {"mode": "Wave", "colors": ["ff4a9a", "ff1a70", "ff7ab6", "ff2a80", "ff4a9a", "d6106a"], "speed": 1, "direction": "Clockwise"},
+          {"mode": "Breathing", "colors": ["ffb000"], "speed": 1},
+          {"mode": "Rainbow", "speed": 2, "direction": "Clockwise"},
+          {"mode": "Off"},
+          {"mode": "Static", "colors": ["7a00ff"]}
+        ]
+      }
+    },
+    {
+      "op": "replace",
+      "path": "/groups/1/value",
+      "value": {
+        "strands": [
+          {"mode": "Static", "colors": ["ff4a9a"]},
+          {"mode": "Wave", "colors": ["ff4a9a", "ff1a70", "ff7ab6", "ff2a80", "ff4a9a", "d6106a"], "speed": 1, "direction": "Clockwise"},
+          {"mode": "Breathing", "colors": ["ffb000"], "speed": 1},
+          {"mode": "Rainbow", "speed": 2, "direction": "Clockwise"},
+          {"mode": "Off"},
+          {"mode": "Static", "colors": ["7a00ff"]}
+        ]
+      }
+    },
+    {
+      "op": "replace",
+      "path": "/groups/1/light/slots/0",
+      "value": {
+        "slot": "all",
+        "kind": "strands",
+        "name": null,
+        "path": "/roles/strimers",
+        "source": "group",
+        "source_path": "/roles/strimers",
+        "colours": {
+          "path": null,
+          "value": ["ff4a9a", "ff4a9a", "ffb000", "ff0077", "ff0077", "7a00ff"],
+          "source": "group",
+          "source_path": "/roles/strimers",
+          "shows": ["ff4a9a", "ff4a9a", "ff9900", "ff0077", "ff0077", "7a00ff"],
+          "changed": true,
+          "hints": [[], [], [{"code": "warm_green", "level": "info", "text": "Calibration corrects this on this PC: the LEDs get ff9900.", "fix": "ff9900"}], [], [], []],
+          "min": 1,
+          "max": 6
+        },
+        "settings": {},
+        "strands": [
+          {"mode": "Static", "colors": ["ff4a9a"], "speed": 2, "direction": "Clockwise"},
+          {"mode": "Wave", "colors": ["ff4a9a", "ff1a70", "ff7ab6", "ff2a80", "ff4a9a", "d6106a"], "speed": 1, "direction": "Clockwise"},
+          {"mode": "Breathing", "colors": ["ffb000"], "speed": 1, "direction": "Clockwise"},
+          {"mode": "Rainbow", "colors": ["ff0077", "ff0068", "ff0060"], "speed": 2, "direction": "Clockwise"},
+          {"mode": "Off", "colors": ["ff0077", "ff0068", "ff0060"], "speed": 2, "direction": "Clockwise"},
+          {"mode": "Static", "colors": ["7a00ff"], "speed": 2, "direction": "Clockwise"}
+        ],
+        "offset": null
+      }
+    },
+    {"op": "replace", "path": "/roles/3/form", "value": "light"},
+    {"op": "replace", "path": "/roles/3/fields", "value": {}},
+    {
+      "op": "replace",
+      "path": "/roles/3/light/slots/0",
+      "value": {
+        "slot": "all",
+        "kind": "strands",
+        "name": null,
+        "path": "/roles/strimer.atx24",
+        "source": "group",
+        "source_path": "/roles/strimers",
+        "colours": {
+          "path": null,
+          "value": ["ff4a9a", "ff4a9a", "ffb000", "ff0077", "ff0077", "7a00ff"],
+          "source": "group",
+          "source_path": "/roles/strimers",
+          "shows": ["ff4a9a", "ff4a9a", "ff9900", "ff0077", "ff0077", "7a00ff"],
+          "changed": true,
+          "hints": [[], [], [{"code": "warm_green", "level": "info", "text": "Calibration corrects this on this PC: the LEDs get ff9900.", "fix": "ff9900"}], [], [], []],
+          "min": 1,
+          "max": 6
+        },
+        "settings": {},
+        "strands": [
+          {"mode": "Static", "colors": ["ff4a9a"], "speed": 2, "direction": "Clockwise"},
+          {"mode": "Wave", "colors": ["ff4a9a", "ff1a70", "ff7ab6", "ff2a80", "ff4a9a", "d6106a"], "speed": 1, "direction": "Clockwise"},
+          {"mode": "Breathing", "colors": ["ffb000"], "speed": 1, "direction": "Clockwise"},
+          {"mode": "Rainbow", "colors": ["ff0077", "ff0068", "ff0060"], "speed": 2, "direction": "Clockwise"},
+          {"mode": "Off", "colors": ["ff0077", "ff0068", "ff0060"], "speed": 2, "direction": "Clockwise"},
+          {"mode": "Static", "colors": ["7a00ff"], "speed": 2, "direction": "Clockwise"}
+        ],
+        "offset": 0.375
+      }
+    },
+    {"op": "replace", "path": "/roles/4/form", "value": "light"},
+    {"op": "replace", "path": "/roles/4/fields", "value": {}},
+    {
+      "op": "replace",
+      "path": "/roles/4/light/slots/0",
+      "value": {
+        "slot": "all",
+        "kind": "strands",
+        "name": null,
+        "path": "/roles/strimer.gpu",
+        "source": "group",
+        "source_path": "/roles/strimers",
+        "colours": {
+          "path": null,
+          "value": ["ff4a9a", "ff4a9a", "ffb000", "ff0077", "ff0077", "7a00ff"],
+          "source": "group",
+          "source_path": "/roles/strimers",
+          "shows": ["ff4a9a", "ff4a9a", "ff9900", "ff0077", "ff0077", "7a00ff"],
+          "changed": true,
+          "hints": [[], [], [{"code": "warm_green", "level": "info", "text": "Calibration corrects this on this PC: the LEDs get ff9900.", "fix": "ff9900"}], [], [], []],
+          "min": 1,
+          "max": 6
+        },
+        "settings": {},
+        "strands": [
+          {"mode": "Static", "colors": ["ff4a9a"], "speed": 2, "direction": "Clockwise"},
+          {"mode": "Wave", "colors": ["ff4a9a", "ff1a70", "ff7ab6", "ff2a80", "ff4a9a", "d6106a"], "speed": 1, "direction": "Clockwise"},
+          {"mode": "Breathing", "colors": ["ffb000"], "speed": 1, "direction": "Clockwise"},
+          {"mode": "Rainbow", "colors": ["ff0077", "ff0068", "ff0060"], "speed": 2, "direction": "Clockwise"},
+          {"mode": "Off", "colors": ["ff0077", "ff0068", "ff0060"], "speed": 2, "direction": "Clockwise"},
+          {"mode": "Static", "colors": ["7a00ff"], "speed": 2, "direction": "Clockwise"}
+        ],
+        "offset": 0.5
+      }
+    }
+  ],
+  "ui": {"page": "editor", "editor": {"expanded": ["@strimers"], "strands": ["@strimers/1"], "cursor": "field:@strimers:s1.open"}}
+}

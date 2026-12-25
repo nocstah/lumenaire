@@ -1,0 +1,849 @@
+{
+  "v": 1,
+  "effects": [
+    {
+      "name": "drift",
+      "text": "The colours slide slowly along every light.",
+      "defaults": {
+        "period": 60,
+        "floor": 1,
+        "spread": 0.5,
+        "reverse": false
+      },
+      "least": [2, 1]
+    },
+    {
+      "name": "breathe",
+      "text": "The light breathes, and moves to the next colour at each low point.",
+      "defaults": {
+        "period": 24,
+        "floor": 0.45,
+        "spread": 0.5,
+        "reverse": false
+      },
+      "least": [0, 3]
+    },
+    {
+      "name": "aurora",
+      "text": "Slow curtains of colour cross, brighten and fade.",
+      "defaults": {
+        "period": 40,
+        "floor": 0.5,
+        "spread": 0.5,
+        "reverse": false
+      },
+      "least": [7, 1]
+    },
+    {
+      "name": "ember",
+      "text": "Every spot glows and dims on its own, like coals.",
+      "defaults": {
+        "period": 20,
+        "floor": 0.35,
+        "spread": 0.5,
+        "reverse": false
+      },
+      "least": [18, 0]
+    },
+    {
+      "name": "rain",
+      "text": "Soft drops light up here and there on a dim base, and fade.",
+      "defaults": {
+        "period": 14,
+        "floor": 0.25,
+        "spread": 0.5,
+        "reverse": false
+      },
+      "least": [11, 1]
+    }
+  ],
+  "gradient": {
+    "text": "A still blend of colours, LED by LED.",
+    "defaults": {
+      "reverse": false
+    }
+  },
+  "limits": {
+    "colors": [
+      2,
+      8
+    ],
+    "period": [
+      8,
+      600
+    ],
+    "floor": [
+      0,
+      1
+    ],
+    "spread": [
+      0,
+      1
+    ],
+    "breath": 3
+  },
+  "modes": {
+    "fan": [
+      {
+        "mode": "Off",
+        "min_colors": 0,
+        "max_colors": 0,
+        "speed": false,
+        "directions": []
+      },
+      {
+        "mode": "Rainbow",
+        "min_colors": 0,
+        "max_colors": 0,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "RainbowMorph",
+        "min_colors": 0,
+        "max_colors": 0,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Static",
+        "min_colors": 1,
+        "max_colors": 4,
+        "per_fan": true,
+        "speed": false,
+        "directions": []
+      },
+      {
+        "mode": "Breathing",
+        "min_colors": 1,
+        "max_colors": 4,
+        "per_fan": true,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Runway",
+        "min_colors": 1,
+        "max_colors": 2,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Meteor",
+        "min_colors": 1,
+        "max_colors": 4,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "ColorCycle",
+        "min_colors": 1,
+        "max_colors": 3,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "Staggered",
+        "min_colors": 1,
+        "max_colors": 2,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Tide",
+        "min_colors": 1,
+        "max_colors": 2,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Mixing",
+        "min_colors": 1,
+        "max_colors": 2,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Voice",
+        "min_colors": 0,
+        "max_colors": 0,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Door",
+        "min_colors": 1,
+        "max_colors": 4,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Render",
+        "min_colors": 1,
+        "max_colors": 4,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "Ripple",
+        "min_colors": 1,
+        "max_colors": 4,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Reflect",
+        "min_colors": 1,
+        "max_colors": 4,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "TailChasing",
+        "min_colors": 2,
+        "max_colors": 2,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "Paint",
+        "min_colors": 1,
+        "max_colors": 4,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "PingPong",
+        "min_colors": 1,
+        "max_colors": 4,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Stack",
+        "min_colors": 1,
+        "max_colors": 4,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "CoverCycle",
+        "min_colors": 1,
+        "max_colors": 3,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "Wave",
+        "min_colors": 1,
+        "max_colors": 4,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "Racing",
+        "min_colors": 2,
+        "max_colors": 2,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "Lottery",
+        "min_colors": 1,
+        "max_colors": 2,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "Intertwine",
+        "min_colors": 2,
+        "max_colors": 2,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "MeteorShower",
+        "min_colors": 1,
+        "max_colors": 4,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "Collide",
+        "min_colors": 2,
+        "max_colors": 4,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "ElectricCurrent",
+        "min_colors": 1,
+        "max_colors": 4,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Kaleidoscope",
+        "min_colors": 0,
+        "max_colors": 0,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Twinkle",
+        "min_colors": 0,
+        "max_colors": 0,
+        "speed": true,
+        "directions": []
+      }
+    ],
+    "ring": [
+      {
+        "mode": "Off",
+        "min_colors": 0,
+        "max_colors": 0,
+        "speed": false,
+        "directions": []
+      },
+      {
+        "mode": "Rainbow",
+        "min_colors": 0,
+        "max_colors": 0,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "Wave",
+        "min_colors": 1,
+        "max_colors": 6,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "Static",
+        "min_colors": 1,
+        "max_colors": 1,
+        "speed": false,
+        "directions": []
+      },
+      {
+        "mode": "Breathing",
+        "min_colors": 1,
+        "max_colors": 1,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "RainbowMorph",
+        "min_colors": 0,
+        "max_colors": 0,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Paint",
+        "min_colors": 1,
+        "max_colors": 6,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Runway",
+        "min_colors": 2,
+        "max_colors": 2,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Tide",
+        "min_colors": 1,
+        "max_colors": 6,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "BlowUp",
+        "min_colors": 1,
+        "max_colors": 6,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Meteor",
+        "min_colors": 1,
+        "max_colors": 6,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "Snooker",
+        "min_colors": 1,
+        "max_colors": 6,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Mixing",
+        "min_colors": 2,
+        "max_colors": 2,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "PingPong",
+        "min_colors": 1,
+        "max_colors": 6,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "BulletStack",
+        "min_colors": 0,
+        "max_colors": 0,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "Twinkle",
+        "min_colors": 0,
+        "max_colors": 0,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "River",
+        "min_colors": 2,
+        "max_colors": 2,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "Hourglass",
+        "min_colors": 1,
+        "max_colors": 4,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "ElectricCurrent",
+        "min_colors": 1,
+        "max_colors": 4,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "RainbowWave",
+        "min_colors": 0,
+        "max_colors": 0,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      }
+    ],
+    "strimer": [
+      {
+        "mode": "Off",
+        "min_colors": 0,
+        "max_colors": 0,
+        "speed": false,
+        "directions": []
+      },
+      {
+        "mode": "Rainbow",
+        "min_colors": 0,
+        "max_colors": 0,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "Wave",
+        "min_colors": 6,
+        "max_colors": 6,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "Static",
+        "min_colors": 1,
+        "max_colors": 1,
+        "speed": false,
+        "directions": []
+      },
+      {
+        "mode": "Breathing",
+        "min_colors": 1,
+        "max_colors": 1,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "RainbowMorph",
+        "min_colors": 0,
+        "max_colors": 0,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Paint",
+        "min_colors": 6,
+        "max_colors": 6,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "ColorTransfer",
+        "min_colors": 6,
+        "max_colors": 6,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "FadeOut",
+        "min_colors": 6,
+        "max_colors": 6,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Contest",
+        "min_colors": 6,
+        "max_colors": 6,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "CrossOver",
+        "min_colors": 6,
+        "max_colors": 6,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "BulletStack",
+        "min_colors": 6,
+        "max_colors": 6,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "Twinkle",
+        "min_colors": 6,
+        "max_colors": 6,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Parallel",
+        "min_colors": 6,
+        "max_colors": 6,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "ShockWave",
+        "min_colors": 6,
+        "max_colors": 6,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "Ripple",
+        "min_colors": 6,
+        "max_colors": 6,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Voice",
+        "min_colors": 6,
+        "max_colors": 6,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Drizzling",
+        "min_colors": 6,
+        "max_colors": 6,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "Endless",
+        "min_colors": 2,
+        "max_colors": 2,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "ShuttleRun",
+        "min_colors": 2,
+        "max_colors": 2,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "River",
+        "min_colors": 2,
+        "max_colors": 2,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "Hourglass",
+        "min_colors": 4,
+        "max_colors": 4,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Pioneer",
+        "min_colors": 1,
+        "max_colors": 1,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "ElectricCurrent",
+        "min_colors": 4,
+        "max_colors": 4,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Transformation",
+        "min_colors": 4,
+        "max_colors": 4,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "GradientRibbon",
+        "min_colors": 0,
+        "max_colors": 0,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "RainbowWave",
+        "min_colors": 0,
+        "max_colors": 0,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "Snooker",
+        "min_colors": 6,
+        "max_colors": 6,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Mixing",
+        "min_colors": 2,
+        "max_colors": 2,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "PingPong",
+        "min_colors": 6,
+        "max_colors": 6,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Runway",
+        "min_colors": 2,
+        "max_colors": 2,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Tide",
+        "min_colors": 6,
+        "max_colors": 6,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "BlowUp",
+        "min_colors": 6,
+        "max_colors": 6,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Meteor",
+        "min_colors": 6,
+        "max_colors": 6,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "Stack",
+        "min_colors": 6,
+        "max_colors": 6,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      }
+    ],
+    "strand": [
+      {
+        "mode": "Off",
+        "min_colors": 0,
+        "max_colors": 0,
+        "speed": false,
+        "directions": []
+      },
+      {
+        "mode": "Rainbow",
+        "min_colors": 0,
+        "max_colors": 0,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "Wave",
+        "min_colors": 6,
+        "max_colors": 6,
+        "speed": true,
+        "directions": [
+          "Clockwise",
+          "CounterClockwise"
+        ]
+      },
+      {
+        "mode": "Static",
+        "min_colors": 1,
+        "max_colors": 1,
+        "speed": false,
+        "directions": []
+      },
+      {
+        "mode": "Breathing",
+        "min_colors": 1,
+        "max_colors": 1,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "RainbowMorph",
+        "min_colors": 0,
+        "max_colors": 0,
+        "speed": true,
+        "directions": []
+      },
+      {
+        "mode": "Paint",
+        "min_colors": 6,
+        "max_colors": 6,
+        "speed": true,
+        "directions": []
+      }
+    ]
+  }
+}

@@ -7,7 +7,7 @@
       "expanded": [
         "@strimers"
       ],
-      "cursor": "field:@strimers:speed"
+      "cursor": "field:@strimers:all.speed"
     }
   }
 }

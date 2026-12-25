@@ -1,0 +1,22 @@
+{
+  "v": 1,
+  "current": "sakura-ink-pagoda",
+  "title": "Sakura Ink Pagoda",
+  "mode": "light",
+  "theme": "sakura",
+  "source": "map",
+  "built": true,
+  "paired": true,
+  "day_theme": "sakura",
+  "active_theme": "sakura",
+  "night": false,
+  "bundled": {
+    "present": false,
+    "ok": false,
+    "reason": null
+  },
+  "map_entry": "sakura",
+  "hook_installed": true,
+  "agent": true,
+  "scene": null
+}

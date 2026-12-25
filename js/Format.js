@@ -9,6 +9,12 @@ const DASH = "—"
 
 function missing(v) { return v === null || v === undefined || (typeof v === "number" && isNaN(v)) || v === "" }
 function cleanError(err) { return String(err || "").trim().replace(/[.\s]+$/, "") }
+// A reason fit to stand on the page; "" for one with a path, a command or code in it: that waits in a tooltip.
+function plainReason(text) {
+    const s = cleanError(text)
+    if (s === "" || /[\/{}<>\n]|\b(lumenaire|pc-lights|jq|bash|exited|line \d+)\b/i.test(s)) return ""
+    return s.charAt(0).toUpperCase() + s.slice(1) + "."
+}
 function parseJsonReply(out) {
     const t = String(out || "").trim()
     if (!t) return null
@@ -336,11 +342,14 @@ function previewStatus(p, o) {
     if (st === "queued" || st === "applying") return out("Updating…")
     if (st === "live") {
         if (o.idleLeft >= 0 && o.idleLeft <= 60) return out("Stops in " + mmss(o.idleLeft), "", "keep", "No changes for a while: the case goes back to the saved look.")
-        const failed = p.lianli && Array.isArray(p.lianli.failed) ? p.lianli.failed.length : 0
+        // A device that got its colours but not the movement shows the change, held still.
+        const failed = p.lianli && Array.isArray(p.lianli.failed) ? p.lianli.failed.filter(f => f) : []
+        const still = failed.filter(f => f.part === "moving" || /^moving light:/.test(String(f.error || ""))).length, missed = failed.length - still
         const orgb = p.openrgb && (p.openrgb.state === "pending" || p.openrgb.state === "applying")
         const tips = ["Your changes show on the case; nothing is saved yet."]
         if (orgb) tips.push("GPU, motherboard and RAM catch up in a few seconds.")
-        if (failed) tips.push(failed + (failed === 1 ? " device missed it." : " devices missed it."))
+        if (missed) tips.push(missed + (missed === 1 ? " device missed it." : " devices missed it."))
+        if (still) tips.push(still + (still === 1 ? " device holds still: it" : " devices hold still: they") + " couldn't play the moving light.")
         return out("Live", "", "", tips.join(" "))
     }
     return out(o.editing ? "Updating…" : "On", "", "", "Your changes show on the case as you make them.")
@@ -356,11 +365,6 @@ function isAliasPtr(path) { return JsonPatch.isAliasPtr(path) }
 function applyOps(obj, ops) { return JsonPatch.applyOps(obj, ops) }
 function setOp(path, value) { return JsonPatch.setOp(path, value) }
 function queueOp(queue, op) { return JsonPatch.queueOp(queue, op) }
-
-function modeLabel(m) {
-    const s = String(m || "").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2")
-    return s.charAt(0) + s.slice(1).toLowerCase()
-}
 
 // ---- names you type (New theme, Rename, Save as copy) ----------------------
 function slugify(text) {
@@ -741,6 +745,104 @@ function desktopCustom(view) {
     const st = view && view.stored && typeof view.stored === "object" ? view.stored : {}
     const d = view && view.defaults && typeof view.defaults === "object" ? view.defaults : null
     return Object.keys(st).some(k => desktopKey(k) !== "" && (!d || d[k] === undefined || st[k] !== d[k]))
+}
+
+// ---- the Omarchy theme and the case (contract v1.5) -------------------------
+// The engine decides the pairing (status --json .omarchy); these only word it.
+const OMARCHY_HOW = { map: "Your pairing", bundled: "Comes with the theme", default: "Your default",
+                      auto: "Made from its colours", none: "No case theme for it" }
+// An engine before v1.5 has no `source`; its `mapping` says as much as it knew.
+function omarchySource(o) {
+    if (!o || !o.current) return ""
+    if (o.source) return String(o.source)
+    return o.mapping === "explicit" ? "map" : o.mapping === "default-auto" ? "auto" : "none"
+}
+function omarchyHow(o) {
+    const s = omarchySource(o)
+    if (!s) return ""
+    if (o.generating === true) return "Getting its look ready…"
+    return OMARCHY_HOW[s] || ""
+}
+// The case theme to name beside the Omarchy theme: only one of another name.
+// A look the theme brings or that is made from its colours carries the theme's
+// own, and a pairing of two themes with one name needn't say it twice.
+function omarchyCase(o) {
+    const s = omarchySource(o)
+    const c = (s === "map" || s === "default") && o.maps_to ? themeName(o.maps_to) : ""
+    return c === (o ? themeName(o.current) : "") ? "" : c
+}
+// The main page's row: "Sakura Ink Pagoda → Sakura Light · your pairing".
+function omarchyLine(o) {
+    const how = omarchyHow(o), c = omarchyCase(o)
+    return how ? themeName(o.current) + (c ? " → " + c : "") + " · " + how.charAt(0).toLowerCase() + how.slice(1) : ""
+}
+// What the case has on beside its pairing, from status --json. `on`: it wears
+// the paired theme now. `again`: the night theme is on, and the paired one is
+// back at this time. `offer`: the theme to pair instead, "" when it is paired
+// already. That is the theme on the case, but the day theme while the night
+// theme is on: the schedule put that one there, not the person.
+function omarchyNow(st) {
+    const s = st || {}, o = s.omarchy || {}, sc = s.schedule || {}
+    const to = String(o.maps_to || ""), active = String(s.theme || ""), day = String(s.day_theme || "")
+    const night = sc.enabled === true && sc.period === "night" && active !== "" && active === sc.night_theme
+    const picked = night && day ? day : active
+    return { on: to !== "" && active === to, night: night,
+             again: night && to !== "" && active !== to && day === to ? clock(sc.next_boundary || sc.night_end) : "",
+             offer: picked !== to ? picked : "" }
+}
+// The row again as its tooltip, whole, and whether the case wears it now.
+function omarchyTip(st) {
+    const o = st ? st.omarchy : null, s = omarchySource(o)
+    if (!s) return ""
+    const how = omarchyHow(o), now = omarchyNow(st)
+    const lines = [themeName(o.current)]
+    lines.push((s === "map" || s === "default") && o.maps_to
+        ? "Goes with " + themeName(o.maps_to) + " · " + how.charAt(0).toLowerCase() + how.slice(1) : how)
+    if (now.again) lines.push("On again at " + now.again)
+    else if (!now.on && s !== "none" && o.generating !== true) lines.push("The case doesn't wear it now")
+    return lines.join("\n")
+}
+// The notice while Omarchy's theme is about to change the case.
+function omarchyApplying(theme, slug, left) {
+    const t = themeName(theme), o = themeName(slug)
+    return "Applying " + (t === o ? t + "'s look" : t + " for " + (o || "the new Omarchy theme")) + (left > 0 ? " in " + left + " s…" : "…")
+}
+
+// A saved case theme can travel with an Omarchy theme when it was made by hand
+// (not one the engine generates) in the current format.
+function omarchyCanBundle(entry, theme) {
+    return !!entry && entry.stock === false && !!theme && !!theme.name
+        && theme.auto !== true && !/^omarchy-/.test(String(theme.name)) && theme.edit_block !== "v2"
+}
+// What the engine noted while it put a look in a theme, when the person has
+// something to do about it: one sentence, or "".
+function omarchyCaution(notes) {
+    return (list(notes) || []).some(n => /MAC address/i.test(String(n)))
+        ? "It names a sensor of this PC: remove that before you share the theme." : ""
+}
+
+// A verb that failed ({"error": code, "message": text}) in plain words. The
+// engine's own sentence, with its paths and commands, is the tooltip.
+const OMARCHY_REFUSED = { "not-found": "That theme isn't there any more.",
+                          stock: "This theme comes with Omarchy, so a look can't be added to it.",
+                          busy: "Another change is being saved. Try again in a moment.",
+                          "write-failed": "That couldn't be saved.",
+                          "check-failed": "The look couldn't be checked, so it wasn't added.",
+                          "pair-failed": "It's saved, but the case couldn't change." }
+function omarchyError(reply, err, verb, theme, slug) {
+    const code = reply && typeof reply.error === "string" ? reply.error : ""
+    let own = reply && reply.message ? String(reply.message) : reply ? "" : String(err || "").trim().split("\n").pop()
+    own = cleanError(own.replace(/^(pc-lights|lumenaire):\s*/, "").replace(/^omarchy:\s*/, ""))
+    const name = themeName(theme) || "This theme"
+    let text = OMARCHY_REFUSED[code] || ""
+    if (code === "exists") text = (themeName(slug) || "The theme") + " has a look already."
+    else if (code === "not-v3") text = name + " is in the old format. Duplicate it, then add the copy."
+    else if (code === "invalid" && verb === "bundle") {
+        // Why it can't travel is worth reading, as long as it is only words and a file's name.
+        const why = own.replace(/^.*? can't go into a theme:\s*/, "")
+        text = name + " can't go in the Omarchy theme" + (why && why !== own && !/(^|[\s("'])[/~]|(^|\s)--\w|\b(lumenaire|pc-lights)\b/.test(why) ? ": " + why + "." : ".")
+    } else if (code === "invalid") text = "Your list of pairings can't be read."
+    return { text: text || "That change didn't go through.", tip: own ? own.charAt(0).toUpperCase() + own.slice(1) + "." : "" }
 }
 
 // Collapse `.` and `..` segments before building `file://` URLs so Qt Quick's

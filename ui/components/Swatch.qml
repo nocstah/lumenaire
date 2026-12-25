@@ -56,8 +56,12 @@ Item {
             visible: root.selected || root.hot
             radius: Look.outerRadius(parent.radius, root.ring)
             color: "transparent"
-            border.width: root.selected ? Math.max(1, Commons.Style.space(2)) : 1
-            border.color: root.selected ? Commons.Color.accent : Commons.Style.focusBorderFor(Commons.Color.popups.text, Commons.Color.accent)
+            // The keyboard's place is as plain as the open one's: a thin tint of
+            // the accent is lost beside a colour, on a light panel above all.
+            readonly property bool marked: root.hasCursor || root.activeFocus
+            border.width: root.selected || marked ? Math.max(1, Commons.Style.space(2)) : 1
+            border.color: root.selected ? Commons.Color.accent
+                : marked ? Commons.Color.popups.text : Commons.Style.focusBorderFor(Commons.Color.popups.text, Commons.Color.accent)
         }
         Rectangle {
             visible: root.warn
