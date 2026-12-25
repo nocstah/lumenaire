@@ -1,0 +1,104 @@
+{
+  "v": 1,
+  "name": "sakura-2",
+  "rev": 3,
+  "draft": true,
+  "variations": [
+    {
+      "name": "original",
+      "title": "Original",
+      "text": "The lights as they were before you tried a variation.",
+      "palette": {
+        "primary": "ffd0e6",
+        "secondary": "ff1a70",
+        "accent": "ff3a8a"
+      },
+      "colors": ["ff4d1d", "ff1a70", "ff4a9a", "ff2bd6", "ff66b6", "ff2a80", "d4106a", "ff3a8a", "ff66a8", "e0106a", "c0105a"],
+      "current": true
+    },
+    {
+      "name": "close",
+      "title": "Neighbours",
+      "text": "Your main colour with the two beside it on the colour wheel.",
+      "palette": {
+        "primary": "ffd0e6",
+        "secondary": "e01aff",
+        "accent": "ff4d3a"
+      },
+      "colors": ["ff4d47", "e01aff", "ff4a9a", "e22bff", "ff817a", "ff2a80", "d41810", "ff4d3a", "ff66a8", "c410e0", "c01e10"],
+      "current": false
+    },
+    {
+      "name": "opposite",
+      "title": "Opposites",
+      "text": "Your main colour against the one straight across the wheel.",
+      "palette": {
+        "primary": "ffd0e6",
+        "secondary": "1affa9",
+        "accent": "ff3a8a"
+      },
+      "colors": ["ff489e", "1affa9", "ff4a9a", "2bff9c", "ff66b6", "ff2a80", "d4106a", "ff3a8a", "ff66a8", "10e086", "c0105a"],
+      "current": false
+    },
+    {
+      "name": "split",
+      "title": "Split",
+      "text": "Your main colour with the two on either side of its opposite.",
+      "palette": {
+        "primary": "ffd0e6",
+        "secondary": "1aff36",
+        "accent": "3aecff"
+      },
+      "colors": ["48f9ff", "1aff36", "ff4a9a", "2bff32", "7af8ff", "ff2a80", "10ccd4", "3aecff", "ff66a8", "10e01e", "10b2c0"],
+      "current": false
+    },
+    {
+      "name": "triad",
+      "title": "Three-way",
+      "text": "Three colours as far apart as they go.",
+      "palette": {
+        "primary": "ffd0e6",
+        "secondary": "70ff1a",
+        "accent": "3a8aff"
+      },
+      "colors": ["489eff", "70ff1a", "ff4a9a", "8eff2b", "7ab6ff", "ff2a80", "106ad4", "3a8aff", "ff66a8", "6ae010", "105ac0"],
+      "current": false
+    },
+    {
+      "name": "single",
+      "title": "One colour",
+      "text": "Only your main colour, in light and shade.",
+      "palette": {
+        "primary": "ff0077",
+        "secondary": "730036",
+        "accent": "ff59a7"
+      },
+      "colors": ["ff6699", "730c3c", "ff4a9a", "731340", "ff66b8", "ff2a80", "d45590", "ff66b4", "ff66a8", "650733", "c04d83"],
+      "current": false
+    },
+    {
+      "name": "swapped",
+      "title": "Swapped",
+      "text": "The same colours, with the first two changed over.",
+      "palette": {
+        "primary": "ffd0f6",
+        "secondary": "ff1abe",
+        "accent": "ff3acd"
+      },
+      "colors": ["ff4d1d", "ff1abe", "ff4ad7", "ff2b8e", "ff66e3", "ff2ac8", "d410ac", "ff3acd", "ff66da", "e010b0", "c01096"],
+      "current": false
+    },
+    {
+      "name": "night",
+      "title": "Night",
+      "text": "The same colours, dimmer and slower.",
+      "palette": {
+        "primary": "660030",
+        "secondary": "660026",
+        "accent": "66002a"
+      },
+      "colors": ["661f0c", "660a2d", "661e3e", "661156", "662949", "661133", "55062a", "661737", "662943", "5a062a", "4d0624"],
+      "current": false
+    }
+  ]
+}

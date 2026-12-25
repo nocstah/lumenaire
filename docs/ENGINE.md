@@ -59,7 +59,7 @@ lumenaire migrate [--dry-run] [--only name...] [--rollback] [--verify-render]
                                         convert v2 themes to v3 (see THEMES.md)
 lumenaire install [--dry-run] [--units] [--hook] [--examples] [--agents] [--workarounds]
                   [--desktop] [--replace] [--force] [--all]
-lumenaire theme <verb> ...               the theme editor: new, edit, show, set, save, ... (THEMES.md)
+lumenaire theme <verb> ...               the theme editor: new, edit, show, set, light, vary, save, ... (THEMES.md)
 lumenaire theme screens <name> [--json]  what each LCD screen of a theme (or its draft) shows (THEMES.md)
 lumenaire theme media set|clips|rotate|mode <name> <role> ...
                                         edit a draft's screens (THEMES.md, "Editing screens")
@@ -771,6 +771,14 @@ The plugin reads three lock-free commands and never waits on the lock:
   message}]`): what is allowed but won't look as it is written. In the editor
   view, `limits.modes.strimer` is what a cable has built in;
   `limits.strimer_modes` stays the longer list of names the daemon knows.
+- v1.7 (variations): `status --json` has `"v_minor": 7`. `theme vary <name>
+  --json` gives `{v, name, rev, draft, variations: [{name, title, text, palette,
+  colors, current}]}` (THEMES.md): `colors` are what the lights would show,
+  `rev` is 0 and `draft` false for a saved theme. The editor view has `vary`:
+  `null` before the first one, or `{name}`, which is `null` when the lights were
+  changed by hand since. New in `effects --json`: the effect `sea`,
+  `limits.blend`, a `blend` in every `defaults`, and `least_wheel`, the `least`
+  of colours that blend round the wheel.
 
 Changes go through `lumenaire --detach <cmd>`: it validates at once (exit 2
 and `{"error": …}` on a bad request), starts the command in its own user unit
@@ -794,6 +802,7 @@ lib/pc-lights/lianli-modes.json   the effects built into Lian Li devices, per ki
 lib/pc-lights/profile.sh detect.sh  the hardware profile
 lib/pc-lights/json.sh sensors.sh previews.sh migrate.sh install.sh
 lib/pc-lights/editor.sh editor.jq the theme editor (drafts, set, save, screens, staging; THEMES.md)
+lib/pc-lights/vary.jq             a theme in a few related colours ("theme vary"); read after editor.jq
 lib/pc-lights/media.sh media.jq   screen media: list, probe, thumbnails, prepare jobs, GC (MEDIA.md)
 lib/pc-lights/preview.sh          the theme preview: session, worker, reaper, the hooks' preview_yield
 lib/pc-lights/desktop.sh          the desktop wallpaper per theme: settings, sync, toggle, the migration

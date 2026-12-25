@@ -1,0 +1,10 @@
+{
+  "description": "Editor: the variations asked for, not here yet.",
+  "base": "editor-duplicate",
+  "ui": {
+    "page": "editor",
+    "editor": {
+      "variationsOpen": true
+    }
+  }
+}

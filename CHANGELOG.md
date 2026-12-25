@@ -2,15 +2,31 @@
 
 ## Unreleased
 
+### A theme in other colours
+
+- Every theme now comes with a few variations: its neighbours on the colour
+  wheel, its opposite, split, three-way, one colour, swapped and a dimmer,
+  slower night. Choose **Variations…** in a theme card's menu to try them on a
+  copy, or open **Variations** under Colours in the editor. Click through them
+  with the live preview on, and **Original** brings back what you had. They
+  never add up, and what you change by hand goes along into the next one. The
+  screens stay as they are.
+- `lumenaire theme vary <name>` lists them, `theme vary <name> split` puts a
+  draft in one, and `theme new` and `theme duplicate` take `--vary`
+  (docs/THEMES.md, "Editing themes").
+- Colours that lie far apart no longer have to meet in grey. **Blend:
+  Round the wheel** (`"blend": "wheel"`) takes a moving light or a gradient
+  through the colours between them. Themes blend as before unless you choose it.
+
 ### Light that moves, and every light down to one strand
 
-- Five effects in your theme's own colours: Drift, Breathe, Aurora, Ember and
-  Rain. One scene moves the whole case, the pattern running through the fans,
+- Six effects in your theme's own colours: Drift, Breathe, Aurora, Ember, Rain
+  and Sea. One scene moves the whole case, the pattern running through the fans,
   Strimers, rings and RAM: `"scene": {"effect": "aurora"}` in a theme,
   `lumenaire theme light <name> scene aurora`, or **Moving light** in the
   editor. The GPU and the motherboard keep their colours.
 - Each of those parts can also have a light of its own, on a fan each bar: one
-  of the five, a gradient LED by LED, any effect built into the device with its
+  of those six, a gradient LED by LED, any effect built into the device with its
   speed, direction and brightness, or, on a Strimer, another effect per strand
   (docs/THEMES.md, "Moving light").
 - `lumenaire theme light` turns a part into another kind of light in one step,

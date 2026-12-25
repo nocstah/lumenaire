@@ -67,11 +67,12 @@ ColumnLayout {
         period: root.setting("period") ? Math.max(Number(root.setting("period").value), root.settingRange("period")[0]) : 40
         offsets: root.offsets
         light: !root.drawn ? null
-            : root.kind === "gradient" ? { gradient: root.colours, reverse: !!root.setting("reverse") && root.setting("reverse").value === true, closed: root.closedLoop }
+            : root.kind === "gradient" ? { gradient: root.colours, reverse: !!root.setting("reverse") && root.setting("reverse").value === true, closed: root.closedLoop, blend: root.setting("blend") ? String(root.setting("blend").value) : "" }
             : { effect: root.slot.name, colors: root.colours,
                 floor: root.setting("floor") ? Number(root.setting("floor").value) : null,
                 spread: root.setting("spread") ? Number(root.setting("spread").value) : null,
-                reverse: !!root.setting("reverse") && root.setting("reverse").value === true }
+                reverse: !!root.setting("reverse") && root.setting("reverse").value === true,
+                blend: root.setting("blend") ? String(root.setting("blend").value) : "" }
         accessibleName: Light.kindTitle(root.kind, root.slot ? root.slot.name : "") + " in this light's colours"
     }
 

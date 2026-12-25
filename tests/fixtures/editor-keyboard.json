@@ -1,10 +1,13 @@
 {
-  "description": "Editor keyboard walk: j ×6 to Strimers, Enter opens them, j j to Speed, l raises it to 2 (set on the group, not synced yet).",
+  "description": "Editor keyboard walk: j ×7 to Strimers, Enter opens them, j j to Speed, l raises it to 2 (set on the group, not synced yet).",
   "base": "editor-role-override",
   "ui": {
     "page": "editor",
     "editor": {
       "keys": [
+        {
+          "text": "j"
+        },
         {
           "text": "j"
         },

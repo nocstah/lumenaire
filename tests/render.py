@@ -69,7 +69,7 @@ only = [s for s in os.environ.get('LUMENAIRE_ONLY', '').split(',') if s]
 def is_state(p):
     if p.stem == 'effects':
         return False
-    if p.stem.split('.')[0] in ('profile', 'eff', 'editor', 'preview', 'screens', 'media', 'desktop', 'omarchy') and '.' in p.stem:
+    if p.stem.split('.')[0] in ('profile', 'eff', 'editor', 'variations', 'preview', 'screens', 'media', 'desktop', 'omarchy') and '.' in p.stem:
         return False
     return isinstance(json.loads(p.read_text()), dict)
 
@@ -131,7 +131,7 @@ def fixture(name):
     # The frozen engine views (editor.sakura.json, preview.live.json, for
     # the screen editor screens.sakura.json, media.list.*.json,
     # media.frame.json, and the wallpaper's desktop.*.json), patched.
-    for key in ('editor', 'preview', 'screens', 'mediaList', 'frame', 'desktop', 'desktopCurrent'):
+    for key in ('editor', 'variations', 'preview', 'screens', 'mediaList', 'frame', 'desktop', 'desktopCurrent'):
         if raw.get(key + 'File'):
             data[key] = patch(json.loads((fixtures / raw[key + 'File']).read_text()), raw.get(key + 'Patch'))
         elif raw.get(key + 'Patch'):

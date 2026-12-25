@@ -15,6 +15,7 @@ drives real lights, and may be running from this very checkout: when
 | `bin/lumenaire` | the engine: globals, lock, bookkeeping, schedule, Omarchy pairing, the dispatcher (`bin/pc-lights` is a wrapper) |
 | `lib/pc-lights/*.sh`, `*.jq` | its modules, sourced by the core; the list is in docs/ENGINE.md, "Layout of the code" |
 | `lib/pc-lights/theme.jq`, `theme-check.jq` | what a theme compiles to; and, apart so that `themes --json` stays quick, what checks and explains one. jq reads the second as text after `include "theme";` |
+| `lib/pc-lights/editor.jq`, `vary.jq` | the theme editor's maths, and a theme in a few related colours (`theme vary`); read as text too |
 | `lib/pc-lights/effects.py`, `js/Effects.js` | the maths of the moving light, twice: for the devices and for the panel's strip. A test holds them equal, so change both |
 | `lib/pc-lights/tools/auto-theme` | builds a case theme from an Omarchy theme, and checks a look that comes with one |
 | `service/`, `ui/`, `js/`, `manifest.json` | the plugin (Quickshell QML): a front end only, every change runs an engine command |

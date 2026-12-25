@@ -44,9 +44,13 @@ and an editor with a live preview on the case. Every edit lands in an engine
 draft, so leaving never loses work, and nothing reaches the saved theme until
 Save.
 
+Any theme can be seen in a few related colours before anyone picks a colour by
+hand: neighbours, opposites, three-way, one colour, night. Click through them on
+the case, keep one, or go back to the original.
+
 Light can move. A theme can have one moving light for the whole case (Drift,
-Breathe, Aurora, Ember or Rain, in its own colours), and any part can have a
-light of its own instead: a still colour, a gradient, one of the five, or an
+Breathe, Aurora, Ember, Rain or Sea, in its own colours), and any part can have a
+light of its own instead: a still colour, a gradient, one of those six, or an
 effect built into the device, down to one bar of a fan or one strand of a
 cable. The person picks what they want to see and gets only the settings that
 light has, in plain words, with a strip that plays it before the case does.

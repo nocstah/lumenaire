@@ -195,7 +195,11 @@ another. The panel's editor sets them too (see below).
 
 For light that moves, add a `scene`: `"scene": {"effect": "aurora"}` runs one
 slow light through the fans, Strimers, rings and RAM in the palette's colours.
-`lumenaire effects` lists the five, and a role can have its own.
+`lumenaire effects` lists them all, and a role can have its own.
+
+To see a theme in other colours, ask for its variations: `lumenaire theme vary
+sakura` lists a few that go with its main colour, and `lumenaire theme duplicate
+sakura dusk --vary split` makes a copy in one of them.
 
 LEDs aren't monitors: green is much brighter, so warm colours need little
 green and pastels read white. [docs/THEMES.md](docs/THEMES.md) has the full
@@ -260,10 +264,15 @@ the keys in a table as its own, so an `accent` in there changes the desktop's.
   editor (Edit in the header, the pencil on a card, or its right-click menu)
   sets the three theme colours and each part of the case, with a live preview
   on the case; your changes are kept as a draft until you save.
+- **Variations**: the theme in a few related colours (its neighbours on the
+  colour wheel, its opposite, three-way, one colour, a dimmer night), from a
+  card's right-click menu or under Colours in the editor. Click through them
+  with the live preview on; Original brings back what you had. From the menu you
+  try them on a copy, so the theme itself stays as it is.
 - **Moving light**: one light for the whole case, in your theme's colours:
-  Drift, Breathe, Aurora, Ember or Rain, with a strip in the editor that plays
+  Drift, Breathe, Aurora, Ember, Rain or Sea, with a strip in the editor that plays
   it as you choose. Or give a part its own: a still colour, a gradient, one of
-  the five, or an effect built into the device (Meteor, Tide, Runway and the
+  those six, or an effect built into the device (Meteor, Tide, Runway and the
   rest), for all fans, one group of fans, one bar of a fan or one strand of a
   Strimer. You see only the settings that light has: its colours, how long one
   round takes, how dark it gets, whether the case moves as one.

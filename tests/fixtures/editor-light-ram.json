@@ -111,7 +111,8 @@
           "period": {"path": "/roles/ram/period", "value": 14, "source": "default", "range": [8, 600], "options": null},
           "floor": {"path": "/roles/ram/floor", "value": 0.25, "source": "default", "range": [0, 1], "options": null},
           "spread": {"path": "/roles/ram/spread", "value": 0.5, "source": "default", "range": [0, 1], "options": null},
-          "reverse": {"path": "/roles/ram/reverse", "value": false, "source": "default", "range": null, "options": null}
+          "reverse": {"path": "/roles/ram/reverse", "value": false, "source": "default", "range": null, "options": null},
+          "blend": {"path": "/roles/ram/blend", "value": "straight", "source": "default", "range": null, "options": ["straight", "wheel"]}
         },
         "offset": 0.875
       }

@@ -1,0 +1,31 @@
+{
+  "description": "Editor: a theme without a colour to go by has none.",
+  "base": "editor-duplicate",
+  "variationsFile": "variations.sakura.json",
+  "variationsPatch": [
+    {
+      "op": "replace",
+      "path": "/variations",
+      "value": [
+        {
+          "name": "original",
+          "title": "Original",
+          "text": "The lights as they were before you tried a variation.",
+          "palette": {
+            "primary": "ffd0e6",
+            "secondary": "ff1a70",
+            "accent": "ff3a8a"
+          },
+          "colors": ["ff4d1d", "ff1a70", "ff4a9a", "ff2bd6", "ff66b6", "ff2a80", "d4106a", "ff3a8a", "ff66a8", "e0106a", "c0105a"],
+          "current": true
+        }
+      ]
+    }
+  ],
+  "ui": {
+    "page": "editor",
+    "editor": {
+      "variationsOpen": true
+    }
+  }
+}

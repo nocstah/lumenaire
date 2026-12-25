@@ -38,7 +38,7 @@ import "file://$repo/js/Effects.js" as Effects
 QtObject {
   Component.onCompleted: {
     const out = []
-    for (const effect of ["drift", "breathe", "aurora", "ember", "rain"])
+    for (const effect of ["drift", "breathe", "aurora", "ember", "rain", "sea"])
       out.push(Effects.strip({ effect: effect, colors: ["ea6962", "d8a657", "a9b665", "7daea3"], offset: 0.4 }, 60, 0.37).join(""))
     console.log("STRIP " + out.join(""))
     Qt.exit(0)

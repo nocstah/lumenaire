@@ -8,9 +8,11 @@
         "period": 60,
         "floor": 1,
         "spread": 0.5,
-        "reverse": false
+        "reverse": false,
+        "blend": "straight"
       },
-      "least": [2, 1]
+      "least": [2, 1],
+      "least_wheel": [0, 3]
     },
     {
       "name": "breathe",
@@ -19,9 +21,11 @@
         "period": 24,
         "floor": 0.45,
         "spread": 0.5,
-        "reverse": false
+        "reverse": false,
+        "blend": "straight"
       },
-      "least": [0, 3]
+      "least": [0, 3],
+      "least_wheel": [0, 7]
     },
     {
       "name": "aurora",
@@ -30,9 +34,11 @@
         "period": 40,
         "floor": 0.5,
         "spread": 0.5,
-        "reverse": false
+        "reverse": false,
+        "blend": "straight"
       },
-      "least": [7, 1]
+      "least": [7, 1],
+      "least_wheel": [34, 2]
     },
     {
       "name": "ember",
@@ -41,9 +47,11 @@
         "period": 20,
         "floor": 0.35,
         "spread": 0.5,
-        "reverse": false
+        "reverse": false,
+        "blend": "straight"
       },
-      "least": [18, 0]
+      "least": [18, 0],
+      "least_wheel": [34, 2]
     },
     {
       "name": "rain",
@@ -52,15 +60,31 @@
         "period": 14,
         "floor": 0.25,
         "spread": 0.5,
-        "reverse": false
+        "reverse": false,
+        "blend": "straight"
       },
-      "least": [11, 1]
+      "least": [11, 1],
+      "least_wheel": [13, 2]
+    },
+    {
+      "name": "sea",
+      "text": "Waves roll through each other: the first colour lies in the troughs, the last on the crests.",
+      "defaults": {
+        "period": 30,
+        "floor": 0.3,
+        "spread": 0.5,
+        "reverse": false,
+        "blend": "straight"
+      },
+      "least": [0, 6],
+      "least_wheel": [0, 10]
     }
   ],
   "gradient": {
     "text": "A still blend of colours, LED by LED.",
     "defaults": {
-      "reverse": false
+      "reverse": false,
+      "blend": "straight"
     }
   },
   "limits": {
@@ -80,7 +104,8 @@
       0,
       1
     ],
-    "breath": 3
+    "breath": 3,
+    "blend": ["straight", "wheel"]
   },
   "modes": {
     "fan": [

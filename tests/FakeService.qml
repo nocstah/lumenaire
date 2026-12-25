@@ -126,6 +126,9 @@ QtObject {
     property var lightNow: null
     property var lightQueue: []
     property var lightNote: null
+    // The theme in a few related colours (`theme vary`), as the fixture has them.
+    property var variations: null
+    readonly property bool variationsAvailable: !!editor && editor.vary !== undefined
     property var preview: null
     property bool previewEnabled: true
     property real previewCountdown: -1
@@ -277,6 +280,7 @@ QtObject {
         editorErrorDetail = ""
         saveWaiting = false
         lightNow = null; lightQueue = []; lightNote = null
+        variations = fixture.variations && Array.isArray(fixture.variations.variations) ? fixture.variations.variations : null
         preview = fixture.preview && typeof fixture.preview === "object" ? fixture.preview : null
         previewEnabled = true
         previewCountdown = -1
@@ -409,6 +413,8 @@ QtObject {
         editPending = true
         return true
     }
+    function setVariation(name) { return setLight("variation", name, "") }
+    function wantVariations(on) { record("wantVariations", on) }
     function setPreviewEnabled(on) { record("setPreviewEnabled", !!on); previewEnabled = !!on }
     function previewNow() { record("previewNow") }
     function keepPreviewing() { record("keepPreviewing") }

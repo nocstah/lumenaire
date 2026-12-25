@@ -41,9 +41,9 @@ values = [{}, [], None, 'drift', 5, {'colors': ok}, {'effect': 'drift', '_note':
 for colors in (None, [], ['ff0000'], ok, ok * 4, ok * 5, ['x', 'y'], ['ff0000', 'ff00zz'], 'ff0000', [1, 2], 3):
     for effect in ('breathe', 'drift', 'zap', None, 5):
         values += [{'effect': effect, 'colors': colors, **more} for more in ({}, {'period': 8}, {'period': 17.5})]
-    values += [{'gradient': colors, **more} for more in ({}, {'effect': 'rain'}, {'reverse': 1, 'period': 3})]
-for key in ('period', 'floor', 'spread', 'reverse'):
-    values += [{'effect': 'ember', key: x} for x in (0, 1, 1.01, -0.1, 7.9, 8, 600, 601, '8', True, False, None, [1])]
+    values += [{'gradient': colors, **more} for more in ({}, {'effect': 'rain'}, {'reverse': 1, 'period': 3}, {'blend': 'wheel'}, {'blend': 'x'})]
+for key in ('period', 'floor', 'spread', 'reverse', 'blend'):
+    values += [{'effect': 'ember', key: x} for x in (0, 1, 1.01, -0.1, 7.9, 8, 600, 601, '8', True, False, None, [1], 'wheel', 'straight')]
 values += [{'effect': 'drift', 'roles': r} for r in (
     None, [], ['fans'], ['strimers', 'rings', 'ram'], ['fans.side', 'strimer.gpu', 'pump.ring', 'screen.main.ring', 'pump.logo'],
     ['gpu'], ['board'], ['screen.main'], ['peripherals'], ['x'], [1], 'fans', {})]

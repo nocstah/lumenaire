@@ -14,6 +14,7 @@
     {"op": "remove", "path": "/roles/6/light"},
     {"op": "remove", "path": "/roles/10/light"},
     {"op": "remove", "path": "/scene"},
+    {"op": "remove", "path": "/vary"},
     {"op": "remove", "path": "/limits/effects"},
     {"op": "remove", "path": "/limits/light"},
     {"op": "remove", "path": "/limits/modes"}

@@ -190,6 +190,7 @@
       "us88/us88-sakura.template.json"
     ]
   },
+  "vary": null,
   "palette": {
     "primary": {
       "path": "/palette/primary",
@@ -1374,35 +1375,54 @@
       {
         "name": "drift",
         "text": "The colours slide slowly along every light.",
-        "defaults": {"period": 60, "floor": 1, "spread": 0.5, "reverse": false},
-        "least": [2, 1]
+        "defaults": {"period": 60, "floor": 1, "spread": 0.5, "reverse": false,
+ "blend": "straight"},
+        "least": [2, 1],
+        "least_wheel": [0, 3]
       },
       {
         "name": "breathe",
         "text": "The light breathes, and moves to the next colour at each low point.",
-        "defaults": {"period": 24, "floor": 0.45, "spread": 0.5, "reverse": false},
-        "least": [0, 3]
+        "defaults": {"period": 24, "floor": 0.45, "spread": 0.5, "reverse": false,
+ "blend": "straight"},
+        "least": [0, 3],
+        "least_wheel": [0, 7]
       },
       {
         "name": "aurora",
         "text": "Slow curtains of colour cross, brighten and fade.",
-        "defaults": {"period": 40, "floor": 0.5, "spread": 0.5, "reverse": false},
-        "least": [7, 1]
+        "defaults": {"period": 40, "floor": 0.5, "spread": 0.5, "reverse": false,
+ "blend": "straight"},
+        "least": [7, 1],
+        "least_wheel": [34, 2]
       },
       {
         "name": "ember",
         "text": "Every spot glows and dims on its own, like coals.",
-        "defaults": {"period": 20, "floor": 0.35, "spread": 0.5, "reverse": false},
-        "least": [18, 0]
+        "defaults": {"period": 20, "floor": 0.35, "spread": 0.5, "reverse": false,
+ "blend": "straight"},
+        "least": [18, 0],
+        "least_wheel": [34, 2]
       },
       {
         "name": "rain",
         "text": "Soft drops light up here and there on a dim base, and fade.",
-        "defaults": {"period": 14, "floor": 0.25, "spread": 0.5, "reverse": false},
-        "least": [11, 1]
+        "defaults": {"period": 14, "floor": 0.25, "spread": 0.5, "reverse": false,
+ "blend": "straight"},
+        "least": [11, 1],
+        "least_wheel": [13, 2]
+      },
+      {
+        "name": "sea",
+        "text": "Waves roll through each other: the first colour lies in the troughs, the last on the crests.",
+        "defaults": {"period": 30, "floor": 0.3, "spread": 0.5, "reverse": false,
+ "blend": "straight"},
+        "least": [0, 6],
+        "least_wheel": [0, 10]
       }
     ],
-    "light": {"colors": [2, 8], "period": [8, 600], "floor": [0, 1], "spread": [0, 1], "breath": 3},
+    "light": {"colors": [2, 8], "period": [8, 600], "floor": [0, 1], "spread": [0, 1], "breath": 3,
+ "blend": ["straight", "wheel"]},
     "modes": {
       "fan": [
         {"mode": "Off", "min_colors": 0, "max_colors": 0, "speed": false, "directions": []},

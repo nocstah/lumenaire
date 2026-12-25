@@ -37,12 +37,13 @@
 #   $STATE_DIR/theme-history/<name>/<UTCstamp>-<sha12>.json   overwritten theme.json files
 #   $STATE_DIR/themes.trash/<name>-<stamp>/  deleted theme folders
 # Draft: {v: 1, name, mode: edit|new|duplicate, from, rev, created, updated,
-#         base_sha256, media_root, theme, pending_media?: {role: job id},
+#         base_sha256, media_root, theme, vary?: {name, sig, lights, first} (vary.jq),
+#         pending_media?: {role: job id},
 #         media_sources?: {rel: {source, recipe, model, at}}}
 ED_NAME_RE='^[a-z0-9][a-z0-9._-]{0,47}$'
 ED_HISTORY_KEEP=30
-ED_USAGE='usage: lumenaire theme new <name> [--from <theme>] [--palette primary=HEX[,secondary=HEX][,accent=HEX][,alert=HEX]] [--json]
-       lumenaire theme duplicate <from> <new> [--json]
+ED_USAGE='usage: lumenaire theme new <name> [--from <theme>] [--palette primary=HEX[,secondary=HEX][,accent=HEX][,alert=HEX]] [--vary <variation>] [--json]
+       lumenaire theme duplicate <from> <new> [--vary <variation>] [--json]
        lumenaire theme edit <name> [--fresh] [--json]
        lumenaire theme show <name> [--json]
        lumenaire theme set <name> <pointer> <value> [<pointer> <value>...] [--unset <pointer>]... [--base-rev N] [--with-screens] [--json]
@@ -51,6 +52,10 @@ ED_USAGE='usage: lumenaire theme new <name> [--from <theme>] [--palette primary=
        lumenaire theme unset <name> <pointer>... [--base-rev N] [--json]
        lumenaire theme light <name> <role|fans|strimers|rings|ram|scene> <choice> [--bar inner|outer] [--base-rev N] [--with-screens] [--json]
          (another kind of light in one step: colour, gradient, one of "lumenaire effects", strands (Strimers), dark (not lit) or off (follows again))
+       lumenaire theme vary <name> [--json]
+         (the same theme in a few related colours; changes nothing)
+       lumenaire theme vary <name> <variation>|original [--base-rev N] [--with-screens] [--json]
+         (gives the draft that one; "original" takes it back)
        lumenaire theme drafts --json
        lumenaire theme discard <name> [--json]
        lumenaire theme revert <name> [--json]
@@ -103,7 +108,9 @@ ed_out() { if [[ -n $ED_JSON ]]; then jq -c . <<<"$1"; else printf '%s\n' "$2"; 
 
 # ed_jq <jq args...> <filter>: jq -n with theme.jq, theme-check.jq and editor.jq
 # loaded and $P, $M, $C, $L bound like theme_light_jq. The last two are spliced
-# in as text: jq 1.8.2 aborts on a module that includes another module.
+# in as text: jq 1.8.2 aborts on a module that includes another module. So is
+# ED_JQ_MORE, a third file for the one command that needs it.
+ED_JQ_MORE=
 ed_jq() {
   local f=${*: -1} pf mf cf lf=$PCL_LIB/lianli-modes.json
   pf=$(theme_profile) mf=$(theme_models) cf=$(theme_presets)
@@ -112,7 +119,7 @@ ed_jq() {
     --slurpfile pcl_m <([[ -f $mf ]] && cat "$mf" || echo '{}') \
     --slurpfile pcl_c <([[ -f $cf ]] && cat "$cf" || echo '{}') \
     --slurpfile pcl_l <([[ -f $lf ]] && cat "$lf" || echo '{}') \
-    'include "theme"; '"$(<"$PCL_LIB/theme-check.jq") $(<"$PCL_LIB/editor.jq")"'
+    'include "theme"; '"$(<"$PCL_LIB/theme-check.jq") $(<"$PCL_LIB/editor.jq") ${ED_JQ_MORE:+$(<"$PCL_LIB/$ED_JQ_MORE")}"'
     $pcl_p[0] as $P | $pcl_m[0] as $M | $pcl_c[0] as $C | ($pcl_l[0] + {known: $pcl_known}) as $L | '"$f"
 }
 
@@ -935,13 +942,30 @@ ed_show_view() {   # ed_show_view <name> <text line> [--fast] [the pointers that
 }
 
 # ---- verbs ----------------------------------------------------------------------------
+# ed_as_v3 <theme> <palette colours to add, JSON>: the theme's file as a v3 one.
+ed_as_v3() {
+  local sf=$THEME_DIR/$1/theme.json pf
+  jq -e 'type == "object"' "$sf" >/dev/null 2>&1 || ed_fail 2 invalid "$sf is not valid JSON"
+  if [[ $(theme_schema "$sf") == 3 ]]; then
+    jq --argjson p "$2" '.palette = ((.palette // {}) + $p)' "$sf"
+  else
+    # A v2 theme converts with migrate's own to_v3 (stamped for this machine:
+    # its colours were tuned by hand here).
+    pf=$(theme_profile)
+    MIG_M=$(mig_models | jq -c .)
+    mjq --slurpfile p "$pf" --arg machine "$(jq -r '.machine.name // ""' "$pf")" --argjson pal "$2" \
+      "$MIG_JQ"'to_v3($p[0]; $machine) | .palette = ((.palette // {}) + $pal)' "$sf" ||
+      ed_fail 2 invalid "could not convert the v2 theme $1"
+  fi
+}
 # theme new <name> [--from <theme>] [--palette k=HEX,...]
 ed_new() {
-  local name='' from='' pal='' mode=new root='' kv k v t=$TMP/ed-new.json palj='{}'
+  local name='' from='' pal='' mode=new root='' kv k v t=$TMP/ed-new.json palj='{}' vary=''
   while (( $# )); do
     case $1 in
       --from) [[ -n ${2:-} ]] || ed_fail 2 usage "--from needs a theme"; from=$2; shift ;;
       --palette) [[ -n ${2:-} ]] || ed_fail 2 usage "--palette needs primary=HEX[,secondary=HEX]..."; pal=$2; shift ;;
+      --vary) [[ -n ${2:-} ]] || ed_fail 2 usage "--vary needs a variation (theme vary <name> lists them)"; vary=$2; shift ;;
       --json) ED_JSON=1 ;;
       -*) ed_fail 2 usage "$ED_USAGE" ;;
       *) [[ -z $name ]] || ed_fail 2 usage "$ED_USAGE"; name=$1 ;;
@@ -971,29 +995,29 @@ ed_new() {
       fi
       ed_fail 2 not-found "no theme $from"
     fi
-    local sf=$THEME_DIR/$from/theme.json pf
-    jq -e 'type == "object"' "$sf" >/dev/null 2>&1 || ed_fail 2 invalid "$sf is not valid JSON"
     mode=duplicate root=$THEME_DIR/$from
-    if [[ $(theme_schema "$sf") == 3 ]]; then
-      jq --argjson p "$palj" '.palette = ((.palette // {}) + $p)' "$sf" >"$t"
-    else
-      # A v2 theme converts with migrate's own to_v3 (stamped for this machine:
-      # its colours were tuned by hand here).
-      pf=$(theme_profile)
-      MIG_M=$(mig_models | jq -c .)
-      mjq --slurpfile p "$pf" --arg machine "$(jq -r '.machine.name // ""' "$pf")" --argjson pal "$palj" \
-        "$MIG_JQ"'to_v3($p[0]; $machine) | .palette = ((.palette // {}) + $pal)' "$sf" >"$t" ||
-        ed_fail 2 invalid "could not convert the v2 theme $from"
-    fi
+    ed_as_v3 "$from" "$palj" >"$t"
   else
     # Palette only: the lights follow the palette, the screens keep what they show.
     jq -n --argjson p "$palj" '{v: 3, palette: ({primary: "00e5ff", secondary: "7a1aff"} + $p)}' >"$t"
   fi
+  # The variation first, so that one it can't have leaves no draft behind.
+  if [[ -n $vary ]]; then
+    ED_JQ_MORE=vary.jq
+    ed_draft_edit "$TMP/ed-vary.json" --arg new "$name" --arg name "${vary,,}" --slurpfile ed_t "$t" \
+      '{name: $new, theme: $ed_t[0]} | vary_draft($name; $P; $M; $C; $L)'
+    ED_JQ_MORE=
+    jq .theme "$TMP/ed-vary.json" >"$t"
+  fi
   ed_draft_lock
   [[ ! -f $(editor_draft_file "$name") ]] || ed_fail 2 exists "there are unsaved edits for a new theme called $name"
   ed_draft_new "$name" "$mode" "$from" "$root" "" "$t"
+  if [[ -n $vary ]]; then
+    jq --slurpfile v "$TMP/ed-vary.json" '.vary = $v[0].vary' "$(editor_draft_file "$name")" >"$t"
+    ed_draft_write "$name" <"$t"
+  fi
   ed_draft_unlock
-  ed_show_view "$name" "$name: new theme${from:+ from $from} (draft rev 1)" --fast "$([[ -z $pal ]] || echo '["/palette"]')"
+  ed_show_view "$name" "$name: new theme${from:+ from $from}${vary:+, variation ${vary,,}} (draft rev 1)" --fast "$([[ -z $pal ]] || echo '["/palette"]')"
 }
 
 # theme edit <name> [--fresh]
@@ -1129,24 +1153,29 @@ ed_set() {
 # filter leaves in ._notes goes to ED_NOTES (a JSON list), not into the draft.
 ED_REV=
 ed_change() {
-  local name=$1 base=$2 f cur out err code; shift 2
+  local name=$1 base=$2 f cur out; shift 2
   f=$(editor_draft_file "$name")
   ed_draft_lock
   cur=$(jq -r '.rev // 0' "$f")
   if [[ -n $base && $base != "$cur" ]]; then
     ed_fail 2 stale-rev "the draft of $name is at rev $cur, not $base; reload it"
   fi
-  if ! out=$(ed_jq --slurpfile ed_d "$f" --argjson now "$EPOCHSECONDS" "${@:1:$#-1}" \
-      '$ed_d[0] | '"${*: -1}"' | .rev = ((.rev // 0) + 1) | .updated = $now' 2>"$TMP/ed-set.err"); then
-    err=$(sed -n 's/^jq: error ([^)]*): //p' "$TMP/ed-set.err" | head -1)
-    code=invalid
-    case $err in no-role:* | usage:*) code=${err%%:*} err=${err#*: } ;; esac
-    ed_fail 2 "$code" "${err:-could not apply the edit}"
-  fi
+  ed_draft_edit "$TMP/ed-set.json" --slurpfile ed_d "$f" --argjson now "$EPOCHSECONDS" "${@:1:$#-1}" \
+    '$ed_d[0] | '"${*: -1}"' | .rev = ((.rev // 0) + 1) | .updated = $now'
+  out=$(<"$TMP/ed-set.json")
   ED_NOTES=$(jq -c '._notes // []' <<<"$out") ED_REV=$((cur + 1))
   if [[ $ED_NOTES != '[]' ]]; then out=$(jq 'del(._notes)' <<<"$out"); fi
   ed_draft_write "$name" <<<"$out"
   ed_draft_unlock
+}
+# ed_draft_edit <out file> <ed_jq args...>: ed_jq, whose refusal ("usage: ...",
+# "no-role: ...") is the command's.
+ed_draft_edit() {
+  local to=$1 err code=invalid; shift
+  if ed_jq "$@" >"$to" 2>"$TMP/ed-set.err"; then return 0; fi
+  err=$(sed -n 's/^jq: error ([^)]*): //p' "$TMP/ed-set.err" | head -1)
+  case $err in no-role:* | usage:*) code=${err%%:*} err=${err#*: } ;; esac
+  ed_fail 2 "$code" "${err:-could not apply the edit}"
 }
 # ed_changed <name> <with-screens 1|""> <pointers that were set> [notes 1]: the answer of an edit.
 ed_changed() {
@@ -1181,6 +1210,49 @@ ed_light() {
     (.theme | ed_light_edit($where; $choice; (if $bar == "" then null else $bar end); $P; $L)) as $r | .theme = $r.theme | ._notes = $r.notes'
   at=$(jq -nc --arg w "$where" --arg b "$bar" '[if $w == "scene" then "/scene" else "/roles/\($w)" + (if $b == "" then "" else "/" + $b end) end]')
   ed_changed "$name" "$ws" "$at" 1
+}
+
+# theme vary <name> [<variation>|original]: the ones a theme or its draft could have,
+# or the draft in one of them (vary.jq).
+ed_vary() {
+  local pos=() base='' ws='' name to f
+  while (( $# )); do
+    case $1 in
+      --json) ED_JSON=1 ;;
+      --with-screens) ws=1 ;;
+      --base-rev) [[ ${2:-} =~ ^[0-9]+$ ]] || ed_fail 2 usage "--base-rev needs a number"; base=$2; shift ;;
+      -*) ed_fail 2 usage "$ED_USAGE" ;;
+      *) pos+=("$1") ;;
+    esac
+    shift
+  done
+  (( ${#pos[@]} == 1 || ${#pos[@]} == 2 )) || ed_fail 2 usage "$ED_USAGE"
+  name=${pos[0]} to=${pos[1]:-}
+  ED_JQ_MORE=vary.jq
+  if [[ -n $to ]]; then
+    ed_need_draft "$name"
+    ed_need_profile
+    ed_change "$name" "$base" --arg name "${to,,}" 'vary_draft($name; $P; $M; $C; $L)'
+    ED_JQ_MORE=
+    ed_changed "$name" "$ws" '[]'
+    return 0
+  fi
+  ed_need_profile
+  f=$(editor_draft_file "$name")
+  if [[ ! -f $f ]]; then
+    theme_exists "$name" || ed_fail 2 not-found "no theme and no draft called $name"
+    f=$TMP/ed-vary.json
+    ed_as_v3 "$name" '{}' >"$TMP/ed-v3.json"
+    jq --arg name "$name" '{name: $name, theme: .}' "$TMP/ed-v3.json" >"$f"
+  fi
+  ed_draft_edit "$TMP/ed-variations.json" --slurpfile ed_d "$f" \
+    '$ed_d[0] | {v: 1, name, rev: (.rev // 0), draft: has("rev"), variations: vary_list($P; $M; $C; $L)}'
+  if [[ -n $ED_JSON ]]; then jq -c . "$TMP/ed-variations.json"; return 0; fi
+  jq -r '.name as $n | .draft as $d
+    | (.variations[] | "\(if .current then "*" else " " end) \(.name | . + " " * (9 - length)) \(.palette | [.primary, .secondary, .accent] | join(" "))  \(.text)"),
+      (if (.variations | length) == 1 then "There are none: it has no colour to go by."
+       elif $d then "Try one: lumenaire theme vary \($n) <variation>, then lumenaire theme preview \($n)"
+       else "Try one: lumenaire theme duplicate \($n) <new name> --vary <variation>" end)' "$TMP/ed-variations.json"
 }
 
 ed_drafts() {
@@ -1226,7 +1298,7 @@ ed_revert() {
       [[ -f $sf ]] || ed_fail 2 not-found "theme $name is gone; discard the draft or save it"
       ed_draft_lock
       jq --slurpfile t "$sf" --arg sha "$(ed_sha "$sf")" --argjson now "$EPOCHSECONDS" \
-        '.theme = $t[0] | .base_sha256 = $sha | .rev = ((.rev // 0) + 1) | .updated = $now' "$f" >"$t"
+        '.theme = $t[0] | .base_sha256 = $sha | .rev = ((.rev // 0) + 1) | .updated = $now | del(.vary)' "$f" >"$t"
       ed_draft_write "$name" <"$t"
       ed_draft_unlock ;;
     duplicate)
@@ -1235,7 +1307,7 @@ ed_revert() {
         ed_fail 2 usage "$name was converted from a v2 theme; discard it and duplicate $from again"
       ed_draft_lock
       jq --slurpfile t "$THEME_DIR/$from/theme.json" --argjson now "$EPOCHSECONDS" \
-        '.theme = $t[0] | .rev = ((.rev // 0) + 1) | .updated = $now' "$f" >"$t"
+        '.theme = $t[0] | .rev = ((.rev // 0) + 1) | .updated = $now | del(.vary)' "$f" >"$t"
       ed_draft_write "$name" <"$t"
       ed_draft_unlock ;;
     *) ed_fail 2 usage "$name is a new theme: there is no saved version to go back to (theme discard $name drops it)" ;;
@@ -1647,6 +1719,7 @@ editor_cmd() {
       while (( $# )); do if [[ $1 == /* ]]; then a+=(--unset "$1"); else a+=("$1"); fi; shift; done
       ed_set "$n" "${a[@]}" ;;
     light) ed_light "$@" ;;
+    vary) ed_vary "$@" ;;
     drafts) ed_drafts "$@" ;;
     discard) ed_discard "$@" ;;
     revert) ed_revert "$@" ;;

@@ -178,6 +178,15 @@ FocusScope {
         editorUi = { previewOnOpen: true }
         showEditor()
     }
+    // The theme's variations, tried on a copy: the theme itself stays as it is.
+    function openVariations(name) {
+        if (!editorAvailable || !name || editBlockAll !== "") return
+        const names = themeNames(), n = title(name), issue = Format.nameIssue(n, names)
+        savedOffer = null
+        service.duplicateTheme(name, Format.slugify(issue && issue.fix ? issue.fix : n))
+        editorUi = { previewOnOpen: true, variationsOpen: true }
+        showEditor()
+    }
     function leavePage() {
         if (page === "wallpaper" && hasService) service.closeDesktop()
         if (page === "omarchy" && hasService) service.closeOmarchy()
@@ -276,6 +285,8 @@ FocusScope {
                 ? { key: "omarchy", label: "Use with " + title(omarchy.current), glyph: Icons.LINK, enabled: !service.omarchyBusy,
                     tip: "The case wears " + title(t.name) + " while\nOmarchy is on " + title(omarchy.current) } : null,
             { key: "duplicate", label: "Duplicate", glyph: Icons.DUPLICATE, enabled: editBlockAll === "", tip: editBlockAll === "" ? "" : Format.editBlockText(editBlockAll) },
+            { key: "variations", label: "Variations…", glyph: Icons.PALETTE, enabled: editBlockAll === "",
+              tip: editBlockAll === "" ? "Try the theme in a few related colours, on a copy" : Format.editBlockText(editBlockAll) },
             { key: "rename", label: "Rename…", glyph: Icons.RENAME, enabled: editorAvailable && !auto, tip: auto ? "Themes made from Omarchy keep their name; duplicate it instead." : "" },
             { key: "delete", label: "Delete…", glyph: Icons.DELETE, danger: true, enabled: editorAvailable }
         ].filter(it => it !== null)
@@ -289,6 +300,7 @@ FocusScope {
         else if (key === "wallpaper") openWallpaper(name)
         else if (key === "omarchy") service.mapOmarchy(name)
         else if (key === "duplicate") startNewTheme(name)
+        else if (key === "variations") openVariations(name)
         else if (key === "rename") askAbout(t, { kind: "rename", name: name })
         else if (key === "delete") askAbout(t, { kind: "delete", name: name })
     }

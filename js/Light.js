@@ -13,7 +13,7 @@
 const MOVING = "Moving light"
 const BUILT_IN = { fan: "Built into the fans", ring: "Built into the rings", strimer: "Built into the Strimers" }
 // The order the controls stand in, whatever order the engine names them.
-const SETTINGS = ["period", "speed", "brightness", "floor", "spread", "direction", "reverse", "span"]
+const SETTINGS = ["period", "speed", "brightness", "floor", "spread", "direction", "reverse", "blend", "span"]
 
 function isHex(v) { return typeof v === "string" && /^#?[0-9a-fA-F]{6}$/.test(v) }
 function norm(v) { return isHex(v) ? String(v).replace(/^#/, "").toLowerCase() : "" }
@@ -71,7 +71,7 @@ function brightnessText(v, range) { return stepWord(v, range, ["Dimmest", "Dim",
 
 function settingTitle(name) {
     return ({ period: "One round", speed: "Speed", brightness: "Brightness", floor: "How dark it gets", spread: "Across the case",
-              direction: "Direction", reverse: "Direction", span: "Runs" })[name] || title(name)
+              direction: "Direction", reverse: "Direction", blend: "Blend", span: "Runs" })[name] || title(name)
 }
 function settingText(name, value, range) {
     if (name === "period") return roundText(value)
@@ -101,11 +101,12 @@ function folds(slot) { return !!slot && !!slot.part && slot.kind === "effect" &&
 // The choices of a setting that isn't a slider: [{value, label, tooltip, icon}].
 function settingOptions(name, setting) {
     if (name === "reverse") return [{ value: "false", label: "", icon: "right", tooltip: "Forwards" }, { value: "true", label: "", icon: "left", tooltip: "Backwards" }]
-    const words = { across: "Across sticks", stick: "Each stick" }
+    const words = { across: "Across sticks", stick: "Each stick", straight: "Straight", wheel: "Round the wheel" }
+    const tips = { straight: "The shortest way; colours far apart meet in grey", wheel: "Through the colours between them, never through grey" }
     const o = (setting && setting.options) || (name === "direction" ? ["Clockwise", "CounterClockwise"] : [])
     return o.map(v => v === "Clockwise" ? { value: v, label: "", icon: "clockwise", tooltip: "Clockwise" }
         : v === "CounterClockwise" ? { value: v, label: "", icon: "anticlockwise", tooltip: "Anticlockwise" }
-        : { value: v, label: words[v] || modeTitle(v), icon: "", tooltip: "" })
+        : { value: v, label: words[v] || modeTitle(v), icon: "", tooltip: tips[v] || "" })
 }
 function isSlider(name) { return ["period", "speed", "brightness", "floor", "spread"].indexOf(name) >= 0 }
 
@@ -165,7 +166,7 @@ function compose(slot, limits, keep) {
     const v = slot.kind === "gradient" ? { gradient: cols } : slot.kind === "effect" ? { effect: slot.name } : { mode: slot.name }
     if (slot.kind !== "gradient" && cols.length && !(slot.kind === "effect" && slot.colours.source === "palette")) v.colors = cols
     const info = slot.kind === "effect" ? effectInfo(limits, slot.name) : null
-    const d = info && info.defaults ? info.defaults : slot.kind === "gradient" ? { reverse: false } : {}
+    const d = info && info.defaults ? info.defaults : slot.kind === "gradient" ? { reverse: false, blend: "straight" } : {}
     for (const k of SETTINGS) {
         const x = set(k)
         if (x === undefined || x === null) continue
@@ -237,12 +238,14 @@ function colourRange(slot) {
     return [number(c.min, 1), number(c.max, 1)]
 }
 // Nothing may flash, so every moving light has a shortest round: so many
-// seconds, and so many more per colour (`least`; before that, only a breath's).
+// seconds, and so many more per colour (`least`, or `least_wheel` for colours
+// that go round the wheel; before that, only a breath's).
 function shortestRound(slot, limits, count) {
     const p = slot && slot.settings ? slot.settings.period : null
     const lo = p && p.range ? Number(p.range[0]) : 0
     const e = slot && slot.kind === "effect" ? effectInfo(limits, slot.name) : null
-    const least = e && Array.isArray(e.least) ? e.least : e && e.name === "breathe" && limits.light ? [0, limits.light.breath] : [0, 0]
+    const b = slot && slot.settings ? slot.settings.blend : null
+    const least = e && b && b.value === "wheel" && Array.isArray(e.least_wheel) ? e.least_wheel : e && Array.isArray(e.least) ? e.least : e && e.name === "breathe" && limits.light ? [0, limits.light.breath] : [0, 0]
     return Math.max(lo, number(least[0], 0) + number(least[1], 0) * count)
 }
 function withColours(slot, list, limits) {
@@ -250,6 +253,16 @@ function withColours(slot, list, limits) {
     const p = slot.settings ? slot.settings.period : null
     const lo = shortestRound(slot, limits, list.length)
     if (p && Number(p.value) < lo) out.settings = { period: lo }
+    return out
+}
+// One setting changed. Another blend may need a longer round than the one the
+// theme spells out; where it says nothing, the engine sees to it.
+function withSetting(slot, name, value, limits) {
+    const out = { settings: { [name]: value } }
+    const p = slot && slot.settings ? slot.settings.period : null
+    if (name !== "blend" || !p || p.source === "default" || !slot.colours) return out
+    const lo = shortestRound(changed(slot, out), limits, slot.colours.value.length)
+    if (Number(p.value) < lo) out.settings.period = lo
     return out
 }
 

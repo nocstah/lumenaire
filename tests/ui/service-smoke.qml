@@ -5,7 +5,7 @@ import "Lights/js/Format.js" as Format
 
 // tests/ui/service-smoke.sh: the real Service.qml, its screen-editor API
 // (plan §5.4), its desktop wallpaper API (contract v1.4), its Omarchy pairing
-// API (v1.5) and its kinds of light (v1.6) driven step by step against
+// API (v1.5) and its kinds of light and variations (v1.6, v1.7) driven step by step against
 // tests/ui/fake-engine. Each step logs one "SMOKE" line the script checks.
 ShellRoot {
     id: t
@@ -67,9 +67,20 @@ ShellRoot {
                 s.revertEdits()
                 t.log("discard state=" + s.editorState); t.stage = 46
             } break
-            case 46: if (s.editor && s.editorState === "idle") {
-                // Closed at once: the choice still reaches the draft.
-                s.setLight("rings", "breathe", ""); s.closeEditor(true); t.stage = 7
+            // The theme in related colours: asked for when the page wants them,
+            // and of several picked quickly the last one counts.
+            case 46: if (s.editor && s.editorState === "idle") { s.wantVariations(true); t.log("variations available=" + s.variationsAvailable + " list=" + s.variations); t.stage = 47 } break
+            case 47: if (s.variations) {
+                t.log("variations n=" + s.variations.length + " first=" + s.variations[0].name)
+                s.setVariation("close"); s.setVariation("split"); s.setVariation("triad")
+                t.log("variation now=" + (s.lightNow || {}).choice + " queue=" + s.lightQueue.map(x => x.where + ":" + x.choice).join(",")); t.stage = 48
+            } break
+            case 48: if (!s.editPending) { t.log("variation in=" + s.editor.vary.name + " note=" + s.lightNote); s.setVariation("nope"); t.stage = 49 } break
+            case 49: if (!s.editPending) {
+                t.log("variation refused=" + JSON.stringify(s.lightNote) + " in=" + s.editor.vary.name)
+                // Closed at once: the choices still reach the draft.
+                s.setLight("rings", "breathe", ""); s.setVariation("night"); s.closeEditor(true)
+                t.log("variations closed=" + s.variations); t.stage = 7
             } break
             case 7: {
                 t.log("closed screensView=" + s.screensView + " state=" + s.screensState)

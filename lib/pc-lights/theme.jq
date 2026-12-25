@@ -17,7 +17,7 @@
 #   coverage_of($eff)  coverage_v2($T; $P)   the same summary from an already compiled EFF, of a v2 theme
 #   v2_projection($P)               the identity-check view of a v2 file or an EFF (migrate)
 #   moving_of($eff; $T)             the effect a compiled theme moves with, or null
-#   light_kind($kind)  light_fill($kind; $d; $mo)  light_least($effect; $k)   one lighting value (below)
+#   light_kind($kind)  light_fill($kind; $d; $mo)  light_least($effect; $k; $blend)   one lighting value (below)
 #   calibrate_hex($cls)             one colour through a calibration class (tests, tools)
 #   led_safe_hex                    the auto-theme LED treatment (hue kept, S = V = 1)
 #   role_kind  role_group  screen_roles($P)  models($M)
@@ -50,7 +50,7 @@ def led_safe_hex: if th_hex | not then . else
 # "_" keys and the non-colour fields are left alone.
 def th_map_hex(f): if type == "string" then (if th_hex then f else . end)
   elif type == "array" then map(th_map_hex(f))
-  elif type == "object" then with_entries(if (.key | startswith("_")) or (.key | IN("mode", "direction", "span", "speed", "brightness"))
+  elif type == "object" then with_entries(if (.key | startswith("_")) or (.key | IN("mode", "direction", "span", "speed", "brightness", "blend"))
                                            then . else .value |= th_map_hex(f) end)
   else . end;
 
@@ -149,6 +149,8 @@ def th_palette($T): ($T.palette // {}) as $p
 def th_dpal($pal): if $pal.led_safe == false then $pal
   else $pal + {primary: ($pal.primary | led_safe_hex), secondary: ($pal.secondary | led_safe_hex),
                accent: ($pal.accent | led_safe_hex)} end;
+# The same for a theme, and whether its accent is only the mix of the other two.
+def th_base($T): th_dpal(th_palette($T)) + (if ($T.palette // {}).accent == null then {mixed: true} else {} end);
 def th_derive($R; $kind; $d; $mo):
   if $kind == "fan" then {inner: $d.primary, outer: $d.secondary}
   elif $kind == "strimer" then {mode: ($mo.mode // "Drizzling"), colors: [$d.primary, $d.secondary, $d.accent, $d.primary, $d.secondary, $d.accent],
@@ -170,20 +172,24 @@ def th_nounder: if type == "object" then with_entries(select(.key | startswith("
 # The effects, their defaults and limits. effects.py has the same ones and
 # tests/theme/run.sh compares them: this copy is here so that listing or
 # checking a theme starts no Python. least: the shortest period, in seconds:
-# so many, and so many more per colour, so that nothing flashes.
-def light_limits: {colors: [2, 8], period: [8, 600], floor: [0, 1], spread: [0, 1], breath: 3};
+# so many, and so many more per colour, so that nothing flashes; least_wheel:
+# the same for colours that go round the wheel ("blend").
+def light_limits: {colors: [2, 8], period: [8, 600], floor: [0, 1], spread: [0, 1], breath: 3, blend: ["straight", "wheel"]};
 def light_effects: [
-  {name: "drift", text: "The colours slide slowly along every light.", defaults: {period: 60, floor: 1, spread: 0.5, reverse: false}, least: [2, 1]},
-  {name: "breathe", text: "The light breathes, and moves to the next colour at each low point.", defaults: {period: 24, floor: 0.45, spread: 0.5, reverse: false}, least: [0, 3]},
-  {name: "aurora", text: "Slow curtains of colour cross, brighten and fade.", defaults: {period: 40, floor: 0.5, spread: 0.5, reverse: false}, least: [7, 1]},
-  {name: "ember", text: "Every spot glows and dims on its own, like coals.", defaults: {period: 20, floor: 0.35, spread: 0.5, reverse: false}, least: [18, 0]},
-  {name: "rain", text: "Soft drops light up here and there on a dim base, and fade.", defaults: {period: 14, floor: 0.25, spread: 0.5, reverse: false}, least: [11, 1]} ];
+  {name: "drift", text: "The colours slide slowly along every light.", defaults: {period: 60, floor: 1, spread: 0.5, reverse: false, blend: "straight"}, least: [2, 1], least_wheel: [0, 3]},
+  {name: "breathe", text: "The light breathes, and moves to the next colour at each low point.", defaults: {period: 24, floor: 0.45, spread: 0.5, reverse: false, blend: "straight"}, least: [0, 3], least_wheel: [0, 7]},
+  {name: "aurora", text: "Slow curtains of colour cross, brighten and fade.", defaults: {period: 40, floor: 0.5, spread: 0.5, reverse: false, blend: "straight"}, least: [7, 1], least_wheel: [34, 2]},
+  {name: "ember", text: "Every spot glows and dims on its own, like coals.", defaults: {period: 20, floor: 0.35, spread: 0.5, reverse: false, blend: "straight"}, least: [18, 0], least_wheel: [34, 2]},
+  {name: "rain", text: "Soft drops light up here and there on a dim base, and fade.", defaults: {period: 14, floor: 0.25, spread: 0.5, reverse: false, blend: "straight"}, least: [11, 1], least_wheel: [13, 2]},
+  {name: "sea", text: "Waves roll through each other: the first colour lies in the troughs, the last on the crests.", defaults: {period: 30, floor: 0.3, spread: 0.5, reverse: false, blend: "straight"}, least: [0, 6], least_wheel: [0, 10]} ];
 # The groups a scene can cover; the GPU, the board and peripherals keep the palette.
 def light_groups: ["fans", "strimers", "rings", "ram"];
 def light_defaults($name): (light_effects | map(select(.name == $name))[0].defaults) // {};
-# The shortest period of an effect with $k colours.
-def light_least($name; $k): (light_effects | map(select(.name == $name))[0].least // [0, 0]) as [$a, $b]
+# The shortest period of an effect with $k colours, blended as $blend says.
+def light_least($name; $k; $blend): (light_effects | map(select(.name == $name))[0] | if $blend == "wheel" then .least_wheel else .least end // [0, 0]) as [$a, $b]
   | [light_limits.period[0], $a + $b * $k] | max;
+# "straight" is what no word means, so only the other one is ever written down.
+def light_blend: if .blend == "wheel" then {blend} else {} end;
 # A list of colours as a mode that takes $lo to $hi of them gets it.
 def light_fit($lo; $hi): . as $c | ($c | length) as $n
   | if $n == 0 then . elif $n > $hi then $c[:$hi] elif $n < $lo then [range($lo) | $c[. % $n]] else . end;
@@ -201,16 +207,19 @@ def th_new($kind): light_kind($kind) as $x
     elif $kind == "strimer" then $x | IN("colour", "effect", "gradient", "strands")
     elif $kind == "ram" then $x == "effect"
     else false end;
+# The palette as an effect's colours. An accent the theme leaves out is the mix
+# of the other two, the very grey that going round the wheel is there to avoid.
+def light_palette($d): if .blend == "wheel" and $d.mixed == true then [$d.primary, $d.secondary] else [$d.primary, $d.accent, $d.secondary] end;
 # One value (one bar of a fan) with nothing left out: the palette's colours
 # ($d), the theme's motion ($mo) and the effect's own defaults.
 def light_fill($kind; $d; $mo): light_kind($kind) as $x
   | def tempo: {speed: (.speed // $mo.speed // 2), direction: (.direction // $mo.direction // "Clockwise")}
       + (if .brightness != null then {brightness} else {} end);
     if $x == "effect" then
-      light_defaults(.effect) as $df | (.colors // [$d.primary, $d.accent, $d.secondary]) as $c
-      | {effect, colors: $c, period: ([.period // $df.period, light_least(.effect; $c | length)] | max), floor: (.floor // $df.floor),
-         spread: (.spread // $df.spread), reverse: (.reverse == true)}
-    elif $x == "gradient" and $kind != "ram" and $kind != "gpu" then {gradient, reverse: (.reverse == true)}
+      light_defaults(.effect) as $df | (.colors // light_palette($d)) as $c
+      | {effect, colors: $c, period: ([.period // $df.period, light_least(.effect; $c | length; .blend)] | max), floor: (.floor // $df.floor),
+         spread: (.spread // $df.spread), reverse: (.reverse == true)} + light_blend
+    elif $x == "gradient" and $kind != "ram" and $kind != "gpu" then {gradient, reverse: (.reverse == true)} + light_blend
     elif $x == "mode" and ($kind == "fan" or $kind == "ring") then {mode, colors: (.colors // [$d.primary, $d.accent, $d.secondary])} + tempo
     elif $x == "strands" then {strands: [.strands[] | {mode, colors: (.colors // [$d.primary, $d.accent, $d.secondary])} + tempo]}
     else . end;
@@ -232,14 +241,14 @@ def light_plain($kind; $mo): light_kind($kind) as $x
 # What effects.py draws for a filled value: one entry of _paint, or nothing.
 def light_paint($part; $offset): def low: map(ltrimstr("#") | ascii_downcase);
   if type != "object" then empty
-  elif .effect != null then {part: $part, kind: "loop", effect, colors: (.colors | low), period, floor, spread, reverse, offset: $offset}
+  elif .effect != null then {part: $part, kind: "loop", effect, colors: (.colors | low), period, floor, spread, reverse, offset: $offset} + light_blend
   elif .gradient != null then {part: $part, kind: "gradient", effect: null, colors: (.gradient | low), period: null, floor: null, spread: null,
-                               reverse, offset: $offset}
+                               reverse, offset: $offset} + light_blend
   else empty end;
 
 # The scene: one effect for every role in its reach that the theme doesn't set itself.
 def scene_value: if (.scene | type) == "object" and .scene.effect != null
-  then .scene | {effect, colors, period, floor, spread, reverse} | with_entries(select(.value != null)) else null end;
+  then .scene | {effect, colors, period, floor, spread, reverse, blend} | with_entries(select(.value != null)) else null end;
 def scene_covers($T): . as $R | ($R | role_kind | IN("fan", "strimer", "ring", "ram"))
   and any(($T.scene.roles // light_groups)[]; . == $R or . == ($R | role_group));
 # {role: 0..1}: where each light the effects can reach is in the case, so that a
@@ -319,7 +328,7 @@ def th_cal_classes($P; $C): ($P.calibration // {}) as $c
   | (if $c.preset != null then ($C[$c.preset].classes // {}) else {} end) * ($c.classes // {});
 def compile($T; $P; $M; $C):
   if ($T.v // 2) != 3 then $T else
-  ($P // {}) as $P | models($M) as $MM | th_palette($T) as $pal | th_dpal($pal) as $d | ($T.motion // {}) as $mo
+  ($P // {}) as $P | models($M) as $MM | th_palette($T) as $pal | th_base($T) as $d | ($T.motion // {}) as $mo
   | (($P.calibration.enabled // false) == true and ($T.led.calibrated_for // null) != ($P.machine.name // null)) as $cal
   | th_cal_classes($P; $C) as $classes | light_offsets($P) as $offset
   | def cal($cls): if $cal then th_map_hex(calibrate_hex($classes[$cls])) else . end;

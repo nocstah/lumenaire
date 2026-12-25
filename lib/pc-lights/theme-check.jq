@@ -19,7 +19,7 @@
 #   light_modes($L; $kind)          what is built into a kind of light
 
 # ---- what a light can be ----------------------------------------------------------
-def light_gradient: {text: "A still blend of colours, LED by LED.", defaults: {reverse: false}};
+def light_gradient: {text: "A still blend of colours, LED by LED.", defaults: {reverse: false, blend: "straight"}};
 def light_directions: ["Clockwise", "CounterClockwise", "Up", "Down", "Spread", "Gather"];
 # {mode: {min_colors, max_colors, speed, directions, per_fan?}} for a role kind
 # from lianli-modes.json. A whole cable also takes the modes of its strands:
@@ -54,7 +54,7 @@ def light_fitted($L; $kind; $fam):
   elif $kind == "strimer" then .strimers |= (if .strands then .strands[] |= fit($L.strand // {}) else fit(light_modes($L; "strimer")) end)
   else . end;
 def light_paintshow: "\(.effect // "gradient") \(.colors | join(","))"
-  + (if .kind == "loop" then " period \(.period) floor \(.floor) spread \(.spread)" else "" end) + (if .reverse then " reverse" else "" end);
+  + (if .kind == "loop" then " period \(.period) floor \(.floor) spread \(.spread)" else "" end) + (if .reverse then " reverse" else "" end) + (if .blend then " blend \(.blend)" else "" end);
 # What a role shows under a compiled theme, in words.
 def light_showrole($eff; $R; $L; $fam): ($R | role_kind) as $k
   | (($eff._paint // {})[$R] // []) as $pt | ($eff._roles[$R]) as $r
@@ -90,9 +90,9 @@ def th_int($lo; $hi): type == "number" and . == floor and . >= $lo and . <= $hi;
 def th_or: if length < 2 then .[0] else "\(.[:-1] | join(", ")) or \(.[-1])" end;
 # One effect or gradient value. effects.py's check() says the same in the same
 # words; tests/theme/run.sh compares the two.
-def effect_problems($w; $scene): (["effect", "colors", "period", "floor", "spread", "reverse"] + (if $scene then ["roles"] else [] end)) as $ek
+def effect_problems($w; $scene): (["effect", "colors", "period", "floor", "spread", "reverse", "blend"] + (if $scene then ["roles"] else [] end)) as $ek
   | if type != "object" or ((has("effect") or (has("gradient") and ($scene | not))) | not)
-    then "\($w) must be an object {\($ek | join(", "))}\(if $scene then "" else " or {gradient, reverse}" end)"
+    then "\($w) must be an object {\($ek | join(", "))}\(if $scene then "" else " or {gradient, reverse, blend}" end)"
     else has("gradient") as $g | light_limits as $l
       # One colour can breathe; every other effect moves between two or more.
       | def colours($k): (if .effect == "breathe" and $k == "colors" then 1 else $l.colors[0] end) as $lo
@@ -109,10 +109,11 @@ def effect_problems($w; $scene): (["effect", "colors", "period", "floor", "sprea
                   else .[] | select((type == "string" and (IN(light_groups[]) or (role_kind | IN("fan", "strimer", "ring")))) | not)
                     | "\($w).roles: \(tojson) is not a light an effect can reach (\(light_groups | join(", ")), or a role such as fans.side)" end
               else empty end) end),
-        (if $g then ["gradient", "reverse"] else $ek end) as $keys
+        (if $g then ["gradient", "reverse", "blend"] else $ek end) as $keys
         | (keys_unsorted[] | select((startswith("_") or IN($keys[], "effect", "gradient")) | not)
            | "\($w).\(.) is not a key of \(if $g then "a gradient" else "an effect" end) (\($keys | join(", ")))"),
-          th_chk(.reverse == null or (.reverse | type == "boolean"); "\($w).reverse must be true or false") end;
+          th_chk(.reverse == null or (.reverse | type == "boolean"); "\($w).reverse must be true or false"),
+          th_chk(.blend == null or (.blend | IN($l.blend[])); "\($w).blend must be \($l.blend | th_or)") end;
 
 # $modes: lianli-modes.json with .known, every RgbMode's name in one text (and
 # strict: true for a draft), or only that text. $P says which devices are here:
@@ -245,7 +246,7 @@ def draft_problems($L; $P; $base): (if $base == null then [] else $base | v3_str
 def light_needs_two: {ring: ["Runway", "Tide", "Paint", "River"], fan: ["Render", "Paint", "CoverCycle"], strand: ["Paint"],
   strimer: ["Paint", "ColorTransfer", "CrossOver", "Parallel", "River", "Transformation", "Runway", "Tide"]};
 def v3_notes($L; $P): . as $T | ($P // {}) as $P
-  | (try th_dpal(th_palette($T)) catch {primary: "ffffff", secondary: "ffffff", accent: "ffffff"}) as $d | ($T.motion | objects // {}) as $mo
+  | (try th_base($T) catch {primary: "ffffff", secondary: "ffffff", accent: "ffffff"}) as $d | ($T.motion | objects // {}) as $mo
   # Every light the theme writes, by the name it has in a message.
   | def lights: ($T.scene | objects | {w: "scene", k: "ram", v: .}),
       (($T.roles | objects // {}) | to_entries[] | select(.key | startswith("_") | not) | "roles.\(.key)" as $w | (.key | th_group_kind // role_kind) as $k
@@ -256,8 +257,8 @@ def v3_notes($L; $P): . as $T | ($P // {}) as $P
     def secs: . * 10 | round / 10 | "\(.) s";
     [ v3_strict_only($L; $P)[],
       (lights | select(.v.effect != null and (.v.period | type) == "number" and (.v | [effect_problems("x"; true)] == [])) | .w as $w
-        | .v | light_least(.effect; .colors // [1, 2, 3] | length) as $least | select(.period < $least)
-        | "\($w).period: \(.period | secs) is too short for \(.effect) with \(.colors // [1, 2, 3] | length) colours: a round takes \($least | secs), or it would flash"),
+        | .v | (.colors // light_palette($d) | length) as $n | light_least(.effect; $n; .blend) as $least | select(.period < $least)
+        | "\($w).period: \(.period | secs) is too short for \(.effect) with \($n) colours\(if .blend == "wheel" then " round the wheel" else "" end): a round takes \($least | secs), or it would flash"),
       (lights | select((.v.mode | type) == "string" and (.v.colors | type) == "array" and (.v.colors | map(tostring | ltrimstr("#") | ascii_downcase) | unique | length) == 1)
         | select(.v.mode as $m | any(light_needs_two[.k][]?; . == $m)) | "\(.w).mode: \(.v.mode) stands still in one colour; give it two or more"),
       ($T.scene | objects | .roles | arrays | .[] | strings | . as $R

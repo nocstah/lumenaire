@@ -21,7 +21,7 @@ case "$1 $2" in
   # What the case is up to is a word in a file next to the log: "night" (the
   # night theme over the day theme), "queued" (an apply of Abyss is coming),
   # "no-lianli" (a PC without that gear: no daemon notice above the others).
-  "status --json") jq -c --arg m "$(cat "${LOG%/*}/map" 2>/dev/null || echo sakura)" --arg case "$(cat "${LOG%/*}/case" 2>/dev/null)" '.status | .v_minor = 6 | .ts = (now | floor) | .profile = {state:"ok", machine:"x", screens: 7, backends:{}, groups:["fans"], pump_device: null} | .drafts = [] | .media = {running:0, jobs:[]}
+  "status --json") jq -c --arg m "$(cat "${LOG%/*}/map" 2>/dev/null || echo sakura)" --arg case "$(cat "${LOG%/*}/case" 2>/dev/null)" '.status | .v_minor = 7 | .ts = (now | floor) | .profile = {state:"ok", machine:"x", screens: 7, backends:{}, groups:["fans"], pump_device: null} | .drafts = [] | .media = {running:0, jobs:[]}
                           | .desktop = {available: true, theme: "sakura", settings: {animated: true, pause_while_active: true, resume_after_idle: 5, while_active: "freeze"}, playing: true, at: 1790231170}
                           | .omarchy = {current: "sakura-ink-pagoda", requested: "sakura-ink-pagoda", generating: false, bundled: false, agent: true}
                               + (if $m == "" then {maps_to: "omarchy-sakura-ink-pagoda", mapping: "default-auto", source: "auto", paired: false}
@@ -86,6 +86,11 @@ case "$1 $2" in
   "theme light")
     if [[ $5 == nope ]]; then echo '{"error":"usage","message":"fans can'"'"'t show \"nope\""}'; exit 2; fi
     jq -c --arg c "$5" '.screens.editable = true | .mode = "edit" | .notes = (if $c == "Meteor" then ["The outer bar changed too: a fan can'"'"'t show an effect built into it beside a painted one."] else [] end)' "$FX/editor.sakura.json" ;;
+  # The theme in related colours: without a name the list, with one the draft in it.
+  "theme vary")
+    if [[ ${4:-} == --json ]]; then jq -c . "$FX/variations.sakura.json"; exit; fi
+    if [[ $4 == nope ]]; then echo '{"error":"there is no variation \"nope\"","code":"usage"}'; exit 2; fi
+    jq -c --arg n "$4" '.screens.editable = true | .mode = "edit" | .vary = {name: $n}' "$FX/editor.sakura.json" ;;
   "theme media") view | jq -c '. + {notes: ["Rotation turned off: pictures can'"'"'t take turns."]}' ;;
   "theme preview") echo '{"ok":true}' ;;
   "media jobs") jq -c '{v:1, running:1, jobs:[.]}' "$FX/media.job.running.json" ;;

@@ -99,7 +99,7 @@ PROFILE = os.path.join(STATE, "profile.json")
 OMARCHY_DIRS = [os.path.join(HOME, ".config/omarchy/themes"),
                 os.path.join(os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy", "themes")]
 OMARCHY_MAP = os.path.join(STATE, "omarchy-map.json")
-EFFECTS = ("drift", "breathe", "aurora", "ember", "rain")   # light_effects in theme.jq
+EFFECTS = ("drift", "breathe", "aurora", "ember", "rain", "sea")   # light_effects in theme.jq
 TRASH = os.path.join(HOME, ".cache/pc-lights/trash")
 # The 8.8" template font: the one the hand-made themes ship if there is one, else the
 # closest condensed bold sans fontconfig finds (copied under the same name).
@@ -1646,6 +1646,12 @@ def contact_sheet(keep_a, keep_b, keep_p, banner, out):
     sheet.save(out, quality=85)
 
 
+def in_grey(a, b):
+    """Whether two colours are so far apart that halfway between them is grey."""
+    a, b = h2rgb(a), h2rgb(b)
+    return min((x + y) / 2 for x, y in zip(a, b)) - (min(a) + min(b)) / 2 > 50
+
+
 def v3_theme(light, c, about, scene=None):
     """The v3 layout (docs/THEMES.md): a palette plus the same lighting as explicit roles,
     so the look doesn't depend on the engine's palette derivation. With moving light, the
@@ -1663,7 +1669,7 @@ def v3_theme(light, c, about, scene=None):
         "palette": {"primary": c["primary"], "secondary": c["secondary"], "accent": c["primary"],
                     "alert": light["alert"]["color"]},
         "motion": {k: light["strimers"][k] for k in ("mode", "speed", "direction")},
-        **({"scene": {"effect": scene}} if scene else {}),
+        **({"scene": {"effect": scene, **({"blend": "wheel"} if in_grey(c["primary"], c["secondary"]) else {})}} if scene else {}),
         "roles": roles,
         "alert": light["alert"],
     }

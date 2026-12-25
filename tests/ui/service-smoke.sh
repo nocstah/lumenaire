@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The real Service.qml's screen-editor API (plan §5.4), desktop wallpaper API
-# (contract v1.4), Omarchy pairing API (v1.5) and kinds of light (v1.6)
-# against a canned engine.
+# (contract v1.4), Omarchy pairing API (v1.5), kinds of light (v1.6)
+# and variations (v1.7) against a canned engine.
 #
 #   tests/ui/service-smoke.sh
 #
@@ -22,6 +22,7 @@
 # a kind of light after the edits made before it, the last pick for a part and
 # for the automatic themes the only one sent, a refusal as one line, and
 # neither lost when the page closes; a Save waiting for a refused light is off;
+# the theme's variations asked for once, only the last one picked sent;
 # an edit that can't be kept is taken back, says so until the next one lands,
 # and stops a waiting Save too; Discard opens the theme again without closing.
 set -euo pipefail
@@ -48,7 +49,7 @@ want() {   # want <file> <fixed string>
   checks=$((checks + 1))
   grep -qF -- "$2" "$1" || { fails=$((fails + 1)); echo "FAIL: no \"$2\" in $(basename "$1")"; }
 }
-for line in 'SMOKE ready v_minor=6' 'SMOKE view roles=7 editable=true state=idle' 'SMOKE list items=7' \
+for line in 'SMOKE ready v_minor=7' 'SMOKE view roles=7 editable=true state=idle' 'SMOKE list items=7' \
             'SMOKE frame for=/x/planet37.mp4 src=1920x1080' 'SMOKE job j-1790000400123-4821 state=encoding thumb=/t.webp' \
             "\"text\":\"Rotation turned off: pictures can't take turns.\"" 'SMOKE cancelled jobFor=null' \
             'SMOKE light queue=fans:ember,scene:drift pending=true' 'SMOKE light done note=null state=idle' \
@@ -57,6 +58,10 @@ for line in 'SMOKE ready v_minor=6' 'SMOKE view roles=7 editable=true state=idle
             'SMOKE edit waiting=true note=null primary=bad000' \
             "SMOKE edit failed error=A change didn't go through, so nothing is saved yet. detail=could not write the draft of sakura-2. waiting=false primary=ffd0e6" \
             'SMOKE edit landed error="" detail=""' 'SMOKE discard state=opening' 'SMOKE light save waiting=true' \
+            'SMOKE variations available=true list=null' 'SMOKE variations n=8 first=original' \
+            'SMOKE variation now=close queue=variation:triad' 'SMOKE variation in=triad note=null' \
+            'SMOKE variation refused={"where":"variation","text":"That variation didn'"'"'t go through.","level":"urgent"' \
+            'SMOKE variations closed=null' \
             'SMOKE closed screensView=null state=closed' \
             'SMOKE desktop available=true home=sakura stub=null' \
             'SMOKE desktop view theme=hellfire has_animated=null pause=true line=Applies when Hellfire is on' \
@@ -78,7 +83,7 @@ for line in 'SMOKE ready v_minor=6' 'SMOKE view roles=7 editable=true state=idle
             'SMOKE omarchy bundled error="" caution=true done=Sakura is in Sakura Ink Pagoda now. It names a sensor of this PC: remove that before you share the theme.' \
             'SMOKE omarchy added={"sakura-ink-pagoda":"sakura"} done=null' \
             'SMOKE omarchy unmapped how=Made from its colours to=""' 'SMOKE omarchy design=true' \
-            'SMOKE omarchy scene=off effects=5 drift=true aurora=true shown=aurora' 'SMOKE omarchy scene settled=aurora again=false error=""' \
+            'SMOKE omarchy scene=off effects=6 drift=true aurora=true shown=aurora' 'SMOKE omarchy scene settled=aurora again=false error=""' \
             "SMOKE omarchy scene back=aurora error=That couldn't be saved." \
             'SMOKE omarchy closed entry=null detail=null' 'SMOKE DONE'; do
   want "$w/out.log" "$line"
@@ -107,7 +112,12 @@ calls=(
   'theme set sakura-2 --patch-json [{"op":"add","path":"/palette/primary","value":"bad000"}] --base-rev 3 --json'
   'theme set sakura-2 --patch-json [{"op":"add","path":"/palette/primary","value":"00ff00"}] --base-rev 3 --json'
   'theme edit sakura-2 --fresh --json'
+  'theme vary sakura-2 --json'
+  'theme vary sakura-2 close --json'
+  'theme vary sakura-2 triad --json'
+  'theme vary sakura-2 nope --json'
   'theme light sakura-2 rings breathe --json'
+  'theme vary sakura-2 night --json'
   'desktop --theme hellfire --json'
   'desktop set --theme hellfire pause false'
   'desktop set --theme hellfire resume 10'

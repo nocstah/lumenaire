@@ -15,7 +15,7 @@ import "../../js/Look.js" as Look
 // strip is scrolled out of sight or motion is reduced (it holds still then).
 Item {
     id: root
-    property var light: null                 // {effect, colors, floor, spread, reverse} or {gradient, reverse, closed}
+    property var light: null                 // {effect, colors, floor, spread, reverse, blend} or {gradient, reverse, closed, blend}
     property real period: 40
     property var offsets: [0]
     property bool playing: true              // the panel is open
@@ -47,8 +47,8 @@ Item {
         for (let r = 0; r < runs; r++) {
             const size = Math.floor(n * (r + 1) / runs) - at
             const colours = moving
-                ? Effects.strip({ effect: l.effect, colors: l.colors, floor: l.floor, spread: l.spread, reverse: l.reverse, offset: offsets[r] }, size, phase)
-                : Effects.gradient(l.gradient, size, l.closed === true, l.reverse === true)
+                ? Effects.strip({ effect: l.effect, colors: l.colors, floor: l.floor, spread: l.spread, reverse: l.reverse, blend: l.blend, offset: offsets[r] }, size, phase)
+                : Effects.gradient(l.gradient, size, l.closed === true, l.reverse === true, l.blend)
             for (let i = 0; i < size; i++) dots.itemAt(at + i).lamp = colours[i]
             at += size
         }

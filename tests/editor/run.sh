@@ -280,12 +280,12 @@ lit "a new theme: every light follows the palette, each fan bar its own colour" 
   and role("ram").light.choices == {effects: true, gradient: true, modes: null, strands: false} and (slots("ram")[0] | .kind == "gradient" and .settings == {})
   and role("strimer.gpu").light.choices.strands and role("fans.side").light.choices.modes == "fan" and (role("gpu") | has("light") | not)'
 lit "no scene: what it could be, what would follow" '.scene == {path: "/scene", set: false, effect: null, colours: (.scene.colours), settings: {}, roles: null, covers: [], own: []} and .scene.colours.path == "/scene/colors" and (.scene.colours.value | length) == 3 and .scene.colours.max == 8'
-lit "limits: the effects, their limits and the modes of \"effects --json\"" '(.limits.effects | map(.name)) == ["drift", "breathe", "aurora", "ember", "rain"] and .limits.light.period == [8, 600] and (.limits.modes | map_values(length)) == {fan: 30, ring: 20, strimer: 35, strand: 7} and (.limits.strimer_modes | length) > 90'
+lit "limits: the effects, their limits and the modes of \"effects --json\"" '(.limits.effects | map(.name)) == ["drift", "breathe", "aurora", "ember", "rain", "sea"] and .limits.light.period == [8, 600] and (.limits.modes | map_values(length)) == {fan: 30, ring: 20, strimer: 35, strand: 7} and (.limits.strimer_modes | length) > 90'
 run th light lit scene drift --json
 rcis "theme light scene drift: exit 0" 0
 lit "the scene drives every light it reaches; the draft holds one line" '.theme.scene == {effect: "drift"} and .notes == [] and .rev == 2 and .problems == [] and (.theme | has("roles") | not)
   and .scene.effect == "drift" and .scene.covers == ["fans.side", "fans.bottom", "fans.top", "strimer.atx24", "strimer.gpu", "pump.ring", "screen.main.ring", "ram"] and .scene.own == []
-  and (.scene.settings | map_values([.path, .value, .source, .range])) == {period: ["/scene/period", 60, "default", [8, 600]], floor: ["/scene/floor", 1, "default", [0, 1]], spread: ["/scene/spread", 0.5, "default", [0, 1]], reverse: ["/scene/reverse", false, "default", null]}
+  and (.scene.settings | map_values([.path, .value, .source, .range])) == {period: ["/scene/period", 60, "default", [8, 600]], floor: ["/scene/floor", 1, "default", [0, 1]], spread: ["/scene/spread", 0.5, "default", [0, 1]], reverse: ["/scene/reverse", false, "default", null], blend: ["/scene/blend", "straight", "default", null]}
   and (role("fans.side") | .source == "scene" and .form == "light" and .fields == {} and .editable) and (slots("fans.side") | length == 1 and .[0].slot == "all" and .[0].kind == "effect" and .[0].name == "drift" and .[0].source_path == "/scene" and .[0].path == "/roles/fans.side" and .[0].settings.period.path == "/roles/fans.side/period")
   and ([slots("fans.side", "strimer.gpu", "ram")[0].offset] | . == sort and (unique | length) == 3) and (.groups[0].light.slots[0].name == "drift") and role("gpu").source == "palette"'
 run th set lit /scene/period 90 /scene/colors '["ff0000", "0000FF"]' /scene/roles '["fans", "ram"]' --json
@@ -388,7 +388,7 @@ out=$(ej --slurpfile l "$LIB/lianli-modes.json" --arg known "$MODES" '($l[0] + {
   | [ $base, $base + {scene: {effect: "breathe", colors: ["ff0000", "00ff00", "0000ff", "ffff00"], period: 12, roles: ["fans", "ram"]}},
       $base + {roles: {fans: {inner: "ff0000", outer: "0000ff"}, "fans.side": {outer: {mode: "Meteor"}}, strimers: {mode: "Drizzling", colors: ["ff0000", "00ff00", "0000ff", "ff0000", "00ff00", "0000ff"], speed: 3}, rings: "ff00ff", ram: {gradient: ["ff0000", "0000ff"], span: "stick"}}},
       $base + {scene: {effect: "aurora"}, roles: {fans: {mode: "Runway", brightness: 1}, "fans.side": {inner: {mode: "Wave", colors: ["ff0000"], speed: 4}, outer: "123456"}, "fans.top": ["ff0000", "00ff00"], strimers: {strands: [{mode: "Wave"}, {mode: "Static", colors: ["ff0000"]}]}, "strimer.gpu": {speed: 1}, "pump.ring": {effect: "breathe", period: 9}, ram: {effect: "rain"}}} ] as $themes
-  | ["colour", "gradient", "drift", "breathe", "rain"] as $all
+  | ["colour", "gradient", "drift", "breathe", "rain", "sea"] as $all
   | [ range($themes | length) as $i | $themes[$i] as $t | ("fans", "fans.side", "strimers", "strimer.gpu", "rings", "pump.ring", "ram", "scene") as $w
       | ($w | (th_group_kind // role_kind)) as $k
       | (if $w == "scene" then ["drift", "breathe"] else $all + {fan: ["Static", "Meteor", "Tide"], strimer: ["strands", "Wave", "Static", "Endless", "Meteor"], ring: ["Runway", "Tide", "Rainbow"], ram: []}[$k] end + ["off"])[] as $c
@@ -400,6 +400,63 @@ out=$(ej --slurpfile l "$LIB/lianli-modes.json" --arg known "$MODES" '($l[0] + {
            | select(($v | if type == "string" then "colour" elif .strands then "strands" else .effect // .mode // "gradient" end) != $c) | [$i, $w, $c, $b, $v] end),
         1 ] | {tried: (map(select(. == 1)) | length), wrong: map(select(. != 1))}' 2>&1)
 jc "theme light, $(jq -r .tried <<<"$out" 2>/dev/null) ways: always valid, always the light asked for" '.tried > 400 and .wrong == []'
+
+echo "# theme vary: the theme in a few related colours"
+lights() { jq -cS '.theme | {palette, roles, scene, motion}' "$C/drafts/$1.json"; }
+drafts() { find "$C/drafts" -type f | sort | tr '\n' ' '; }
+was="$(sha "$TD/aurora/theme.json") $(drafts)"
+run th vary aurora --json
+jc "a saved theme: its variations, the original first and marked" '.v == 1 and .name == "aurora" and .draft == false and .rev == 0
+  and (.variations | map(.name)) == ["original", "close", "opposite", "split", "single", "swapped", "night"] and (.variations | map(.current)) == [true, false, false, false, false, false, false]
+  and all(.variations[]; (.title | length > 0) and (.text | length > 0) and (.colors | length > 1 and all(.[]; test("^[0-9a-f]{6}$"))) and (.palette | has("primary")))
+  and (.variations | map(.colors) | unique | length) == 7'
+if [[ $was == "$(sha "$TD/aurora/theme.json") $(drafts)" ]]; then ok "listing them changes nothing"; else bad "listing them changes nothing"; fi
+run th vary aurora
+if [[ $rc == 0 && $out == "* original "* && $out == *$'\n'"  night "* && $out == *"theme duplicate aurora <new name> --vary <variation>"* ]]; then ok "in words: one a line, and what to type"; else bad "theme vary in words" "$out"; fi
+run th vary sakura2 --json; jc "a v2 theme has them too, and stays v2" '.variations | length > 4'
+if [[ $(jq '.v // 2' "$TD/sakura2/theme.json") == 2 ]]; then ok "... the file isn't converted"; else bad "... the file isn't converted"; fi
+run th vary nope --json; rcis "no such theme: 2 not-found" 2 not-found
+run th vary aurora split --json; rcis "a variation needs a draft: 2 not-found" 2 not-found
+
+th duplicate aurora vary1 >/dev/null; first=$(lights vary1)
+main=$(jq -r .theme.palette.primary "$C/drafts/vary1.json")
+run th vary vary1 triad --json; rcis "aurora is three-way already, so that one isn't offered: 2 usage" 2 usage
+run th vary vary1 split --json
+jc "a draft in one of them: said in the view, and nothing wrong with it" '.vary == {name: "split"} and .rev == 2 and .dirty and .problems == []'
+wrong='' all=$(jq -r '.variations[1:][].name' <(th vary vary1 --json))
+for l in $all; do
+  one=$(th vary vary1 "$l" --json) || wrong+=" $l:refused"
+  jq -e --arg l "$l" --arg m "$main" '.problems == [] and .vary.name == $l and (IN($l; "swapped") or .theme.palette.primary == $m or ($l == "night"))' >/dev/null <<<"$one" || wrong+=" $l"
+  lights vary1 >"$T/vary.$l"
+done
+for l in $(tac <<<"$all"); do th vary vary1 "$l" >/dev/null; [[ $(lights vary1) == "$(<"$T/vary.$l")" ]] || wrong+=" $l:adds-up"; done
+if [[ -z $wrong ]]; then ok "each one valid, on the theme's own main colour, and the same whatever came before it"; else bad "the variations" "$wrong"; fi
+run th vary vary1 original --json
+if [[ $(lights vary1) == "$first" ]]; then ok "original: the lights as they were, byte for byte"; else bad "original" "$first $(lights vary1)"; fi
+jc "... and the view says so" '.vary == {name: "original"}'
+th vary vary1 split >/dev/null; th set vary1 /palette/accent ff0000 >/dev/null; run th show vary1 --json
+jc "changed by hand since: none of them any more" '.vary == {name: null}'
+run th vary vary1 --json; jc "... and the next ones are made from the change" 'all(.variations[]; .current | not) and (.variations | length) > 4'
+th vary vary1 single >/dev/null; th vary vary1 original >/dev/null
+if [[ $(lights vary1) == "$first" ]]; then ok "original still goes back to before the first one"; else bad "original after an edit" "$(lights vary1)"; fi
+th light vary1 scene aurora >/dev/null
+run th vary vary1 night --json
+jc "night: dimmer, and what moves is slower" '.problems == [] and .theme.scene.effect == "aurora" and .theme.scene.period > 40'
+run th revert vary1 --json; run th show vary1 --json; jc "reverted: no variation to speak of" '.vary == null'
+rev=$(jq .rev "$C/drafts/vary1.json")
+run th vary vary1 nope --json; rcis "no such variation: 2 usage" 2 usage
+jc "... and it names the ones there are" '.error | test("close.*night, and original")'
+run th vary vary1 close --base-rev 1 --json; rcis "a stale --base-rev: 2 stale-rev" 2 stale-rev
+if [[ $(jq .rev "$C/drafts/vary1.json") == "$rev" ]]; then ok "neither touched the draft"; else bad "neither touched the draft"; fi
+run th duplicate aurora vary2 --vary Split --json; jc "duplicate --vary: a copy that starts in one" '.problems == [] and .vary == {name: "split"} and .rev == 1'
+if [[ $(lights vary2) == "$(<"$T/vary.split")" ]]; then ok "... the one \"theme vary\" makes"; else bad "... the one theme vary makes"; fi
+th vary vary2 original >/dev/null; if [[ $(lights vary2) == "$first" ]]; then ok "... and it knows what the original was"; else bad "... and it knows what the original was"; fi
+run th new vary3 --palette primary=2040ff --vary opposite --json; jc "new --vary: from one colour" '.problems == [] and .vary.name == "opposite" and .theme.palette.primary == "2040ff" and .theme.palette.secondary != null'
+run th duplicate aurora vary4 --vary nope --json; rcis "duplicate --vary with an unknown one: 2 usage" 2 usage
+if [[ ! -e $C/drafts/vary4.json ]]; then ok "... and no half-made draft"; else bad "... and no half-made draft"; fi
+run th save vary2 --no-apply --json; rcis "a varied theme saves" 0
+if ! grep -q vary "$TD/vary2/theme.json"; then ok "... and the theme's file knows nothing of variations"; else bad "... and the theme's file knows nothing of variations"; fi
+rm -f "$C"/drafts/vary[13].json; rm -rf "$TD/vary2"
 
 echo "# the functions package B consumes"
 out=$(ecall 'editor_draft_file mine; editor_draft_rev mine; editor_media_root mine; echo "[$(editor_media_root nope)]"; editor_draft_rev nope || echo "no-rev $?"' 2>&1)

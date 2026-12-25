@@ -442,9 +442,9 @@ tj=$(PATH=$fx/watch:$PATH pcl themes --json)
 jcheck "v1.6 themes: moving is the scene's effect, else null; every painted colour is there" '
   (.[] | select(.name == "v3move") | .moving == "ember" and .colors.fans_top == ["#ff0000", "#0000ff", "#00ff00"] and .coverage.roles["fans.side"] == "scene" and .coverage.roles["strimer.gpu"] == "group")
   and ([.[] | select(.name != "v3move") | .moving] | unique) == [null] and all(.[]; has("moving"))' "$tj"
-jcheck "v1.6 effects --json: ours, the blend, the limits, the devices' modes" '.v == 1 and (.effects | map(.name)) == ["drift", "breathe", "aurora", "ember", "rain"]
-  and all(.effects[]; (.text | length) > 20 and (.defaults | keys) == ["floor", "period", "reverse", "spread"]) and .gradient.defaults == {reverse: false}
-  and .limits == {colors: [2, 8], period: [8, 600], floor: [0, 1], spread: [0, 1], breath: 3} and (.modes | keys) == ["fan", "ring", "strand", "strimer"]
+jcheck "v1.6 effects --json: ours, the blend, the limits, the devices' modes" '.v == 1 and (.effects | map(.name)) == ["drift", "breathe", "aurora", "ember", "rain", "sea"]
+  and all(.effects[]; (.text | length) > 20 and (.defaults | keys) == ["blend", "floor", "period", "reverse", "spread"]) and .gradient.defaults == {reverse: false, blend: "straight"}
+  and .limits == {colors: [2, 8], period: [8, 600], floor: [0, 1], spread: [0, 1], breath: 3, blend: ["straight", "wheel"]} and (.modes | keys) == ["fan", "ring", "strand", "strimer"]
   and all(.modes[][]; has("mode", "min_colors", "max_colors", "speed", "directions"))' "$(PATH=$fx/watch:$PATH pcl effects --json)"
 if [[ ! -e $fx/watch/log ]]; then ok "v1.6: neither starts Python"; else bad "v1.6: neither starts Python" "$(<"$fx/watch/log")"; fi
 if out=$(pcl effects) && [[ $out == *"drift "* && $out == *"Drizzling"* ]] && ! pcl effects nope >/dev/null 2>&1; then ok "v1.6: effects in words"; else bad "v1.6: effects in words" "$out"; fi

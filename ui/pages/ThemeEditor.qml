@@ -370,6 +370,7 @@ FocusScope {
         if (p.unit && p.unit.isPalette) { service.editReset("/palette/" + p.field); return }
         if (p.kind === "unit" && p.unit) { resetPart(p.unit.id); return }
         if (k === "scene") { setScene("off"); return }
+        if (k === "variations") { setVariation("original"); return }
         if (p.kind === "field" && p.unit) {
             const lf = lightField(p.unit, p.field)
             if (lf) { resetLightField(p.unit, lf); return }
@@ -461,7 +462,7 @@ FocusScope {
         }
         if (i >= 0) service.editPatch(Light.patch(draft, u.base, slots, i, change, limits, u.kind === "strimer"))
     }
-    function setLightSetting(u, tag, name, value) { changeLight(u, tag, { settings: { [name]: value } }) }
+    function setLightSetting(u, tag, name, value) { changeLight(u, tag, Light.withSetting(lightSlot(u, tag), name, value, limits)) }
     function changeColours(u, tag, list) {
         const s = lightSlot(u, tag)
         if (s) changeLight(u, tag, Light.withColours(s, list, limits))
@@ -600,6 +601,29 @@ FocusScope {
         settingsOpen = next
     }
 
+    // ---- variations: the theme in a few related colours (`theme vary`)
+    property bool variationsOpen: false
+    readonly property bool variationsShown: hasService && service.variationsAvailable === true
+    readonly property var variations: variationsShown && Array.isArray(service.variations) ? service.variations : null
+    // The one just picked, else the one the draft is in; "" when it was changed since.
+    readonly property string variationNow: {
+        if (!variationsShown || !view) return ""
+        const waiting = (service.lightNow ? [service.lightNow] : []).concat(service.lightQueue || []).filter(x => x && x.where === "variation")
+        return waiting.length ? String(waiting[waiting.length - 1].choice) : view.vary ? String(view.vary.name || "") : "original"
+    }
+    readonly property var variationNote: hasService && service.lightNote && service.lightNote.where === "variation" ? service.lightNote : null
+    function toggleVariations() { variationsOpen = !variationsOpen; if (variationsShown) service.wantVariations(variationsOpen) }
+    function setVariation(name) {
+        if (name === variationNow) return
+        closePicker()
+        service.setVariation(name)
+    }
+    function stepVariation(d) {
+        const all = (variations || []).map(v => String(v.name)), i = all.indexOf(variationNow)
+        if (all.length > 1) setVariation(all[i < 0 ? 0 : (i + d + all.length) % all.length])
+    }
+    onVariationsShownChanged: if (variationsShown && variationsOpen) service.wantVariations(true)
+
     // ---- the moving light of the whole case
     readonly property bool sceneShown: !!scene && Array.isArray(limits.effects) && limits.effects.length > 0
     function inScene(u) { return !!scene && !!scene.effect && sceneUnit.roles.some(r => (u.roles || []).indexOf(r) >= 0) }
@@ -702,6 +726,10 @@ FocusScope {
     readonly property var rows: {
         const r = ["preview"]
         for (const k of ["primary", "secondary", "accent"]) r.push("pal:" + k)
+        if (variationsShown) {
+            r.push("variations-more")
+            if (variationsOpen && variations && variations.length > 1) r.push("variations")
+        }
         if (sceneShown) {
             r.push("scene")
             if (scene && scene.effect) {
@@ -832,6 +860,8 @@ FocusScope {
         if (k === "calib") { toggleCalibrated(); return }
         if (k.indexOf("scr:") === 0) { openScreen(k.slice(4), ""); return }
         if (k === "scr-action") { screensAct(); return }
+        if (k === "variations-more") { toggleVariations(); return }
+        if (k === "variations") { stepVariation(1); return }
         if (k === "scene") { stepScene(1); return }
         if (k === "scene-follow") { followScene(); return }
         if (k === "scene-more") { toggleSceneOpen(); return }
@@ -861,6 +891,8 @@ FocusScope {
     }
     function step(k, d) {
         if (k === "advanced") { if ((d > 0) !== advanced) advanced = d > 0; return true }
+        if (k === "variations-more") { if ((d > 0) !== variationsOpen) toggleVariations(); return true }
+        if (k === "variations") { stepVariation(d); return true }
         if (k === "scene") { stepScene(d); return true }
         if (k === "scene-more") { if ((d > 0) !== sceneOpen) toggleSceneOpen(); return true }
         const p = parseKey(k)
@@ -1103,6 +1135,7 @@ FocusScope {
         if (Array.isArray(i.more)) { const m = {}; for (const id of i.more) m[id] = true; more = m }
         if (i.advanced) advanced = true
         if (i.sceneOpen) sceneOpen = true
+        if (i.variationsOpen) { variationsOpen = true; if (variationsShown) service.wantVariations(true) }
         if (Array.isArray(i.settings)) { const o = {}; for (const id of i.settings) o[id] = true; settingsOpen = o }
         if (Array.isArray(i.split)) { const p = {}; for (const id of i.split) p[id] = true; split = p }
         if (Array.isArray(i.strands)) { const t = {}; for (const id of i.strands) t[id] = true; strandsOpen = t }
@@ -1406,6 +1439,26 @@ FocusScope {
                             active: ["pal:primary", "pal:secondary", "pal:accent"].indexOf(root.pickerKey) >= 0
                             visible: active
                             sourceComponent: root.pickerComponent
+                        }
+
+                        // The same theme in a few related colours
+                        C.MoreRow {
+                            id: variationsRow
+                            Layout.leftMargin: -Commons.Style.space(8)
+                            visible: root.variationsShown
+                            text: "Variations"
+                            accessibleName: "Variations of these colours"
+                            open: root.variationsOpen
+                            marked: root.keyNav && root.cursorKey === "variations-more"
+                            onClicked: { root.cursorKey = "variations-more"; root.toggleVariations() }
+                            Component.onCompleted: root.register("variations-more", variationsRow)
+                            Component.onDestruction: root.unregister("variations-more", variationsRow)
+                        }
+                        Loader {
+                            Layout.fillWidth: true
+                            active: root.variationsShown && root.variationsOpen
+                            visible: active
+                            sourceComponent: VariationsGrid { editor: root }
                         }
                     }
                 }

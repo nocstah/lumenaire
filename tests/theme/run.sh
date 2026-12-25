@@ -243,7 +243,7 @@ problems "the likeliest mistakes say what to write instead" '{"roles": {"fans": 
 problems "a colour with a line end is none, and one colour can breathe" '{"palette": {"primary": "ff0000\n"}, "scene": {"effect": "breathe", "colors": ["ff0000"]}, "roles": {"rings": {"effect": "drift", "colors": ["ff0000"]}}}' \
   '["palette.primary must be 6 hex digits", "roles.rings.colors must be a list of 2-8 colours, each a 6-digit hex"]'
 problems "a scene with nothing right in it" '{"scene": {"effect": "disco", "roles": ["gpu"], "colors": ["ff0000"]}}' \
-  '["scene.effect must be drift, breathe, aurora, ember or rain", "scene.colors must be a list of 2-8 colours, each a 6-digit hex", "scene.roles: \"gpu\" is not a light an effect can reach (fans, strimers, rings, ram, or a role such as fans.side)"]'
+  '["scene.effect must be drift, breathe, aurora, ember, rain or sea", "scene.colors must be a list of 2-8 colours, each a 6-digit hex", "scene.roles: \"gpu\" is not a light an effect can reach (fans, strimers, rings, ram, or a role such as fans.side)"]'
 echo '{"v": 3, "palette": {"primary": "ff0000"}, "roles": {"fans": {"mode": "Transformation"}, "strimers": {"mode": "Racing"}}}' >"$T/light.json"
 check "devices nobody measured take any known mode; a Strimer's is only held to the table in a draft" "$T/light.json" "$PROF" '
   ($P | .devices |= map_values(.family |= (if . == "Tlv2Led" then "SlInf" else . end))) as $q

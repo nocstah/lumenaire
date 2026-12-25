@@ -254,7 +254,8 @@ the tooltip ("Moving light: Aurora"). A click picks it; hover or the
 keyboard cursor shows a ring and the ✎ button on the picture's corner; a
 right click or the menu key opens its menu: Edit, Wallpaper… (while the
 desktop takes the settings), Use with Sakura Ink Pagoda (the Omarchy theme now;
-not on the theme that goes with it already, however that came to be), Duplicate, Rename…, Delete….
+not on the theme that goes with it already, however that came to be), Duplicate,
+Variations… (a copy, opened in the editor with its variations open), Rename…, Delete….
 
 ### Menus and confirms
 
@@ -326,8 +327,23 @@ from a card or the editor opens straight on "Name it".
   tooltip). The detail of each is its tooltip.
 - **Colours**: Main, Second and Accent as 44 px swatches with their names
   under them; a click selects one and opens the picker under the row.
+- **Variations**, a row at the foot of Colours that opens in place: the theme
+  in a few related colours (`VariationsGrid`, the engine's list), two to four
+  across. A tile (`VariationTile`) is a black plate with up to five bands, what
+  the lights would show, side by side and unblended, and its name under it:
+  Original, Neighbours, Opposites, Split, Three-way, One colour, Swapped,
+  Night. A click puts the draft in it, marked at once with a swatch's ring, and
+  the case follows like after any edit; of several picked quickly only the last
+  is sent. One muted line under the grid says what the marked one is. After an
+  edit by hand none is marked: "Changed since you picked one. The next one keeps
+  your changes." Original is always first: the way back. The row is closed until
+  asked for, as most people come to the editor for one part; from a card's
+  *Variations…* it is open. Asked for: "Working them out…". A theme without a
+  colour to go by: "These colours have no variations to offer." A refusal is one
+  urgent line, "That variation didn't go through.", the engine's words its
+  tooltip.
 - **Moving light** (`SceneSection`), between Colours and Parts: one light for
-  the whole case. Chips (None, Drift, Breathe, Aurora, Ember, Rain: the
+  the whole case. Chips (None, Drift, Breathe, Aurora, Ember, Rain, Sea: the
   engine's list), then the strip playing it in this theme's colours, one line
   on what it does (the engine's), and one muted line on who follows: "Fans,
   Strimers and RAM follow it. Rings have a light of their own." (long names
@@ -352,7 +368,7 @@ from a card or the editor opens straight on "Name it".
   list as rows of their own, with "Same as all fans" to follow the part again.
 - **A part's light** (`LightEditor`): the same editor for fans, Strimers, rings
   and RAM. First what kind of light it is, in a menu (`LightMenu`): *Still
-  colour*, *Gradient*, our five under "Moving light" with a small strip and a
+  colour*, *Gradient*, our own under "Moving light" with a small strip and a
   line each, then the device's own modes ("Tail chasing", never
   "TailChasing"). Those are twenty and more, with only a name to tell them
   apart, so they stand behind one last row, "Built into the fans" (the rings,
@@ -365,8 +381,9 @@ from a card or the editor opens straight on "Name it".
   ("40 s"), Speed ("Medium"),
   Brightness ("Brightest"), How dark it gets ("Down to 45 %"), Across the case
   ("Same everywhere" to "Spread through the case"), Direction (→ ← for ours, ↻
-  ↺ for the device's). A still colour is one swatch beside the menu. What a
-  setting does is its label's tooltip. For one of our five, the settings wait
+  ↺ for the device's), Blend (Straight, or Round the wheel for colours
+  that would meet in grey; each says so in its tooltip). A still colour is one swatch beside the menu. What a
+  setting does is its label's tooltip. For one of our own, the settings wait
   behind "How it moves": the strip and the colours are what most people came
   for. A setting that would change nothing isn't there: one part by itself has
   no Across the case, and a breath no Direction.
@@ -573,8 +590,8 @@ the case wears with the desktop's Omarchy theme, and the few ways to change it:
   for the look added from here since the shell started it is *Update the
   theme's copy* (Update), no question.
 - **Back to automatic**, while the pairing is the person's own.
-- **Moving light for automatic themes**: a card with chips, Off or one of the
-  five, for every look made from a theme's colours, whichever is on. The strip
+- **Moving light for automatic themes**: a card with chips, Off or one of
+  ours, for every look made from a theme's colours, whichever is on. The strip
   shows it when the look at hand is one of those, in the colours its lights
   get; with a
   paired or bundled one on there is no strip, as its colours would be wrong.
@@ -633,7 +650,7 @@ via `service/Service.qml` and `ui/BarWidget.qml`):
   below 560 px), `LightsContent.qml` router, reusable primitives in
   `ui/components/` (`PageHeader`, `SurfaceCard`, `HeroCaseCard`, `ThermalCard`,
   `PowerTile`, `SwitchRow`, `ActionRow`, `SliderRow`, `ProgressBar`,
-  `ConfirmOverlay`, `MenuPopup`, `LightMenu`, `EffectStrip`, `ThemeCard`,
+  `ConfirmOverlay`, `MenuPopup`, `LightMenu`, `EffectStrip`, `VariationTile`, `ThemeCard`,
   `CaseMap`, etc.), and six views
   in `ui/pages/` (`MainPage`, `NewTheme`, `ThemeEditor`, `ScreenPage`,
   `WallpaperPage`, `OmarchyPage`), each with a sticky `PageHeader` pinned above its scroll body.
@@ -649,6 +666,7 @@ via `service/Service.qml` and `ui/BarWidget.qml`):
   across the cards, the colours and the themes, Enter chooses; in the name
   field Enter creates and Esc goes back.
 - **Editor**: j/k walk a flat list of rows (Show on case, the three colours,
+  Variations and its grid, where h/l step through them and `r` is Original,
   Moving light and its actions, the parts and their open controls, the screens
   in map order, the map's action, Advanced and its settings), Enter or Space
   opens the picker or the menu of lights, expands, opens a screen or

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # lib/pc-lights/effects.py — our own moving light: "drift", "breathe",
-# "aurora", "ember" and "rain", and still gradients, drawn LED by LED
+# "aurora", "ember", "rain" and "sea", and still gradients, drawn LED by LED
 # (docs/THEMES.md "Moving light", docs/BACKENDS.md).
 #
 # An effect is a pure function of the time: the last frame of a loop runs into
@@ -39,6 +39,7 @@ import zlib
 
 PERIOD = (8, 600)           # seconds for one whole loop
 COLORS = (2, 8)
+BLENDS = ('straight', 'wheel')      # how one colour runs into the next
 BREATH = 3                  # seconds: no breath is ever shorter
 FRAMES = 240                # in a loop, fewer when the period is short
 MIN_INTERVAL = 50           # ms per frame: the daemon takes no less
@@ -48,7 +49,9 @@ LIMIT = 12288               # compressed bytes a wireless device can hold
 LADDER = ((192, 48, 1), (128, 24, 1), (96, 16, 1), (48, 12, 1), (32, 12, 1), (32, 8, 1), (32, 8, 2), (32, 8, 4))
 ROLES = ('fans', 'strimers', 'rings', 'ram')
 
-# least: the shortest period, in seconds: so many, and so many more per colour.
+# least: the shortest period, in seconds: so many, and so many more per colour;
+# wheel: the same for colours that go round the wheel, by way of bright yellow
+# and dark blue, so that each change is a longer one.
 # Nothing may flash, so no LED goes half of full light up and down again (or
 # down and up) within a second, nor a tenth within a third, in any colours.
 # tests/effects/check.py measures that on the finest drawing. The coarser
@@ -56,16 +59,18 @@ ROLES = ('fans', 'strimers', 'rings', 'ram')
 # ram_fps: how often ramdrift.py should draw the RAM (every frame is a write to
 # the sticks), enough for that effect's quickest change.
 EFFECTS = {
-    'drift': {'period': 60, 'floor': 1, 'spread': 0.5, 'least': (2, 1), 'ram_fps': 4,
+    'drift': {'period': 60, 'floor': 1, 'spread': 0.5, 'least': (2, 1), 'wheel': (0, 3), 'ram_fps': 4,
               'text': 'The colours slide slowly along every light.'},
-    'breathe': {'period': 24, 'floor': 0.45, 'spread': 0.5, 'least': (0, 3), 'ram_fps': 8,
+    'breathe': {'period': 24, 'floor': 0.45, 'spread': 0.5, 'least': (0, 3), 'wheel': (0, 7), 'ram_fps': 8,
                 'text': 'The light breathes, and moves to the next colour at each low point.'},
-    'aurora': {'period': 40, 'floor': 0.5, 'spread': 0.5, 'least': (7, 1), 'ram_fps': 6,
+    'aurora': {'period': 40, 'floor': 0.5, 'spread': 0.5, 'least': (7, 1), 'wheel': (34, 2), 'ram_fps': 6,
                'text': 'Slow curtains of colour cross, brighten and fade.'},
-    'ember': {'period': 20, 'floor': 0.35, 'spread': 0.5, 'least': (18, 0), 'ram_fps': 8,
+    'ember': {'period': 20, 'floor': 0.35, 'spread': 0.5, 'least': (18, 0), 'wheel': (34, 2), 'ram_fps': 8,
               'text': 'Every spot glows and dims on its own, like coals.'},
-    'rain': {'period': 14, 'floor': 0.25, 'spread': 0.5, 'least': (11, 1), 'ram_fps': 10,
+    'rain': {'period': 14, 'floor': 0.25, 'spread': 0.5, 'least': (11, 1), 'wheel': (13, 2), 'ram_fps': 10,
              'text': 'Soft drops light up here and there on a dim base, and fade.'},
+    'sea': {'period': 30, 'floor': 0.3, 'spread': 0.5, 'least': (0, 6), 'wheel': (0, 10), 'ram_fps': 8,
+            'text': 'Waves roll through each other: the first colour lies in the troughs, the last on the crests.'},
 }
 
 
@@ -119,11 +124,54 @@ def widths(stops):
     return out
 
 
-def colour(stops, wide, u):
-    """The colour at u of the closed loop of stops (the last runs into the first)."""
+def hsv(c):
+    """[r, g, b] 0..255 -> hue in sixths of the wheel (0..6), saturation, value."""
+    hi, lo = max(c), min(c)
+    d = hi - lo
+    if d == 0:
+        return 0.0, 0.0, hi
+    r, g, b = c
+    h = (g - b) / d if hi == r else (b - r) / d + 2 if hi == g else (r - g) / d + 4
+    return h + 6 if h < 0 else h, d / hi, hi
+
+
+def arcs(stops):
+    """For "wheel": the way round the colour wheel from each stop to the next, as
+    (hue, saturation, value, and how much each changes). The shorter way; when
+    both are about as long (within 15 degrees), the one through blue and pink and
+    not through lime, so that two shades of a colour never go different ways."""
+    out, k = [], len(stops)
+    for j in range(k):
+        (ha, sa, va), (hb, sb, vb) = hsv(stops[j]), hsv(stops[(j + 1) % k])
+        # White and black have no hue: they take the other's.
+        if sa == 0:
+            ha = hb
+        if sb == 0:
+            hb = ha
+        if va == 0:
+            sa = sb
+        if vb == 0:
+            sb = sa
+        up = frac((hb - ha) / 6) * 6
+        if up > 3.25 or (up >= 2.75 and frac((1.5 - ha) / 6) * 6 < up):
+            up -= 6
+        out.append((ha, sa, va, up, sb - sa, vb - va))
+    return out
+
+
+def colour(stops, wide, u, way=None):
+    """The colour at u of the closed loop of stops (the last runs into the
+    first): straight from one to the next, or round the wheel (way: see arcs)."""
     k = len(stops)
     t = frac(u) * k
     j = min(int(t), k - 1)
+    if way:
+        h, s, v, dh, ds, dv = way[j]
+        f = ease(t - j)
+        h, s, v = frac((h + dh * f) / 6) * 6, s + ds * f, v + dv * f
+        i = math.floor(h)
+        p, q, r = v * (1 - s), v * (1 - s * (h - i)), v * (1 - s * (1 - (h - i)))
+        return ([v, r, p], [q, v, p], [p, v, r], [p, q, v], [r, p, v], [v, p, q])[min(i, 5)]
     f = ease((t - j - 0.5) / wide[j] + 0.5)
     a, b = stops[j], stops[(j + 1) % k]
     return [a[c] + (b[c] - a[c]) * f for c in range(3)]
@@ -188,12 +236,23 @@ def rain(x, i, o, p, k):
     return x + p + (noise(i * 3 + 1) - 0.5) / k, v
 
 
-DRAW = {'drift': drift, 'breathe': breathe, 'aurora': aurora, 'ember': ember, 'rain': rain}
+def sea(x, i, o, p, k):
+    # Four waves of different lengths, two running each way. The height is the
+    # colour and the light, as it is in water; squaring it narrows the crests.
+    x = x + o
+    h = (sine(x + p) + 0.7 * sine(2 * x - p + 0.31) + 0.5 * sine(3 * x + 2 * p + 0.62) + 0.35 * sine(5 * x - 3 * p + 0.13)) / 2.55
+    h = (h + 0.75) / 1.55
+    h = 0.0 if h < 0 else 1.0 if h > 1 else h
+    h = h * (0.35 + 0.65 * h)
+    return h * (k - 1) / k, h
 
 
-def least(effect, k):
+DRAW = {'drift': drift, 'breathe': breathe, 'aurora': aurora, 'ember': ember, 'rain': rain, 'sea': sea}
+
+
+def least(effect, k, blend=None):
     """The shortest period of an effect with k colours."""
-    a, b = EFFECTS[effect]['least']
+    a, b = EFFECTS[effect]['wheel' if blend == 'wheel' else 'least']
     return max(PERIOD[0], a + b * k)
 
 
@@ -202,8 +261,15 @@ def fill(v):
     short for it lengthened (theme.jq's light_fill does the same)."""
     d, colors = EFFECTS[v['effect']], v.get('colors') or ['ffffff', 'ffffff']
     out = {k: d[k] if v.get(k) is None else v[k] for k in ('period', 'floor', 'spread')}
-    out['period'] = max(out['period'], least(v['effect'], len(colors)))
-    return dict(out, effect=v['effect'], colors=colors, reverse=bool(v.get('reverse')), offset=v.get('offset') or 0)
+    out['period'] = max(out['period'], least(v['effect'], len(colors), v.get('blend')))
+    return dict(out, effect=v['effect'], colors=colors, reverse=bool(v.get('reverse')), offset=v.get('offset') or 0,
+                **({'blend': 'wheel'} if v.get('blend') == 'wheel' else {}))
+
+
+def scheme(v, colors):
+    """What colour() needs to blend these colours the way v wants."""
+    stops = [rgb(c) for c in colors]
+    return stops, widths(stops), arcs(stops) if v.get('blend') == 'wheel' else None
 
 
 def line(v, n, p):
@@ -220,11 +286,10 @@ def frame(v, n, phase):
     """n colours ([r, g, b], whole numbers) of effect value v at phase (0..1 of
     its period), not drawn from a table: the RAM and the panel's strip."""
     v = fill(v)
-    stops = [rgb(c) for c in v['colors']]
-    wide, out = widths(stops), []
+    (stops, wide, way), out = scheme(v, v['colors']), []
     for u, b in line(v, n, frac(phase)):
         s = bright(v['floor'], b)
-        out.append([math.floor(c * s + 0.5) for c in colour(stops, wide, u)])
+        out.append([math.floor(c * s + 0.5) for c in colour(stops, wide, u, way)])
     return out
 
 
@@ -235,14 +300,14 @@ def ram_frame(v, sticks, leds, phase):
     return [cs[leds * i:leds * i + leds] for i in range(sticks)]
 
 
-def gradient(colors, n, closed=False, reverse=False):
+def gradient(colors, n, closed=False, reverse=False, blend=None):
     """A still gradient over n LEDs: from the first colour to the last, or once
     round a ring and back to the first."""
-    stops = [rgb(c) for c in colors]
-    wide, k, out = widths(stops), len(stops), []
+    stops, wide, way = scheme({'blend': blend}, colors)
+    k, out = len(stops), []
     for i in range(n):
         x = i / n if closed else (i / (n - 1) if n > 1 else 0) * (k - 1) / k
-        out.append([math.floor(c + 0.5) for c in colour(stops, wide, x)])
+        out.append([math.floor(c + 0.5) for c in colour(stops, wide, x, way)])
     return out[::-1] if reverse else out
 
 
@@ -299,7 +364,7 @@ def turn(v, kind, copy, n):
     if v['effect'] in ('ember', 'rain'):
         return 8 * copy % n
     # A cable's strands lag one LED each, so colours cross it at a slant.
-    return copy % n if kind == 'strands' and v['effect'] == 'drift' and v['spread'] > 0 else 0
+    return copy % n if kind == 'strands' and v['effect'] in ('drift', 'sea') and v['spread'] > 0 else 0
 
 
 # ---- loops -------------------------------------------------------------------------------
@@ -311,21 +376,33 @@ def timing(period):
     return n, math.floor(ms / n + 0.5)
 
 
+def heights(colours, levels):
+    """The steps from the sea's troughs to its crests, fewer at every step of the ladder."""
+    return colours + levels - 1
+
+
 def table(v, colours, levels):
     """Every colour a loop of v may hold, by number. Ember's colour follows its
-    brightness, so its table is a row of twice the levels per first colour."""
-    stops = [rgb(c) for c in v['colors']]
-    wide, k = widths(stops), len(stops)
-    if v['effect'] == 'ember':
+    brightness, so its table is a row of twice the levels per first colour; the
+    sea's does from the first colour to the last, in one row."""
+    stops, wide, way = scheme(v, v['colors'])
+    k = len(stops)
+    if v['effect'] == 'sea':
+        m = heights(colours, levels)
+        at = [(b / m * (k - 1) / k, b / m) for b in range(m + 1)]
+    elif v['effect'] == 'ember':
         m, (span, homes) = 2 * levels - 1, coals(k)
         at = [((h + (1 - b / m) * span) / k, b / m) for h in range(homes) for b in range(m + 1)]
     else:
         at = [(c / colours, b / (levels - 1)) for c in range(colours) for b in range(levels)]
-    return [tuple(math.floor(c * bright(v['floor'], b) + 0.5) for c in colour(stops, wide, u)) for u, b in at]
+    return [tuple(math.floor(c * bright(v['floor'], b) + 0.5) for c in colour(stops, wide, u, way)) for u, b in at]
 
 
 def numbers(v, cells, colours, levels):
     """The table numbers of a line's (u, v) values."""
+    if v['effect'] == 'sea':
+        m = heights(colours, levels)
+        return [int(b * m + 0.5) for _, b in cells]
     if v['effect'] == 'ember':
         m, k = 2 * levels - 1, len(v['colors'])
         return [int(u * k - (1 - b) * coals(k)[0] + 0.5) * (m + 1) + int(b * m + 0.5) for u, b in cells]
@@ -344,7 +421,7 @@ def still(r):
             if p['kind'] == 'flat':
                 cs = [rgb(p['colors'][min(fan, len(p['colors']) - 1)])] * len(leds)
             else:
-                cs = gradient(p['colors'], len(leds), r['layout'] == 'ring', p['reverse'])
+                cs = gradient(p['colors'], len(leds), r['layout'] == 'ring', p['reverse'], p.get('blend'))
             for at, c in zip(leds, cs):
                 out[at] = tuple(c)
     return out
@@ -448,7 +525,8 @@ def recipe(eff, cap, bound):
         return None
     out = []
     for p in use:
-        q = {'part': p['part'], 'kind': p['kind'], 'colors': list(p['colors']), 'reverse': bool(p.get('reverse'))}
+        q = {'part': p['part'], 'kind': p['kind'], 'colors': list(p['colors']), 'reverse': bool(p.get('reverse')),
+             **({'blend': 'wheel'} if p.get('blend') == 'wheel' else {})}
         if p['kind'] == 'loop':
             q = dict(fill(p), part=p['part'], kind='loop')
         out.append(q)
@@ -519,8 +597,9 @@ def describe(out):
     for e in read(os.path.join(out, 'index.json')):
         r = recipes[e['file']]
         parts = [p for p in r['parts'] if p['kind'] == 'loop']
-        what = ' and '.join('%s%s %s' % ({'top': 'inner ', 'bottom': 'outer '}.get(p['part'], ''), p['effect'],
-                                         ' '.join(str(c).lstrip('#').lower() for c in p['colors'])) for p in parts)
+        what = ' and '.join('%s%s %s%s' % ({'top': 'inner ', 'bottom': 'outer '}.get(p['part'], ''), p['effect'],
+                                           ' '.join(str(c).lstrip('#').lower() for c in p['colors']),
+                                           ' round the wheel' if p.get('blend') == 'wheel' else '') for p in parts)
         lines.append('# light loop: %s %s, %g s, %d frames every %d ms, table %s (%s)' % (
             r['role'], what, r['period'], e['frames'], e['interval_ms'], e['table'],
             'the device plays it' if e['wireless'] else 'lianli-daemon plays it'))
@@ -535,10 +614,10 @@ def names(xs, last='or'):
 def check(v, path='', scene=False):
     """Problems with an effect or gradient value, one string each (empty = fine)."""
     at = path + '.' if path else ''
-    keys = ['effect', 'colors', 'period', 'floor', 'spread', 'reverse'] + (['roles'] if scene else [])
+    keys = ['effect', 'colors', 'period', 'floor', 'spread', 'reverse', 'blend'] + (['roles'] if scene else [])
     if not isinstance(v, dict) or not ('effect' in v or ('gradient' in v and not scene)):
         return ['%s must be an object {%s}%s' % (path or 'the value', ', '.join(keys),
-                                                 '' if scene else ' or {gradient, reverse}')]
+                                                 '' if scene else ' or {gradient, reverse, blend}')]
     errs = []
 
     def colours(k):
@@ -558,7 +637,7 @@ def check(v, path='', scene=False):
         if 'effect' in v:
             errs.append('%s has both effect and gradient: keep one' % (path or 'the value'))
         colours('gradient')
-        keys, what = ['gradient', 'reverse'], 'a gradient'
+        keys, what = ['gradient', 'reverse', 'blend'], 'a gradient'
     else:
         what = 'an effect'
         if v['effect'] not in list(EFFECTS):
@@ -580,17 +659,20 @@ def check(v, path='', scene=False):
             errs.append('%s%s is not a key of %s (%s)' % (at, k, what, ', '.join(keys)))
     if v.get('reverse') is not None and not isinstance(v['reverse'], bool):
         errs.append('%sreverse must be true or false' % at)
+    if v.get('blend') is not None and v['blend'] not in BLENDS:
+        errs.append('%sblend must be %s' % (at, ' or '.join(BLENDS)))
     return errs
 
 
 def listing():
     return {'v': 1,
             'effects': [{'name': k, 'text': e['text'],
-                         'defaults': {'period': e['period'], 'floor': e['floor'], 'spread': e['spread'], 'reverse': False},
-                         'least': list(e['least'])}
+                         'defaults': {'period': e['period'], 'floor': e['floor'], 'spread': e['spread'], 'reverse': False, 'blend': BLENDS[0]},
+                         'least': list(e['least']), 'least_wheel': list(e['wheel'])}
                         for k, e in EFFECTS.items()],
-            'gradient': {'text': 'A still blend of colours, LED by LED.', 'defaults': {'reverse': False}},
-            'limits': {'colors': list(COLORS), 'period': list(PERIOD), 'floor': [0, 1], 'spread': [0, 1], 'breath': BREATH}}
+            'gradient': {'text': 'A still blend of colours, LED by LED.', 'defaults': {'reverse': False, 'blend': BLENDS[0]}},
+            'limits': {'colors': list(COLORS), 'period': list(PERIOD), 'floor': [0, 1], 'spread': [0, 1], 'breath': BREATH,
+                       'blend': list(BLENDS)}}
 
 
 def main(argv):

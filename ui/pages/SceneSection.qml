@@ -75,7 +75,7 @@ ColumnLayout {
                 offsets: Light.sceneOffsets(root.scene, root.parts)
                 light: root.effect === "" ? null : { effect: root.effect,
                     colors: root.settled && root.slot ? root.slot.colours.value : root.editor.movingColours(),
-                    floor: value("floor"), spread: value("spread"), reverse: value("reverse") === true }
+                    floor: value("floor"), spread: value("spread"), reverse: value("reverse") === true, blend: value("blend") }
                 accessibleName: Light.title(root.effect) + " in this theme's colours"
             }
 

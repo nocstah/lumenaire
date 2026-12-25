@@ -65,7 +65,7 @@ editing them in place, since hard-linked files share their content.
   palette: { primary, secondary?, accent?, alert?, led_safe?: bool }
   motion?: { mode?, speed?: 0-4, direction?: "Clockwise"|"CounterClockwise" }   // Strimer defaults
   roles?: { [role or group]: value }      // explicit values; override the scene and the palette
-  scene?: { effect, colors?, period?, floor?, spread?, reverse?, roles? }   // moving light for the whole case
+  scene?: { effect, colors?, period?, floor?, spread?, reverse?, blend?, roles? }   // moving light for the whole case
   alert?: { color?, cpu?: {threshold?, color?}, gpu?: {threshold?, color?} }
   screens?: { [screen role | "screen.fan" | "model:<Family>"]: entry | [entry, …] }
   templates?: [path]                      // Universal Screen templates to install
@@ -144,6 +144,7 @@ One line does it for the whole case:
 | `aurora` | slow curtains of colour cross, brighten and fade | night, sea, sky | 40 s |
 | `ember` | every spot glows and dims on its own, like coals | fire, lava, autumn | 20 s |
 | `rain` | soft drops light up here and there on a dim base, and fade | rain, water, neon streets | 14 s |
+| `sea` | waves roll through each other: the first colour lies in the troughs, the last on the bright crests | sea, ice, storm | 30 s |
 
 A scene lights every part the theme gives no light of its own, so a value in
 `roles` still wins: leave out the parts that should follow. All its other keys
@@ -153,14 +154,24 @@ are optional.
 | --- | --- | --- |
 | `colors` | the palette | 2-8 colours |
 | `period` | see above | seconds for one whole round, 8-600; higher is calmer. A number too short for the effect and its colours is made longer (below) |
-| `floor` | drift 1, breathe 0.45, aurora 0.5, ember 0.35, rain 0.25 | how dark it gets, 0 (off) to 1 (it never dims) |
+| `floor` | drift 1, breathe 0.45, aurora 0.5, ember 0.35, rain 0.25, sea 0.3 | how dark it gets, 0 (off) to 1 (it never dims) |
 | `spread` | 0.5 | how far apart the parts of the case are in the pattern: 0, they are all at the same place in it; 1, it runs through the whole case |
 | `reverse` | false | the other way round |
+| `blend` | `"straight"` | how one colour becomes the next: straight, or `"wheel"` (below) |
 | `roles` | `["fans", "strimers", "rings", "ram"]` | which roles or groups it covers (only in `scene`) |
 
 ```json
 "scene": {"effect": "ember", "colors": ["ff5a00", "ff1a00"], "period": 30, "floor": 0.25, "roles": ["fans", "strimers"]}
 ```
+
+**Between two colours** the light goes the short way, straight through whatever
+lies halfway. For neighbours that looks best. For opposites, halfway is grey: a
+red that turns into cyan goes dull in between. With `"blend": "wheel"` it goes
+round the colour wheel instead, the shorter way, and stays a full colour all
+along: red, magenta, blue, cyan. You then see colours that are not in the theme,
+so use it where a theme goes grey, and look at the strip in the editor. A
+gradient (below) takes it too. The RAM's still gradient and the GPU's don't:
+OpenRGB blends those.
 
 The GPU, the motherboard and other OpenRGB devices can't take an effect. They
 keep the palette's colours, or the theme's own.
@@ -177,7 +188,7 @@ keep the palette's colours, or the theme's own.
 ```
 
 **A gradient that stands still**, LED by LED: along a cable, along each bar of
-a fan, or around a ring. 2-8 colours, and `reverse`.
+a fan, or around a ring. 2-8 colours, `reverse` and `blend`.
 
 ```json
 "roles": {"strimers": {"gradient": ["00ff8a", "00d8ff", "7a1aff"]}, "rings": {"gradient": ["00d8ff", "7a1aff"], "reverse": true}}
@@ -209,8 +220,10 @@ Good to know:
 - **It never flashes.** The colours run round without a jump, and no spot goes
   half its light up and down within a second. That needs time: `breathe` takes
   3 seconds a colour, `drift` 2 and 1 more a colour, `aurora` 7 and `rain` 11
-  the same way, `ember` 18 in all, and nothing less than 8. A shorter `period`
-  is drawn as long as it needs, and the editor and `lumenaire explain` say so
+  the same way, `sea` 6 a colour, `ember` 18 in all, and nothing less than 8.
+  Round the wheel there are more colours to pass: `drift` 3 a colour, `breathe`
+  7, `sea` 10, `rain` 13 and 2 more a colour, `aurora` and `ember` 34 and 2 more.
+  A shorter `period` is drawn as long as it needs, and the editor and `lumenaire explain` say so
   in a note. Effects built into the devices are theirs: some do flash, and
   Lumenaire can't change that.
 - **`breathe` works with one colour**: it dims and comes back.
@@ -441,7 +454,7 @@ works. It keeps the colours the part has, as many as fit, and the settings
 that still mean something.
 
 ```bash
-lumenaire theme light sakura fans.side ember              # one of the five effects
+lumenaire theme light sakura fans.side ember              # one of our own effects
 lumenaire theme light sakura strimers gradient            # or colour, or strands (Strimers)
 lumenaire theme light sakura fans Meteor --bar outer      # a built-in effect, on one bar
 lumenaire theme light sakura fans.side dark               # not lit
@@ -452,6 +465,36 @@ lumenaire theme set sakura /scene/period 90 /scene/colors/0 ff3a8a
 `<where>` is a role, a group (`fans`, `strimers`, `rings`, `ram`) or `scene`.
 The answer is that of `theme set`, with `notes` for what changed besides (the
 other bar of a fan, when the two can't be shown together).
+
+**Variations: a theme in a few related colours.** `lumenaire theme vary <name>`
+lists them for a theme or its draft, and changes nothing. With a name after it
+the draft gets that one, screens and all else as they were.
+
+```bash
+lumenaire theme vary sakura                               # what there is, with its colours
+lumenaire theme duplicate sakura dusk --vary split # a copy that starts in one
+lumenaire theme vary dusk opposite                 # the draft in another
+lumenaire theme vary dusk original                 # the lights as they were
+```
+
+| Name | What it does |
+| --- | --- |
+| `close` | your main colour with the two beside it on the colour wheel |
+| `opposite` | your main colour against the one straight across |
+| `split` | your main colour with the two on either side of its opposite |
+| `triad` | three colours as far apart as they go |
+| `single` | only your main colour, in light and shade |
+| `swapped` | the same colours, with the first two changed over |
+| `night` | the same colours, dimmer, and what moves goes slower |
+
+All but `swapped` stay on the main colour (`single` and `night` in another
+strength), so the lights still suit the screens and the wallpaper. A colour set by hand on one part moves along with its hue, and
+keeps its strength and brightness. The yellows and violets that LEDs show badly
+are avoided. One that would look the same as the theme does, or as another one,
+is left out. They never add up: each is made from the theme as it was, and from
+your own changes since, if you made any. `original` goes back to before the
+first one. `new` and `duplicate` take `--vary`. Nothing of this is kept in the
+theme when you save it: it is a theme like any other.
 
 **The view** (`show --json`) lists each lighting role of this PC with its
 fields (fan `inner`/`outer`; Strimer `mode`, `speed`, `direction`, `colors`;
@@ -645,7 +688,7 @@ In these looks only the cables move, with the wave built into them. To have all
 the lights move, each look in its own colours:
 
 ```bash
-lumenaire omarchy scene aurora       # or drift, breathe, ember, rain; "off" ends it
+lumenaire omarchy scene aurora       # or drift, breathe, ember, rain, sea; "off" ends it
 ```
 
 The case follows at once when it shows such a theme; the pictures and videos are

@@ -6,7 +6,7 @@
     {
       "op": "add",
       "path": "/theme/scene",
-      "value": {"effect": "breathe", "colors": ["ff0071", "ff6a00", "7a00ff"], "period": 90, "floor": 0.2, "spread": 1, "reverse": true}
+      "value": {"effect": "breathe", "colors": ["ff0071", "ff6a00", "7a00ff"], "period": 90, "floor": 0.2, "spread": 1, "reverse": true, "blend": "wheel"}
     },
     {"op": "replace", "path": "/groups/0/set", "value": false},
     {"op": "replace", "path": "/groups/0/value", "value": null},
@@ -33,10 +33,11 @@
             "max": 8
           },
           "settings": {
-            "period": {"path": "/roles/fans/period", "value": 90, "source": "scene", "range": [9, 600], "options": null},
+            "period": {"path": "/roles/fans/period", "value": 90, "source": "scene", "range": [21, 600], "options": null},
             "floor": {"path": "/roles/fans/floor", "value": 0.2, "source": "scene", "range": [0, 1], "options": null},
             "spread": {"path": "/roles/fans/spread", "value": 1, "source": "scene", "range": [0, 1], "options": null},
-            "reverse": {"path": "/roles/fans/reverse", "value": true, "source": "scene", "range": null, "options": null}
+            "reverse": {"path": "/roles/fans/reverse", "value": true, "source": "scene", "range": null, "options": null},
+            "blend": {"path": "/roles/fans/blend", "value": "wheel", "source": "scene", "range": null, "options": ["straight", "wheel"]}
           },
           "offset": null
         }
@@ -66,10 +67,11 @@
           "max": 8
         },
         "settings": {
-          "period": {"path": "/roles/strimers/period", "value": 90, "source": "scene", "range": [9, 600], "options": null},
+          "period": {"path": "/roles/strimers/period", "value": 90, "source": "scene", "range": [21, 600], "options": null},
           "floor": {"path": "/roles/strimers/floor", "value": 0.2, "source": "scene", "range": [0, 1], "options": null},
           "spread": {"path": "/roles/strimers/spread", "value": 1, "source": "scene", "range": [0, 1], "options": null},
-          "reverse": {"path": "/roles/strimers/reverse", "value": true, "source": "scene", "range": null, "options": null}
+          "reverse": {"path": "/roles/strimers/reverse", "value": true, "source": "scene", "range": null, "options": null},
+          "blend": {"path": "/roles/strimers/blend", "value": "wheel", "source": "scene", "range": null, "options": ["straight", "wheel"]}
         },
         "offset": null
       }
@@ -100,10 +102,11 @@
             "max": 8
           },
           "settings": {
-            "period": {"path": "/roles/fans.side/period", "value": 90, "source": "scene", "range": [9, 600], "options": null},
+            "period": {"path": "/roles/fans.side/period", "value": 90, "source": "scene", "range": [21, 600], "options": null},
             "floor": {"path": "/roles/fans.side/floor", "value": 0.2, "source": "scene", "range": [0, 1], "options": null},
             "spread": {"path": "/roles/fans.side/spread", "value": 1, "source": "scene", "range": [0, 1], "options": null},
-            "reverse": {"path": "/roles/fans.side/reverse", "value": true, "source": "scene", "range": null, "options": null}
+            "reverse": {"path": "/roles/fans.side/reverse", "value": true, "source": "scene", "range": null, "options": null},
+            "blend": {"path": "/roles/fans.side/blend", "value": "wheel", "source": "scene", "range": null, "options": ["straight", "wheel"]}
           },
           "offset": 0
         }
@@ -135,10 +138,11 @@
             "max": 8
           },
           "settings": {
-            "period": {"path": "/roles/fans.bottom/period", "value": 90, "source": "scene", "range": [9, 600], "options": null},
+            "period": {"path": "/roles/fans.bottom/period", "value": 90, "source": "scene", "range": [21, 600], "options": null},
             "floor": {"path": "/roles/fans.bottom/floor", "value": 0.2, "source": "scene", "range": [0, 1], "options": null},
             "spread": {"path": "/roles/fans.bottom/spread", "value": 1, "source": "scene", "range": [0, 1], "options": null},
-            "reverse": {"path": "/roles/fans.bottom/reverse", "value": true, "source": "scene", "range": null, "options": null}
+            "reverse": {"path": "/roles/fans.bottom/reverse", "value": true, "source": "scene", "range": null, "options": null},
+            "blend": {"path": "/roles/fans.bottom/blend", "value": "wheel", "source": "scene", "range": null, "options": ["straight", "wheel"]}
           },
           "offset": 0.125
         }
@@ -170,10 +174,11 @@
             "max": 8
           },
           "settings": {
-            "period": {"path": "/roles/fans.top/period", "value": 90, "source": "scene", "range": [9, 600], "options": null},
+            "period": {"path": "/roles/fans.top/period", "value": 90, "source": "scene", "range": [21, 600], "options": null},
             "floor": {"path": "/roles/fans.top/floor", "value": 0.2, "source": "scene", "range": [0, 1], "options": null},
             "spread": {"path": "/roles/fans.top/spread", "value": 1, "source": "scene", "range": [0, 1], "options": null},
-            "reverse": {"path": "/roles/fans.top/reverse", "value": true, "source": "scene", "range": null, "options": null}
+            "reverse": {"path": "/roles/fans.top/reverse", "value": true, "source": "scene", "range": null, "options": null},
+            "blend": {"path": "/roles/fans.top/blend", "value": "wheel", "source": "scene", "range": null, "options": ["straight", "wheel"]}
           },
           "offset": 0.25
         }
@@ -204,10 +209,11 @@
           "max": 8
         },
         "settings": {
-          "period": {"path": "/roles/strimer.atx24/period", "value": 90, "source": "scene", "range": [9, 600], "options": null},
+          "period": {"path": "/roles/strimer.atx24/period", "value": 90, "source": "scene", "range": [21, 600], "options": null},
           "floor": {"path": "/roles/strimer.atx24/floor", "value": 0.2, "source": "scene", "range": [0, 1], "options": null},
           "spread": {"path": "/roles/strimer.atx24/spread", "value": 1, "source": "scene", "range": [0, 1], "options": null},
-          "reverse": {"path": "/roles/strimer.atx24/reverse", "value": true, "source": "scene", "range": null, "options": null}
+          "reverse": {"path": "/roles/strimer.atx24/reverse", "value": true, "source": "scene", "range": null, "options": null},
+          "blend": {"path": "/roles/strimer.atx24/blend", "value": "wheel", "source": "scene", "range": null, "options": ["straight", "wheel"]}
         },
         "offset": 0.375
       }
@@ -237,10 +243,11 @@
           "max": 8
         },
         "settings": {
-          "period": {"path": "/roles/strimer.gpu/period", "value": 90, "source": "scene", "range": [9, 600], "options": null},
+          "period": {"path": "/roles/strimer.gpu/period", "value": 90, "source": "scene", "range": [21, 600], "options": null},
           "floor": {"path": "/roles/strimer.gpu/floor", "value": 0.2, "source": "scene", "range": [0, 1], "options": null},
           "spread": {"path": "/roles/strimer.gpu/spread", "value": 1, "source": "scene", "range": [0, 1], "options": null},
-          "reverse": {"path": "/roles/strimer.gpu/reverse", "value": true, "source": "scene", "range": null, "options": null}
+          "reverse": {"path": "/roles/strimer.gpu/reverse", "value": true, "source": "scene", "range": null, "options": null},
+          "blend": {"path": "/roles/strimer.gpu/blend", "value": "wheel", "source": "scene", "range": null, "options": ["straight", "wheel"]}
         },
         "offset": 0.5
       }
@@ -270,10 +277,11 @@
           "max": 8
         },
         "settings": {
-          "period": {"path": "/roles/ram/period", "value": 90, "source": "scene", "range": [9, 600], "options": null},
+          "period": {"path": "/roles/ram/period", "value": 90, "source": "scene", "range": [21, 600], "options": null},
           "floor": {"path": "/roles/ram/floor", "value": 0.2, "source": "scene", "range": [0, 1], "options": null},
           "spread": {"path": "/roles/ram/spread", "value": 1, "source": "scene", "range": [0, 1], "options": null},
-          "reverse": {"path": "/roles/ram/reverse", "value": true, "source": "scene", "range": null, "options": null}
+          "reverse": {"path": "/roles/ram/reverse", "value": true, "source": "scene", "range": null, "options": null},
+          "blend": {"path": "/roles/ram/blend", "value": "wheel", "source": "scene", "range": null, "options": ["straight", "wheel"]}
         },
         "offset": 0.875
       }
@@ -297,10 +305,11 @@
           "max": 8
         },
         "settings": {
-          "period": {"path": "/scene/period", "value": 90, "source": "scene", "range": [9, 600], "options": null},
+          "period": {"path": "/scene/period", "value": 90, "source": "scene", "range": [21, 600], "options": null},
           "floor": {"path": "/scene/floor", "value": 0.2, "source": "scene", "range": [0, 1], "options": null},
           "spread": {"path": "/scene/spread", "value": 1, "source": "scene", "range": [0, 1], "options": null},
-          "reverse": {"path": "/scene/reverse", "value": true, "source": "scene", "range": null, "options": null}
+          "reverse": {"path": "/scene/reverse", "value": true, "source": "scene", "range": null, "options": null},
+          "blend": {"path": "/scene/blend", "value": "wheel", "source": "scene", "range": null, "options": ["straight", "wheel"]}
         },
         "roles": null,
         "covers": ["fans.side", "fans.bottom", "fans.top", "strimer.atx24", "strimer.gpu", "ram"],

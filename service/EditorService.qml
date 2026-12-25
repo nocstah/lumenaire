@@ -55,6 +55,13 @@ Scope {
     property var lightQueue: []               // [{where, choice, bar}]
     property var lightNow: null
     property var lightNote: null              // {where, text, level, tip}: what the last one had to say
+    // The draft in a few related colours (`theme vary`): asked for only while
+    // the page shows them, and again when the lights they are made from change.
+    property var variations: null             // [{name, title, text, colors, current}]
+    property bool variationsWanted: false
+    property bool variationsBusy: false
+    property string variationsFrom: ""             // the lights they were made from
+    readonly property bool variationsAvailable: !!editor && editor.vary !== undefined
     readonly property var drafts: status && Array.isArray(status.drafts) ? status.drafts : []
 
     // ---- live preview state -----------------------------------------------
@@ -146,6 +153,31 @@ Scope {
         pumpLight()
         return true
     }
+    // A variation waits its turn like a light: of several picked quickly, the last counts.
+    function setVariation(name) { return variationsAvailable && setLight("variation", name, "") }
+    function lightArgs(name, job) {
+        return (job.where === "variation" ? ["theme", "vary", name, job.choice] : ["theme", "light", name, job.where, job.choice])
+            .concat(job.bar ? ["--bar", job.bar] : [], ["--json"])
+    }
+    function wantVariations(on) { variationsWanted = !!on; loadVariations() }
+    function loadVariations() {
+        if (!variationsWanted || !variationsAvailable || !editorName || editPending || variationsBusy) return
+        // In one of them, the others are still made from what was there before it.
+        const at = editor.vary && editor.vary.name && editor.vary.name !== "original", t = editor.theme || {}
+        const from = at ? "variation" : JSON.stringify([t.palette, t.roles, t.scene, t.motion])
+        if (from === variationsFrom || (at && variations !== null)) return
+        const name = editorName
+        variationsBusy = true
+        run(["theme", "vary", name, "--json"], (c, o, e) => {
+            variationsBusy = false
+            if (editorName !== name) return
+            const r = Format.parseJsonReply(o)
+            variationsFrom = from                  // one that fails is not asked for again until something changes
+            variations = c === 0 && r && Array.isArray(r.variations) ? r.variations : []
+            if (c !== 0) console.warn("[lumenaire] theme vary exit " + c + ": " + String(e).slice(0, 2000))
+            loadVariations()
+        })
+    }
     // Edits made before it go first; the ones made after it wait for its answer.
     function pumpLight() {
         if (lightNow || lightQueue.length === 0 || !editorName || flushBusy || (mediaService && mediaService.draftBusy)) return
@@ -154,7 +186,7 @@ Scope {
         lightQueue = lightQueue.slice(1)
         lightNow = job
         if (editorState === "idle") editorState = "syncing"
-        run(["theme", "light", name, job.where, job.choice].concat(job.bar ? ["--bar", job.bar] : [], ["--json"]), (c, o, e) => {
+        run(lightArgs(name, job), (c, o, e) => {
             // Closed, or thrown away and opened again meanwhile.
             if (lightNow !== job) {
                 if (closeDrain && closeDrain.name === name) drainClosedDraft()
@@ -167,9 +199,9 @@ Scope {
                 const notes = (Array.isArray(r.notes) ? r.notes : []).filter(n => n).map(n => String(n.text || n))
                 if (notes.length) lightNote = { where: job.where, text: notes[0], level: "", tip: notes.slice(1).join("\n") }
             } else {
-                lightNote = { where: job.where, text: "That light didn't go through.", level: "urgent",
+                lightNote = { where: job.where, text: "That " + (job.where === "variation" ? "variation" : "light") + " didn't go through.", level: "urgent",
                               tip: Format.cleanError(r && r.error ? r.error : e) || "The engine exited " + c }
-                console.warn("[lumenaire] theme light exit " + c + ": " + String(e).slice(0, 2000))
+                console.warn("[lumenaire] theme " + (job.where === "variation" ? "vary" : "light") + " exit " + c + ": " + String(e).slice(0, 2000))
                 stopSave(lightNote.tip)
             }
             if (editorState === "syncing") editorState = "idle"
@@ -314,7 +346,7 @@ Scope {
         if (d.lights && d.lights.length > 0) {
             const l = d.lights[0]
             closeDrain = { name: d.name, rev: d.rev, ops: [], lights: d.lights.slice(1), mediaOps: d.mediaOps || [] }
-            run(["theme", "light", d.name, l.where, l.choice].concat(l.bar ? ["--bar", l.bar] : [], ["--json"]), () => drainClosedDraft())
+            run(lightArgs(d.name, l), () => drainClosedDraft())
             return
         }
         if (d.mediaOps && d.mediaOps.length > 0) {
@@ -384,6 +416,7 @@ Scope {
         clearError()
         pendingOps = []; inflightOps = []; staleRetries = 0; saveAfterFlush = null; saveRetry = null
         lightQueue = []; lightNow = null; lightNote = null
+        variations = null; variationsFrom = ""; variationsWanted = false
         previewCountdown = -1; previewWanted = false; previewSent = false
         if (mediaService) mediaService.resetScreens()
     }
@@ -393,6 +426,7 @@ Scope {
         editor = v
         editorDraft = Format.applyOps(v.theme || {}, pendingOps)
         if (mediaService) mediaService.onEditorView(v, first)
+        Qt.callLater(loadVariations)
     }
     // `what`: what didn't happen, for a theme that is open: the reason is then the line under it.
     function failEditor(c, r, e, what) {

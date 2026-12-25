@@ -1,0 +1,19 @@
+{
+  "description": "Editor: a variation the engine refused: one line, its own words as the tooltip.",
+  "base": "editor-duplicate",
+  "variationsFile": "variations.sakura.json",
+  "service": {
+    "lightNote": {
+      "where": "variation",
+      "text": "That variation didn't go through.",
+      "level": "urgent",
+      "tip": "another editor call is writing the drafts"
+    }
+  },
+  "ui": {
+    "page": "editor",
+    "editor": {
+      "variationsOpen": true
+    }
+  }
+}

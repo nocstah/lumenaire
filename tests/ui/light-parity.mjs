@@ -71,7 +71,7 @@ const values = r => L.options(r.light.choices, limits).map(o => o.value)
 for (const r of lit) {
   const v = values(r), o = L.options(r.light.choices, limits)
   eq(`${r.role || r.group}: no choice twice`, new Set(v).size, v.length)
-  eq(`${r.role || r.group}: starts with the still ones, then ours`, v.filter(x => x !== 'strands').slice(0, 7), ['colour', 'gradient', 'drift', 'breathe', 'aurora', 'ember', 'rain'])
+  eq(`${r.role || r.group}: starts with the still ones, then ours`, v.filter(x => x !== 'strands').slice(0, 8), ['colour', 'gradient', 'drift', 'breathe', 'aurora', 'ember', 'rain', 'sea'])
   ok(`${r.role || r.group}: every choice has words`, o.every(x => plain(x.label)) && o.filter(x => x.effect).every(x => plain(x.text)))
   eq(`${r.role || r.group}: the groups stand together`, o.map(x => x.group).filter((g, i, a) => i === 0 || a[i - 1] !== g).length, new Set(o.map(x => x.group)).size)
   eq(`${r.role || r.group}: no name twice`, new Set(o.map(x => x.label)).size, o.length)
@@ -79,9 +79,9 @@ for (const r of lit) {
      L.modesOf(limits, r.light.choices.modes).map(m => m.mode).filter(m => m !== 'Static'))
 }
 ok('only a Strimer goes strand by strand', values(group('strimers')).includes('strands') && !values(group('fans')).includes('strands'))
-ok('the RAM has no modes', values(role('ram')).length === 7)
+ok('the RAM has no modes', values(role('ram')).length === 8)
 eq('a part that has Static keeps it, once', L.options(group('fans').light.choices, limits, 'Static').filter(o => o.label === 'Still colour').map(o => o.value), ['Static'])
-eq('the chips of the whole case', L.effectOptions(limits.effects, 'None', 'x').map(o => o.label), ['None', 'Drift', 'Breathe', 'Aurora', 'Ember', 'Rain'])
+eq('the chips of the whole case', L.effectOptions(limits.effects, 'None', 'x').map(o => o.label), ['None', 'Drift', 'Breathe', 'Aurora', 'Ember', 'Rain', 'Sea'])
 eq('and without a list', L.effectOptions(undefined, 'Off', 'x').length, 1)
 
 // ---- edits: the patch, and where it lands ----------------------------------------------------------------
@@ -224,7 +224,7 @@ ok('one of each', live([held, { device_id: 'b', error: 'x' }]).endsWith(" 1 devi
 
 // ---- can it be seen to move -------------------------------------------------------------------------------------------
 const pinks = ['ff0071', 'ff0068', 'ff0060'], wide = ['ff0000', '00ff00', '0000ff']
-eq('three pinks: Drift hardly shows, a light that dims does', ['drift', 'breathe', 'aurora', 'ember', 'rain'].map(effect => E.faint({ effect, colors: pinks })), [true, false, false, false, false])
+eq('three pinks: Drift hardly shows, a light that dims does', ['drift', 'breathe', 'aurora', 'ember', 'rain', 'sea'].map(effect => E.faint({ effect, colors: pinks })), [true, false, false, false, false, false])
 eq('nor does Drift in one that dims', [E.faint({ effect: 'drift', colors: pinks, floor: 0.3 }), E.faint({ effect: 'drift', colors: wide }), E.faint({ effect: 'colour', colors: pinks }), E.faint(null)], [false, false, false, false])
 eq('the colours it gets: pushed to the LEDs, the accent out of the others', C.moving({ primary: '#0054FF', secondary: '00b7ff' }), ['0054ff', '0086ff', '00b7ff'])
 eq('unless the theme says not to', C.moving({ primary: '804040', secondary: '408040', accent: '404080', led_safe: false }), ['804040', '404080', '408040'])
@@ -240,9 +240,9 @@ eq('colours', [stops('/roles/rings/colors', 'roles.rings.colors must be a list o
    stops('/palette/accent', 'palette.accent must be 6 hex digits', 'Accent')],
    ['Rings: it needs 2-8 valid colours.', 'Strimers: it needs 1-6 valid colours.', "Accent: that isn't a colour."])
 eq('a setting, a mode, a name', [stops('/roles/rings/floor', 'roles.rings.floor must be a number 0-1'), stops('/roles/rings/mode', 'roles.rings.mode "PacMan" is not built into this ring; "lumenaire effects" lists what is'),
-   stops('/roles/rings/mode', 'roles.rings.mode "Zap" is not a lian-li-linux RgbMode'), stops('/scene/effect', 'scene.effect must be drift, breathe, aurora, ember or rain', 'Moving light'),
+   stops('/roles/rings/mode', 'roles.rings.mode "Zap" is not a lian-li-linux RgbMode'), stops('/scene/effect', 'scene.effect must be drift, breathe, aurora, ember, rain or sea', 'Moving light'),
    stops('/roles/rings/glow', 'roles.rings.glow is not a key of an effect (effect, colors, period)'), stops('/roles/rings/direction', 'roles.rings.direction must be Clockwise or CounterClockwise')],
-   ['Rings: how dark it gets is out of range.', "Rings: Pac man isn't built into this ring.", 'Rings: the device has no light called Zap.', 'Moving light: it must be Drift, Breathe, Aurora, Ember or Rain.',
+   ['Rings: how dark it gets is out of range.', "Rings: Pac man isn't built into this ring.", 'Rings: the device has no light called Zap.', 'Moving light: it must be Drift, Breathe, Aurora, Ember, Rain or Sea.',
     "Rings: it can't have a setting called glow.", 'Rings: direction must be Clockwise or CounterClockwise.'])
 eq('nothing raw gets through', [stops('/roles', 'roles must be an object', ''), stops('/roles/fans', 'roles.fans must be {inner, outer} colours', 'Fans'), stops(null, 'missing file /home/you/x.mp4', ''), stops('/x', '', '')],
    ["A value here can't be used.", "Fans: a value here can't be used.", "A value here can't be used.", "A value here can't be used."])

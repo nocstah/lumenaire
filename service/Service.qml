@@ -128,6 +128,8 @@ Scope {
     readonly property var lightNow: editorSvc.lightNow
     readonly property var lightQueue: editorSvc.lightQueue
     readonly property var lightNote: editorSvc.lightNote
+    readonly property var variations: editorSvc.variations
+    readonly property bool variationsAvailable: editorSvc.variationsAvailable
 
     readonly property var preview: editorSvc.preview
     readonly property bool previewEnabled: editorSvc.previewEnabled
@@ -302,6 +304,8 @@ Scope {
     function editReset(path) { return editorSvc.editReset(path) }
     function editPatch(ops) { return editorSvc.editPatch(ops) }
     function setLight(where, choice, bar) { return editorSvc.setLight(where, choice, bar) }
+    function setVariation(name) { return editorSvc.setVariation(name) }
+    function wantVariations(on) { editorSvc.wantVariations(on) }
     function setPreviewEnabled(on) { editorSvc.setPreviewEnabled(on) }
     function previewNow() { return editorSvc.previewNow() }
     function keepPreviewing() { editorSvc.keepPreviewing() }

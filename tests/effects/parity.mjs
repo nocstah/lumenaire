@@ -25,14 +25,15 @@ const effects = Object.keys(F.FALLBACK)
 const cases = []
 for (const effect of effects)
   for (const phase of [0, 0.25, 0.5, 0.999999, 1, 1.75])
-    cases.push({ effect, colors: ['ff4a9a', '#FF3A8A', 'ff1a70'], n: 60, phase })
+    cases.push({ effect, colors: ['ff4a9a', '#FF3A8A', 'ff1a70'], n: 60, phase }, { effect, colors: ['ff3000', '00d3ff', 'ffffff', '000000', '80ff00'], n: 60, phase, blend: 'wheel' })
 for (let i = 0; i < Number(process.env.PARITY_N || 600); i++)
   cases.push({
     effect: pick(effects), colors: Array.from({ length: 2 + Math.floor(rnd() * 7) }, colour), floor: pick([null, 0, 1, rnd()]),
-    spread: pick([null, 0, 1, rnd()]), offset: pick([0, rnd()]), reverse: rnd() < 0.3, n: pick([1, 16, 22, 29, 39, 60]), phase: rnd()
+    spread: pick([null, 0, 1, rnd()]), offset: pick([0, rnd()]), reverse: rnd() < 0.3, n: pick([1, 16, 22, 29, 39, 60]), phase: rnd(),
+    blend: pick([null, 'straight', 'wheel'])
   })
 for (let i = 0; i < 60; i++)
-  cases.push({ gradient: Array.from({ length: 2 + Math.floor(rnd() * 7) }, colour), closed: rnd() < 0.5, reverse: rnd() < 0.5, n: pick([1, 2, 13, 22, 29, 60]) })
+  cases.push({ gradient: Array.from({ length: 2 + Math.floor(rnd() * 7) }, colour), closed: rnd() < 0.5, reverse: rnd() < 0.5, n: pick([1, 2, 13, 22, 29, 60]), blend: pick([null, 'wheel']) })
 
 const py = `
 import json, sys
@@ -40,14 +41,14 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, sys.argv[1])
 import effects as E
 hexed = lambda cs: ['#%02x%02x%02x' % tuple(c) for c in cs]
-out = [hexed(E.gradient(c['gradient'], c['n'], c['closed'], c['reverse'])) if 'gradient' in c else hexed(E.frame(c, c['n'], c['phase']))
+out = [hexed(E.gradient(c['gradient'], c['n'], c['closed'], c['reverse'], c['blend'])) if 'gradient' in c else hexed(E.frame(c, c['n'], c['phase']))
        for c in json.load(sys.stdin)]
 print(json.dumps({'strips': out, 'defaults': {k: {x: e[x] for x in ('period', 'floor', 'spread')} for k, e in E.EFFECTS.items()}}))`
 const want = JSON.parse(execFileSync('python3', ['-c', py, join(root, 'lib', 'pc-lights')], { input: JSON.stringify(cases), maxBuffer: 1 << 28 }))
 
 let fails = 0
 cases.forEach((c, i) => {
-  const got = c.gradient ? F.gradient(c.gradient, c.n, c.closed, c.reverse) : F.strip(c, c.n, c.phase)
+  const got = c.gradient ? F.gradient(c.gradient, c.n, c.closed, c.reverse, c.blend) : F.strip(c, c.n, c.phase)
   const at = want.strips[i].findIndex((x, j) => x !== got[j])
   if (got.length === want.strips[i].length && at < 0) return
   if (fails++ < 5) console.error(`FAIL ${JSON.stringify(c)}: LED ${at}: js ${got[at]}, python ${want.strips[i][at]}`)

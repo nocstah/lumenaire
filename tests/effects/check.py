@@ -11,6 +11,7 @@ import ast
 import json
 import math
 import os
+import random
 import re
 import subprocess
 import sys
@@ -143,6 +144,32 @@ def maths():
     m = E.colour([E.rgb('ffd900'), E.rgb('0055ff')], E.widths([E.rgb('ffd900'), E.rgb('0055ff')]), 0.125)
     ok(max(m) - min(m) > 200, 'yellow and blue meet in a narrow seam, not half a line of grey', m)
 
+    def run(colors, n=41, closed=False):
+        return E.gradient(colors, n, closed, blend='wheel')
+
+    def dull(cs):
+        return min((max(c) - min(c)) / max(max(c), 1) for c in cs)
+    pairs = [('ff0000', '00ffff'), ('ffd900', '0055ff'), ('00ff97', 'ff000e'), ('ff3000', '00d3ff'), ('ff00ff', '00ff00')]
+    ok(all(dull(run(p)) > 0.95 for p in pairs) and all(dull(E.gradient(p, 41)) < 0.4 for p in pairs),
+       'round the wheel no two colours meet in grey; straight, these do', [(p, round(dull(run(p)), 2)) for p in pairs])
+    ok(all(run(p)[0] == E.rgb(p[0]) and run(p)[-1] == E.rgb(p[1]) for p in pairs)
+       and all(abs(x - y) <= 1 for p in pairs for a, b in zip(run(p), run(p[::-1])[::-1]) for x, y in zip(a, b)),
+       'it starts and ends on the colours themselves, and goes back the way it came')
+    ok(all(c[1] < 40 or c[2] > c[0] for c in run(['ff0000', '00ffff'])) and run(['ff2a00', '00ffff'])[20][2] > 200 and run(['ff0010', '00ffff'])[20][2] > 200,
+       'opposite colours meet by way of pink and blue, and so do near shades of them')
+    ok(run(['ffffff', '0000ff'])[20] == [127, 127, 255] or abs(run(['ffffff', '0000ff'])[20][0] - 128) < 2, 'white fades into a colour through its own tints', run(['ffffff', '0000ff'])[20])
+    ok(all(c[0] == 0 and abs(c[1] - c[2]) < 2 for c in run(['000000', '00ffff'])) and run(['808080', 'ffffff'])[20] == [192, 192, 192],
+       'black fades into one without a change of hue, and grey into white')
+    ring = run(['ff0000', '00ffff'], 60, True)
+    ok(ring[0] == [255, 0, 0] and ring[30] == [0, 255, 255] and dull(ring) > 0.95 and ring[1:30] == ring[31:][::-1], 'a ring comes back to the first colour the same way')
+    # The sea: its height is its colour and its light.
+    v = E.fill(value('sea', colors=['0000ff', '00ffff', 'ffffff'], floor=0))
+    cells = [c for t in range(240) for c in E.line(v, 39, t / 240)]
+    ok(all(abs(u - b * 2 / 3) < 1e-9 for u, b in cells) and min(b for _, b in cells) < 0.02 and max(b for _, b in cells) > 0.98
+       and 0.08 < sum(b > 0.6 for _, b in cells) / len(cells) < 0.25, 'sea: from the first colour, dark, to the last on a few bright crests')
+    waves = [max(range(39), key=lambda i: E.line(v, 39, t / 240)[i][1]) for t in range(240)]
+    ok(len(set(waves)) > 12, 'sea: the highest crest wanders along the light', len(set(waves)))
+
 
 # ---- nothing flashes ----------------------------------------------------------------------
 def there_and_back(y, most, by):
@@ -187,6 +214,15 @@ def flashes():
             for a, b in (('ffffff', '000000'), ('000000', 'ffffff'), ('ffffff', '000040'), ('ffff00', '0000ff'), ('ffffff', 'ffffff')):
                 for floor in (0, 0.25, 1):
                     jobs.append(([value(e, colors=([a, b] * 4)[:k], period=8, floor=floor, spread=1)], 'strimer.gpu', (e, k, a, b, floor)))
+    # Round the wheel every change passes through other colours, bright and dark.
+    rnd = random.Random(5)
+    far = [[a, b] for a, b in (('ff0000', '00ffff'), ('0000ff', 'ffff00'), ('ff00ff', '00ff00'), ('ff6a00', '0094ff'), ('000000', 'ffff00'))]
+    far += [['ff0000', '00ff00', '0000ff'], ['ffff00', '00ffff', 'ff00ff'], ['0000ff', 'ff4300', '00daff']]
+    # The worst there are: from light to light the long way, through blue.
+    far += [['e6a08a', '00ffff'], ['00ff99', 'ff7389'], ['ff3e00', '00ffff'], ['56001e', '00ffff', 'e8a28c', 'f000ff', 'ffff00']]
+    far += [['%02x%02x%02x' % tuple(rnd.choice((0, rnd.randrange(256), 255)) for _ in 'rgb') for _ in range(8)] for _ in range(8)]
+    jobs += [([value(e, colors=(cs * 4)[:k], period=8, floor=floor, spread=1, blend='wheel')], 'strimer.gpu', (e, 'wheel', cs[:k], floor))
+             for e in E.EFFECTS for k in range(2, 9) for cs in far for floor in (0, 1)]
     with ProcessPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as ex:
         bad = [x for x in ex.map(flash, jobs, chunksize=8) if x]
     ok(not bad, 'nothing flashes: %d loops at their shortest period, 1 to 8 colours, floor 0 to 1' % len(jobs), bad[:4])
@@ -352,13 +388,13 @@ def files(tmp):
 def messages(tmp):
     c = ['ff0000', '#00FF00']
     good = [{'effect': 'drift'}, {'effect': 'rain', 'colors': c, 'period': 8, 'floor': 0, 'spread': 1, 'reverse': True, '_note': 'x'},
-            {'effect': 'breathe', 'colors': c * 4, 'period': 8}, {'effect': 'breathe', 'colors': c[:1]}, {'gradient': c}, {'gradient': c, 'reverse': False}, {'effect': 'ember', 'period': None}]
+            {'effect': 'breathe', 'colors': c * 4, 'period': 8}, {'effect': 'breathe', 'colors': c[:1]}, {'gradient': c}, {'gradient': c, 'reverse': False, 'blend': 'wheel'}, {'effect': 'sea', 'blend': 'straight'}, {'effect': 'ember', 'period': None}]
     ok(all(E.check(v) == [] for v in good), 'good values pass', [E.check(v) for v in good])
-    keys = 'effect, colors, period, floor, spread, reverse'
+    keys = 'effect, colors, period, floor, spread, reverse, blend'
     for v, path, want in (
-            ('ff0000', '', ['the value must be an object {%s} or {gradient, reverse}' % keys]),
-            ({'colors': c}, 'roles.rings', ['roles.rings must be an object {%s} or {gradient, reverse}' % keys]),
-            ({'effect': 'disco'}, 'roles.rings', ['roles.rings.effect must be drift, breathe, aurora, ember or rain']),
+            ('ff0000', '', ['the value must be an object {%s} or {gradient, reverse, blend}' % keys]),
+            ({'colors': c}, 'roles.rings', ['roles.rings must be an object {%s} or {gradient, reverse, blend}' % keys]),
+            ({'effect': 'disco'}, 'roles.rings', ['roles.rings.effect must be drift, breathe, aurora, ember, rain or sea']),
             ({'effect': 'drift', 'colors': ['ff0000']}, 'x', ['x.colors must be a list of 2-8 colours, each a 6-digit hex']),
             ({'effect': 'drift', 'colors': ['ff0000', 'red']}, 'x', ['x.colors must be a list of 2-8 colours, each a 6-digit hex']),
             ({'gradient': c * 5}, 'x', ['x.gradient must be a list of 2-8 colours, each a 6-digit hex']),
@@ -367,8 +403,10 @@ def messages(tmp):
             ({'effect': 'drift', 'period': True}, 'x', ['x.period must be a number 8-600']),
             ({'effect': 'drift', 'floor': 1.5, 'spread': '1'}, 'x', ['x.floor must be a number 0-1', 'x.spread must be a number 0-1']),
             ({'effect': 'drift', 'speed': 2}, 'x', ['x.speed is not a key of an effect (%s)' % keys]),
-            ({'gradient': c, 'period': 9}, 'x', ['x.period is not a key of a gradient (gradient, reverse)']),
+            ({'gradient': c, 'period': 9}, 'x', ['x.period is not a key of a gradient (gradient, reverse, blend)']),
             ({'effect': 'rain', 'reverse': 'yes'}, '', ['reverse must be true or false']),
+            ({'effect': 'rain', 'blend': 'rainbow'}, 'x', ['x.blend must be straight or wheel']),
+            ({'gradient': c, 'blend': True}, 'x', ['x.blend must be straight or wheel']),
             ({'effect': 'breathe', 'colors': []}, 'x', ['x.colors must be a list of 1-8 colours, each a 6-digit hex']),
             ({'effect': 'drift', 'colors': ['ff0000\n', 'ff0000']}, 'x', ['x.colors must be a list of 2-8 colours, each a 6-digit hex']),
             ({'effect': 'drift', 'roles': ['fans']}, 'x', ['x.roles is not a key of an effect (%s)' % keys]),
@@ -390,13 +428,15 @@ def messages(tmp):
     p = tool('check', os.path.join(tmp, 'none.json'))
     ok(p.returncode == 2 and p.stderr.startswith('pc-lights: '), 'check: exit 2 without a file')
     x = json.loads(tool('list', '--json').stdout)
-    ok([e['name'] for e in x['effects']] == ['drift', 'breathe', 'aurora', 'ember', 'rain'] and x['limits'] ==
-       {'colors': [2, 8], 'period': [8, 600], 'floor': [0, 1], 'spread': [0, 1], 'breath': 3}
+    ok([e['name'] for e in x['effects']] == ['drift', 'breathe', 'aurora', 'ember', 'rain', 'sea'] and x['limits'] ==
+       {'colors': [2, 8], 'period': [8, 600], 'floor': [0, 1], 'spread': [0, 1], 'breath': 3, 'blend': ['straight', 'wheel']}
        and {e['name']: (e['defaults']['period'], e['defaults']['floor'], e['defaults']['spread']) for e in x['effects']} ==
-       {'drift': (60, 1, 0.5), 'breathe': (24, 0.45, 0.5), 'aurora': (40, 0.5, 0.5), 'ember': (20, 0.35, 0.5), 'rain': (14, 0.25, 0.5)}
+       {'drift': (60, 1, 0.5), 'breathe': (24, 0.45, 0.5), 'aurora': (40, 0.5, 0.5), 'ember': (20, 0.35, 0.5), 'rain': (14, 0.25, 0.5), 'sea': (30, 0.3, 0.5)}
        and all(E.least(e['name'], 3) <= e['defaults']['period'] and E.least(e['name'], 8) == max(8, e['least'][0] + 8 * e['least'][1]) for e in x['effects'])
+       and all(E.least(e['name'], 8, 'wheel') == max(8, e['least_wheel'][0] + 8 * e['least_wheel'][1]) >= E.least(e['name'], 8)
+               and e['defaults']['blend'] == 'straight' for e in x['effects'])
        and all(e['text'].endswith('.') and e['defaults']['reverse'] is False for e in x['effects']), 'list --json: names, defaults, limits, one sentence each', x)
-    ok(len(tool('list').stdout.splitlines()) == 5 and tool('paint').returncode == 2, 'list in plain words; a wrong call prints the usage')
+    ok(len(tool('list').stdout.splitlines()) == 6 and tool('paint').returncode == 2, 'list in plain words; a wrong call prints the usage')
 
 
 def sources():

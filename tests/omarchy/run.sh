@@ -749,7 +749,7 @@ echo arctic >"$C/scheme"; rc=0; cas undo >/dev/null || rc=$?
 if [[ $rc == 1 && $(cat "$C/scheme") == arctic ]]; then ok "undo: the case has another theme by now: refused"; else bad "undo: the case has another theme by now: exit $rc"; fi
 
 # The theme stays and changes: undo goes back to what it was, not to another one.
-echo sakura >"$C/scheme"; cas pick sakura >/dev/null; was=$(themejson sakura)
+echo sakura >"$C/scheme"; cas pick sakura >/dev/null; was=$(themejson sakura); old=$(sha256sum <"$C/themes/sakura/theme.json" | cut -c1-12)
 (cas theme edit sakura; cas theme light sakura scene aurora; cas theme save sakura --no-apply) >/dev/null
 new=$(themejson sakura); n=$(wc -l <"$H/applied.log")
 jcheck "status: a theme saved without putting it on is told apart from what the case shows" '.shown == false' "$(setmap '{"plain": "sakura"}'; cas omarchy status --json)"
@@ -760,7 +760,8 @@ if [[ $(themejson sakura) == "$was" && $(cat "$C/scheme" "$C/day-scheme" | uniq)
 else bad "undo after an edit: $(cat "$C/scheme"): $out" "$(themejson sakura)"; fi
 cas undo >/dev/null
 if [[ $(themejson sakura) == "$new" ]]; then ok "... and twice: the edit again"; else bad "undo twice after an edit" "$(themejson sakura)"; fi
-stamp=$(cas theme history sakura --json | jq -r '.entries[-1] | "\(.stamp)-\(.sha12)"'); out=$(cas theme restore sakura "$stamp")
+# By what is in it: two saves within a second have the same stamp.
+stamp=$(cas theme history sakura --json | jq -r --arg s "$old" '[.entries[] | select(.sha12 == $s)][-1] | "\(.stamp)-\(.sha12)"'); out=$(cas theme restore sakura "$stamp")
 if [[ $(themejson sakura) == "$was" && $out == *"The case still shows the replaced one."*"lumenaire pick sakura"* ]]; then ok "theme restore of the theme on the case: says what puts it on"; else bad "theme restore of the theme on the case" "$out"; fi
 
 # ---- 8. made by somebody who means harm ---------------------------------------------------------
@@ -888,7 +889,7 @@ for e in $(lum effects --json | jq -r '.effects[].name'); do
   lump omarchy scene "$e" >/dev/null; lump omarchy pair >/dev/null
   if [[ $(themejson omarchy-plain .scene.effect) == "\"$e\"" ]]; then ok "scene $e: every reader knows it"; else bad "scene $e: the look has $(themejson omarchy-plain .scene)"; fi
 done
-unqueue; jcheck "scene off: the answer" '.scene == null and .was == "rain" and .rebuilt == ["plain"]' "$(lump omarchy scene off --json)"
+unqueue; jcheck "scene off: the answer" '.scene == null and .was == "sea" and .rebuilt == ["plain"]' "$(lump omarchy scene off --json)"
 jcheck "scene off: out of the map" '. == {}' "$(cat "$MAP")"
 lump omarchy pair >/dev/null
 if [[ $(themejson omarchy-plain) == "$old" ]]; then ok "scene off: the look is byte for byte the one from before"; else bad "scene off: the look differs" "$(diff <(jq . <<<"$old") <(themejson omarchy-plain | jq .))"; fi
@@ -984,7 +985,7 @@ jcheck "bundle: the scene is in it" '.scene.effect == "ember" and .roles["strime
 
 # What an agent is told.
 v=$(lum omarchy brief --json)
-jcheck "brief: the five effects, and the command for one" '.moving_light as $m | all("drift", "breathe", "aurora", "ember", "rain"; . as $e | $m.text | contains($e)) and ($m.command | startswith("lumenaire theme light "))' "$v"
+jcheck "brief: the six effects, and the command for one" '.moving_light as $m | all("drift", "breathe", "aurora", "ember", "rain", "sea"; . as $e | $m.text | contains($e)) and ($m.command | startswith("lumenaire theme light "))' "$v"
 check "brief: in words too" bash -c "grep -q '^## Moving light' <<<\"\$1\"" _ "$(lum omarchy brief)"
 jq '.roles |= with_entries(select(.key | IN("gpu", "board")))' "$P_LED" >"$C/profile.json"
 jcheck "brief: nothing that could move, no word of it" '.moving_light == null' "$(lum omarchy brief --json)"

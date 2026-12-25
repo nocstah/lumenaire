@@ -67,6 +67,12 @@ def ed_hex8: [range(7; -1; -1) as $i | ((. / pow(16; $i)) | floor) % 16] | map("
 def ed_sig: tojson | explode
   | reduce .[] as $c ([5381, 7]; [(.[0] * 33 + $c) % 4294967291, (.[1] * 131 + $c) % 2147483629]) | map(ed_hex8) | add;
 def ed_screens_sig($T): [($T.screens // null), ($T.templates // null)] | ed_sig;
+# The same for what "theme vary" changes: the colours of the lights and their motion.
+def ed_lights_sig: [.palette, .roles, .scene, .motion] | ed_sig;
+# The variation a draft is in (vary.jq): null for one that never had any; name:
+# null for one that was changed by hand since. Changes to the original are its own.
+def ed_vary_now: .vary as $v | if $v == null then null
+  else {name: (if $v.name == "original" or (.theme | ed_lights_sig) == $v.sig then $v.name else null end)} end;
 # The list index th_pick uses for a role (screen.fan3 -> 2; pump, main -> 0).
 def ed_scr_index: th_screen_rank | .[1] | if . > 0 then . - 1 else 0 end;
 def ed_scr_base: sub("[0-9]+$"; "");
@@ -144,7 +150,7 @@ def ed_alias_ops($o; $P): ($o.path | ed_tokens) as $t | . as $T
 # ---- patch ops (an RFC 6902 subset) and normalising ---------------------------
 def ed_fan_key: (th_group_kind // role_kind) == "fan";
 # The parts of a light that can be set on their own.
-def ed_light_keys: ["colors", "period", "floor", "spread", "reverse", "speed", "direction", "brightness"];
+def ed_light_keys: ["colors", "period", "floor", "spread", "reverse", "blend", "speed", "direction", "brightness"];
 # A fan role or group written as one light (a colour, a per-fan list, an
 # effect, ...) becomes {inner, outer} before one of the two is set, and one
 # whose bars are the same becomes one light before a setting of both is.
@@ -181,7 +187,7 @@ def ed_adopt_colour($t): if ($t | length) < 3 or $t[-2] != "colors" or ($t[-1] |
     | (if $at == null then null else (try getpath($at) catch null) end) as $v
     | if ($v | type) != "object" or $v.colors != null or $v.gradient != null or ($v.effect // $v.mode) == null
          or ($v.effect == null and ($t | length) == 4 and ($t[1] | (th_group_kind // role_kind) == "strimer")) then .
-      else th_dpal(th_palette(.)) as $d | setpath($at + ["colors"]; [$d.primary, $d.accent, $d.secondary]) end end;
+      else th_base(.) as $d | setpath($at + ["colors"]; $v | light_palette($d)) end end;
 def ed_op($o):
   if ($o | type) != "object" then error("each op must be an object, not \($o | tojson)") else . end
   | ($o.path | ed_tokens) as $t
@@ -319,6 +325,8 @@ def ed_lights_raw($R; $g; $k; $T; $offset; $d; $mo; $cls; $cal; $L):
     def table: if $k == "ram" then {} else light_modes($L; $k) end;
     def setting($slot; $n; $value; $range; $options): {($n): {path: ($slot.path + "/" + $n), value: $value,
       source: (if $slot.raw[$n] != null then $slot.source else "default" end), range: $range, options: $options}};
+    # How colours run into each other, where there are two to do it.
+    def blending($slot; $n): if $n < 2 then {} else setting($slot; "blend"; $slot.raw.blend // light_limits.blend[0]; null; light_limits.blend) end;
     def slot($tag; $path): . as $s | ($s.raw | light_kind($k)) as $kind | ($s.raw | light_fill($k; $d; $mo)) as $f
       | ($s + {path: $path}) as $s | table[(($s.raw | objects | .mode) // "") | tostring] as $m | light_limits as $lim
       | def cols($value; $sub; $min; $max; $own): ($value | if type == "array" then map(select(type == "string") | ltrimstr("#") | ascii_downcase) else [] end) as $v
@@ -329,12 +337,12 @@ def ed_lights_raw($R; $g; $k; $T; $offset; $d; $mo; $cls; $cal; $L):
       + (if $kind == "effect" then
            ($f.colors | if type == "array" then length else 3 end) as $n
            | {name: $s.raw.effect, colours: cols($f.colors; "/colors"; (if $s.raw.effect == "breathe" then 1 else $lim.colors[0] end); $lim.colors[1]; $has),
-              settings: (setting($s; "period"; $f.period; [light_least($s.raw.effect; $n), $lim.period[1]]; null)
+              settings: (setting($s; "period"; $f.period; [light_least($s.raw.effect; $n; $f.blend), $lim.period[1]]; null)
                 + setting($s; "floor"; $f.floor; $lim.floor; null) + setting($s; "spread"; $f.spread; $lim.spread; null)
-                + setting($s; "reverse"; $f.reverse; null; null))}
+                + setting($s; "reverse"; $f.reverse; null; null) + blending($s; $n))}
          elif $kind == "gradient" then
            {name: null, colours: cols($s.raw.gradient; "/gradient"; $lim.colors[0]; $lim.colors[1]; $s.source != "palette"),
-            settings: (if $k == "ram" then {} else setting($s; "reverse"; $s.raw.reverse == true; null; null) end)}
+            settings: (if $k == "ram" then {} else setting($s; "reverse"; $s.raw.reverse == true; null; null) + blending($s; $s.raw.gradient | length) end)}
          elif $kind == "strands" then
            {name: null, colours: cols([$f.strands[]? | .colors | arrays | .[0]]; null; 1; 6; true), settings: {}, strands: ($f.strands // [])}
          elif $kind == "mode" then
@@ -499,7 +507,7 @@ def editor_view($D; $S; $P; $M; $C; $modes; $refs):
   ($P // {}) as $P | ($D.theme | objects // {}) as $T | models($M) as $MM
   | (if ($modes | type) == "object" then $modes else {known: $modes} end) as $L
   | ed_calibration($T; $P; $C) as $cal
-  | (try th_dpal(th_palette($T)) catch {primary: "ffffff", secondary: "ffffff", accent: "ffffff"}) as $d
+  | (try th_base($T) catch {primary: "ffffff", secondary: "ffffff", accent: "ffffff"}) as $d
   | ($T.motion | objects // {}) as $mo
   | (try compile($T; $P; $M; $C) catch null) as $eff
   | ed_view_roles($P) as $rl
@@ -519,7 +527,7 @@ def editor_view($D; $S; $P; $M; $C; $modes; $refs):
      auto: ($refs.auto == true), machine: ($P.machine.name // null), media_root: ($D.media_root // null),
      calibration: $cal,
      about: {path: "/_about", value: ($T._about // null)},
-     theme: $T,
+     theme: $T, vary: ($D | ed_vary_now),
      palette: ((try ed_palette($T; $cal; $classes) catch null) // null),
      groups: [("fans", "strimers", "rings", "peripherals") as $g
               | [$roles[] | select(.group == $g) | .role] as $rs | select(($rs | length) > 0)
@@ -560,15 +568,17 @@ def ed_light_as($slots; $to; $k; $d):
   | def two: if length < 2 then . as $c | ($c + [first($pal[] | select(. != $c[0]))])[:2] | light_fit(2; 2) else . end;
     def kept($names): reduce ($slots[] | paced | to_entries[] | select(.key | IN($names[]))) as $e ({};
       if has($e.key) then . else .[$e.key] = $e.value end);
+    # What a missing word means goes without saying.
+    def plainly: if .reverse == false then del(.reverse) else . end | if .blend == light_limits.blend[0] then del(.blend) else . end;
     light_limits as $lim
   | if $to.kind == "effect" then
       (if $plain then {} else {colors: ($cols | (if $to.name == "breathe" then . else two end) | .[:$lim.colors[1]])} end) as $c
-      | {effect: $to.name} + $c + (kept(["period", "floor", "spread", "reverse"]) | if .reverse == false then del(.reverse) else . end)
-      | light_least(.effect; .colors // $pal | length) as $least
+      | {effect: $to.name} + $c + (kept(["period", "floor", "spread", "reverse", "blend"]) | plainly)
+      | light_least(.effect; .colors // light_palette($d) | length; .blend) as $least
       | if .period != null and .period < $least then .period = $least else . end
     elif $to.kind == "gradient" then
-      {gradient: (if $plain then $pal else $cols end | two | .[:$lim.colors[1]])}
-      + (if $k == "ram" then {span: (($slots[0].raw | objects | .span) // "across")} else kept(["reverse"]) | if .reverse == false then {} else . end end)
+      {gradient: (if $plain then kept(["blend"]) | light_palette($d) else $cols end | two | .[:$lim.colors[1]])}
+      + (if $k == "ram" then {span: (($slots[0].raw | objects | .span) // "across")} else kept(["reverse", "blend"]) | plainly end)
     elif $to.kind == "mode" then
       {mode: $to.name}
       + (if $plain or $m.max_colors == 0 then {}
@@ -589,7 +599,7 @@ def ed_light_as($slots; $to; $k; $d):
 # input): {theme, notes}. $where: a lighting role, a group, or "scene".
 # Always leaves a value the theme can have.
 def ed_light_edit($where; $choice; $bar; $P; $L): . as $T | ($P // {}) as $P
-  | (try th_dpal(th_palette($T)) catch {primary: "ffffff", secondary: "ffffff", accent: "ffffff"}) as $d | ($T.motion | objects // {}) as $mo
+  | (try th_base($T) catch {primary: "ffffff", secondary: "ffffff", accent: "ffffff"}) as $d | ($T.motion | objects // {}) as $mo
   | [light_effects[].name] as $effects | ($choice | ascii_downcase) as $low
   | def done($notes): {theme: ed_normalise, notes: $notes};
     if $where == "scene" then
