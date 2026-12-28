@@ -483,7 +483,7 @@ md_index_compact() {
 # media --index: the indexer. One at a time (index.lock); probes and makes
 # thumbnails in want order (thumb.want, then index.want: the page a list
 # asked for first), 25 files a batch; after each batch the records join the
-# index and index.stamp is touched (the plugin re-lists on it). Stops when
+# index and index.stamp is touched (the app re-lists on it). Stops when
 # nothing wanted is left; the index is compacted at the end.
 media_index_run() {
   local i b n=0 lk

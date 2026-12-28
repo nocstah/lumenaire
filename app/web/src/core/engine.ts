@@ -15,8 +15,7 @@ export interface Op {
 const RUNNING = ['launching', 'queued', 'applying']
 const none: Notice = { key: '', text: '', level: '', actions: [] }
 
-/** What the engine is doing, and what to tell the person about it. The same rules
- *  as the panel's service/EngineState.qml. */
+/** What the engine is doing, and what to tell the person about it. */
 export class Engine {
   ready = false
   error: '' | 'no-jq' | 'missing' | 'too-old' | 'too-new' | 'unreadable' = ''

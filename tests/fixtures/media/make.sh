@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/fixtures/media/make.sh — the small images the media fixtures point at
 # (tests/fixtures/media.*.json: "thumb" and "path" are relative to
-# tests/fixtures), so the render harness (tests/render.py) needs no ffmpeg.
+# tests/fixtures), so the tests that use them need no ffmpeg.
 # They are committed; run this only to rebuild them. Every source is an
 # ffmpeg lavfi pattern (no real media, nothing personal), then made the way
 # the engine makes them (lib/pc-lights/media.sh): thumbnails are webp, 256 px

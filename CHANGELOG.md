@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+### The app instead of the bar
+
+- The plugin for the Omarchy bar is gone from this repo, and Lumenaire installs as an
+  app: `git clone https://github.com/nocstah/lumenaire ~/.local/share/lumenaire`, then
+  `~/.local/share/lumenaire/bin/lumenaire install --all`. If you have the plugin, do
+  that first and then `omarchy plugin remove io.github.nocstah.lumenaire`. Your themes,
+  settings and schedule stay. `install` moves the links out of the plugin's folder by
+  itself. A plugin that you keep stays at its last version.
+- `lumenaire update` gets the newest version and installs the parts you have again.
+  `lumenaire uninstall` takes out what `install` put in, and leaves your themes and
+  anything you changed; `--dry-run` shows it first.
+- With the window closed, a message on the desktop says when something goes wrong: a
+  change that didn't go through, a Lian Li daemon that stopped, a screen that stands
+  still, hot coolant. A click opens the app. Under **Automatic** you switch them off
+  and set from when coolant is hot (45 °C; the bar's limit was 40), or with `lumenaire
+  notices`.
+- `lumenaire toggle lights`, `screens` or `all`: one key for on and off.
+- In the app: **Design a look with your agent**, for the Omarchy theme that is on. A
+  theme that doesn't fit all of this PC says so on its card, and the line under the
+  theme on the case says which parts hold still, with the reason when you rest on it.
+- The window has an address of its own. Before, the launcher and window rules could take
+  it for another app on this PC, or another for it.
+- `install` renews a unit or hook that is still as an earlier version put it there,
+  without `--force`. What you changed yourself is still kept.
+- `make install` and `packaging/PKGBUILD` for an Arch package.
+- `status --json` is v1.9: `notices`.
+- Scripts that called `omarchy-shell lumenaire …` have a command for each: `lumenaire
+  status --json`, `--detach pick`, `toggle`, `clips next --nowait`, `clips pause`,
+  `app`.
+
 ### An app of its own
 
 - `lumenaire app` opens Lumenaire in a window of its own, in your Omarchy
@@ -9,7 +39,6 @@
   but its own lights and screens: every LED in its real order, moving as it will
   move, the fans turning as fast as they do now. Drag to turn it, scroll to go
   closer. The right half has your themes, their editor and what happens by itself.
-  It does everything the bar panel does, with room to do it in; the panel stays.
 - Rest on a variation, a moving light or an idea on the Ask page, and the case in
   the window wears it before you choose anything. The theme's three colours sit on
   a colour wheel, to be dragged. The night is a stretch on a band from noon to noon,
@@ -24,13 +53,13 @@
   schedule set --night abyss --from 23:00 --to 07:00`. Until now that took an
   editor and a JSON file.
 - `lumenaire install --app` (part of `--all`) puts the app in the launcher.
-- With a theme open in two places, the app and the panel or two windows, closing
+- With a theme open in two windows, closing
   the one where nothing was changed no longer throws away the unsaved changes of
   the other. `lumenaire theme discard <name> --if-clean` does the same by hand.
 - `lumenaire theme undelete <name>` brings a deleted theme back. In the app that is
   *Undo*, right after.
 - A PC that went to sleep while a theme was going on no longer wakes up to "the
-  request ended without a result", in the app and in the panel.
+  request ended without a result".
 - Nothing runs in the background for it: its server starts with the window and
   ends after it (docs/APP.md).
 

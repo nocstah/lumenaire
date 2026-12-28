@@ -1,8 +1,0 @@
-{
-  "description": "The look is being made: no picture yet.",
-  "base": "omarchy-row-generating",
-  "ui": {
-    "page": "omarchy",
-    "omarchy": {}
-  }
-}

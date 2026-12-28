@@ -62,7 +62,7 @@ engine.write_text(f'#!/usr/bin/env bash\nprintf "%s\\n" "$(printf "%s\\x1f" "$@"
 engine.chmod(0o755)
 # No other agent of this PC, and nothing that opens a window.
 for n in ('hyprctl', 'omarchy-launch-webapp', 'xdg-open', 'xdg-terminal-exec'):
-    (work / 'bin' / n).write_text(f'#!/bin/sh\necho "$0 $*" >>"{work}/opened.log"\n[ "${{0##*/}}" != hyprctl ] || cat "{work}/windows.json" 2>/dev/null\n')
+    (work / 'bin' / n).write_text(f'#!/bin/sh\necho "$0 $*" >>"{work}/opened.log"\n[ "${{0##*/}}" != hyprctl ] || {{ [ "$1" = dispatch ] && echo ok; }} || cat "{work}/windows.json" 2>/dev/null\n')
     (work / 'bin' / n).chmod(0o755)
 
 STEPS = [
@@ -121,15 +121,24 @@ def until(f, seconds=10.0):
 try:
     # ---- the launcher ------------------------------------------------------------------------
     r = launch('--url')
-    check('app --url starts the server and says where it is', r.returncode == 0 and r.stdout.strip() == f'http://127.0.0.1:{port}/', r)
+    check('app --url starts the server and says where it is', r.returncode == 0 and r.stdout.strip() == f'http://127.0.0.1:{port}/lumenaire', r)
     hello = json.loads(ask('GET', '/api/hello')[1])
     r = launch()
-    check('app opens a window, on the server that is there', r.returncode == 0 and until(lambda: (work / 'opened.log').exists() and f'omarchy-launch-webapp http://127.0.0.1:{port}/' in (work / 'opened.log').read_text())
+    check('app opens a window, on the server that is there', r.returncode == 0 and until(lambda: (work / 'opened.log').exists() and f'omarchy-launch-webapp http://127.0.0.1:{port}/lumenaire\n' in (work / 'opened.log').read_text())
           and json.loads(ask('GET', '/api/hello')[1])['pid'] == hello['pid'], r)
     (work / 'opened.log').unlink()
-    (work / 'windows.json').write_text(json.dumps([{'class': 'foot', 'title': 'Lumenaire', 'address': '0x1'}, {'class': 'chrome-127.0.0.1__-Default', 'title': 'Other', 'address': '0x2'}]))
+    (work / 'windows.json').write_text(json.dumps([{'class': 'foot', 'title': 'Lumenaire', 'address': '0x1'}, {'class': 'chrome-127.0.0.1__-Default', 'title': 'Lumenaire', 'address': '0x2'}]))
     launch()
-    check('… not taken for one that is open: a terminal by that name, or another app at this address', until(lambda: 'launch-webapp' in (work / 'opened.log').read_text()))
+    check('… not taken for one that is open: a terminal by that name, or another app on this PC', until(lambda: 'launch-webapp' in (work / 'opened.log').read_text()))
+    (work / 'opened.log').unlink()
+    (work / 'windows.json').write_text(json.dumps([{'class': 'chrome-127.0.0.1__lumenaire-Default', 'title': 'Lumenaire', 'address': '0x3'}]))
+    launch()
+    time.sleep(0.3)
+    check('the window that is open comes forward, no second one', not (work / 'opened.log').exists() or 'launch-webapp' not in (work / 'opened.log').read_text())
+    entry = (REPO / 'app/lumenaire.desktop').read_text()
+    check('the launcher knows that window as its own', 'StartupWMClass=chrome-127.0.0.1__lumenaire-Default\n' in entry, entry)
+    s, d, h = ask('GET', '/lumenaire')
+    check('the page is at its own address too', s == 200 and b'<title>Lumenaire</title>' in d, s)
     check('app --help and a wrong word', launch('--help').returncode == 0 and launch('--nope').returncode == 2)
 
     # ---- who may ask -------------------------------------------------------------------------
@@ -148,11 +157,11 @@ try:
     log.write_text('')
     for a in (['install'], ['install', '--force'], ['apply-openrgb'], ['on', 'all'], ['off'], ['pick', 'sakura'], ['undo'], ['detect'], ['migrate'], ['render'], ['explain', 'sakura'], ['--detach'], ['--detach', 'install'], ['theme'],
               ['theme', 'history', 'sakura'], ['theme', 'restore', 'sakura'], ['theme', 'set', 'x', '--patch', '/etc/passwd'], ['theme', 'preview', '--measure'], ['desktop', 'sync'], ['desktop', 'watch'], ['desktop', '--json', 'sync'], ['desktop', '--theme', 'x', 'toggle'], ['theme', 'set', 'x', '--patch-json', 'a' * 130_000], ['schedule', 'tick'],
-              ['omarchy', 'brief'], ['omarchy', 'pair'], ['app'], ['ram-drift', 'run'], [], 'status', [1], ['status', '--json', 'a\0b']):
+              ['omarchy', 'brief'], ['omarchy', 'pair'], ['app'], ['ram-drift', 'run'], ['update'], ['uninstall'], ['toggle'], ['notices'], [], 'status', [1], ['status', '--json', 'a\0b']):
         s, d = run(*a) if isinstance(a, list) and a != [] else (ask('POST', '/api/run', {'args': a})[0], {})
         if s != 403:
             check(f'refused: {a}', False, (s, d))
-    check('32 commands the page has no business with are refused, and none reached the engine', ran() == [], ran())
+    check('36 commands the page has no business with are refused, and none reached the engine', ran() == [], ran())
     s, d = run('status', '--json')
     check('status --json comes through', s == 200 and d['code'] == 0 and json.loads(d['out'])['theme'] == 'sakura', d)
     log.write_text('')

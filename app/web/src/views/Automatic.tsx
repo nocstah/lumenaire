@@ -1,4 +1,4 @@
-import { ArrowRight } from '@phosphor-icons/react'
+import { ArrowRight, Sparkle } from '@phosphor-icons/react'
 import { useMemo, type ReactNode } from 'react'
 import * as Format from '@js/Format.js'
 import * as LedColor from '@js/LedColor.js'
@@ -7,19 +7,19 @@ import * as Palette from '@js/Palette.js'
 import { app, useApp } from '../core/app'
 import { alike } from '../core/store'
 import type { Json, Theme } from '../core/types'
-import { Button, CopyButton, Row, Say, Segmented, Switch, TimeField, Tip } from '../ui/kit'
+import { Button, CopyButton, Row, Say, Segmented, Slider, Switch, TimeField, Tip } from '../ui/kit'
 import { Glide } from '../ui/Glide'
 import { DARK, Strip } from '../ui/Strip'
 import { ThemePicker } from '../ui/ThemePicker'
 import { clock, minutes, NightBand } from './NightBand'
 import { AppMenu, Tabs } from './Shell'
 
-/** What changes by itself: at night, with the desktop's theme, and on the desktop. */
+/** What changes by itself: at night, with the desktop's theme, and on the desktop. And what is told while no window is open. */
 export function Automatic() {
   return (
     <section tabIndex={-1} className="pane" aria-label="Automatic">
       <div className="bar"><Tabs /><AppMenu /></div>
-      <div className="scroll"><div className="body"><Night /><Pairing /><Wallpaper /></div></div>
+      <div className="scroll"><div className="body"><Night /><Pairing /><Wallpaper /><Notices /></div></div>
     </section>
   )
 }
@@ -83,6 +83,7 @@ function Pairing() {
           {v.on && wears.offer && <Button disabled={!!v.busy} onClick={() => app.omarchy.map(wears.offer)} tip={wears.night ? 'Your day theme' : 'The theme on the case now'}>Pair with {Format.themeName(wears.offer)}</Button>}
           {src === 'map' && <Button kind="quiet" disabled={!!v.busy} onClick={() => app.omarchy.unmap()} tip="The look the theme brings, or one made from its colours">Back to automatic</Button>}
           {can && <Button kind="quiet" disabled={!!v.busy} onClick={() => (inTheme && !ours ? app.ui.askReplace(to) : app.omarchy.bundle(to, ours))} tip="The look then travels with the Omarchy theme, to anyone who installs it">{ours ? "Update the theme's copy" : inTheme ? "Replace the theme's own look" : 'Add it to the Omarchy theme'}</Button>}
+          {v.agent && <Button kind="quiet" icon={Sparkle} onClick={() => void app.link.open('design').then((ok) => { if (!ok) app.engine.say('design-failed', "Your agent didn't open. In a terminal: lumenaire omarchy design", true) })} tip={`Opens Omarchy's agent in a terminal, with ${name}'s colours and wallpaper and what your case has`}>Design a look with your agent</Button>}
         </div>
       </Part>
       {(v.scene !== '' || (v.on && !v.effects)) && (
@@ -117,6 +118,19 @@ function Wallpaper() {
         {v.error && <Say text={v.error} level="urgent" tip={v.tip} />}
         {Format.desktopCustom(v.view) && <Button small kind="quiet" onClick={() => d.useDefaults(v.theme)} tip="Back to the settings every theme starts with">Use the usual settings</Button>}
       </>}
+    </Part>
+  )
+}
+
+const NEVER = 61
+function Notices() {
+  const v = useApp((a) => ({ n: a.notices, warm: a.hasPump || a.readings.coolant !== null }), alike), n = v.n
+  if (!n) return null
+  return (
+    <Part id="notices" title="When something goes wrong" text="With this window closed, a message on your desktop says so: a change that didn't go through, a stopped Lian Li daemon, a screen that stands still."
+      end={<Switch label="Messages on the desktop" on={n.enabled} onChange={(on) => void app.setNotices({ enabled: on })} />}>
+      {v.warm && <Slider label="Hot coolant" tip={n.enabled ? 'From here the reading turns red, and you get a message when it lasts for a minute' : 'From here the reading turns red'} value={n.coolant ?? NEVER} min={30} max={NEVER} step={1}
+        text={(x) => (x >= NEVER ? 'Never' : `From ${x} °C`)} onChange={() => {}} onDone={(x) => void app.setNotices({ coolant: x >= NEVER ? null : x })} />}
     </Part>
   )
 }

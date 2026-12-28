@@ -1,7 +1,6 @@
 # Design of the app
 
-The app window (docs/APP.md). The bar panel has its own rules, in
-[DESIGN.md](../DESIGN.md).
+The app window (docs/APP.md).
 
 ## The idea
 

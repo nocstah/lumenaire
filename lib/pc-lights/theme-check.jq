@@ -4,7 +4,7 @@
 #
 # Only defs, spliced in as text after 'include "theme";' (theme.sh's theme_jq
 # and editor.sh's ed_jq do it): jq 1.8.2 aborts on a module that includes
-# another one, and themes --json, which the panel asks for all the time, must
+# another one, and themes --json, which the app asks for all the time, must
 # not wait for jq to read these.
 #
 # Owner: WP3 (theme v3)

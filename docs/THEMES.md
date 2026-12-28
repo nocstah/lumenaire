@@ -59,7 +59,7 @@ editing them in place, since hard-linked files share their content.
 ```ts
 {
   v: 3
-  _about?: string                 // one or two sentences; the plugin shows it
+  _about?: string                 // one or two sentences; the app shows it
   "_*"?: any                      // notes, ignored
   led?: { calibrated_for?: string }       // see CALIBRATION.md
   palette: { primary, secondary?, accent?, alert?, led_safe?: bool }
@@ -314,7 +314,7 @@ example `"model:HydroShiftLcd"` for a round pump screen).
 **Fit.** `model` says what the media was made for. A screen only gets an entry
 made for the same shape (square, round, wide curve, strip). Landscape pump art
 never lands on a round pump screen: that screen is left as it is, and the
-plugin shows the theme as "Partial". Leave `model` out to allow any screen.
+app says on the theme's card which part it is not for. Leave `model` out to allow any screen.
 
 | Model | Shape | Make media at | Default orientation |
 | --- | --- | --- | --- |
@@ -397,7 +397,7 @@ lumenaire undo             # back to the theme, the day theme and the screens be
 ```
 
 `themes --json` gives each theme a **coverage** summary for this PC, which the
-plugin shows as a chip: `full` (every role and screen has a value), `partial`
+app shows on its card: `full` (every role and screen has a value), `partial`
 (some screens have nothing that fits), `leds-only` (no screen media for this
 PC), or `foreign` (a v2 theme made for other hardware). `moving` names the
 effect it moves with on this PC (the scene's, else the first part's that has
@@ -405,7 +405,7 @@ one), or is `null`.
 
 ## Editing themes
 
-The plugin's theme editor (and anything else) edits themes through
+The app's theme editor (and anything else) edits themes through
 `lumenaire theme`. Edits go to a **draft**, never to the theme itself, until
 you save. It needs a v3 theme and a hardware profile (exit 5 otherwise).
 
@@ -424,7 +424,7 @@ lumenaire theme history sakura | restore sakura <stamp>
 ```
 
 Without `--json` the answer is text, and so is a failure (on stderr). Add it for
-the plugin's answer: one JSON object (the editor view for
+the app's answer: one JSON object (the editor view for
 `new`, `edit`, `show` and `set`), or `{"error", "code", "problems"?}` with
 exit 2 (bad input: `usage`, `invalid`, `exists`, `not-found`, `bad-name`,
 `in-use`, `stale-rev`, and for screens `no-role`, `unfit`, `unsupported`,

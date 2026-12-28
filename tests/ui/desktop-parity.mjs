@@ -120,15 +120,9 @@ eq('custom: stored like the defaults', F.desktopCustom(Object.assign({}, other, 
 eq('custom: no defaults known', F.desktopCustom(Object.assign({}, other, { stored: { animated: true }, defaults: null })), true)
 eq('custom: nothing', F.desktopCustom(null), false)
 
-// ---- the UI fixtures: every view they name exists, no paths on screen, no real ids ----------------
-const mine = readdirSync(fixtures).filter(f => /^wallpaper-/.test(f) && f.endsWith('.json'))
-ok('there are wallpaper fixtures', mine.length >= 12)
-for (const f of mine) {
-  const text = readFileSync(join(fixtures, f), 'utf8')
-  const d = JSON.parse(text)
-  for (const k of ['desktopFile', 'desktopCurrentFile']) if (d[k]) ok(`${f}: ${d[k]} is a desktop view`, /^desktop\.[a-z-]+\.json$/.test(d[k]) && mine.length > 0 && readdirSync(fixtures).includes(d[k]))
-  ok(`${f}: no real home`, !/\/home\/(?!user\/)/.test(text))
-}
+// ---- the fixtures: nobody's real home folder, and no paths on screen ----------------
+for (const f of readdirSync(fixtures).filter(f => f.endsWith('.json')))
+  ok(`${f}: no real home`, !/\/home\/(?!(user|you)\/)/.test(readFileSync(join(fixtures, f), 'utf8')))
 for (const v of [cur, none, other, down])
   for (const words of [F.desktopSummary(v), F.desktopAnimatedLine(v, v.theme === 'sakura')])
     ok(`no path in "${words}"`, !/[/\\]|\.(png|jpe?g|mp4|webm|mkv)\b/.test(words))

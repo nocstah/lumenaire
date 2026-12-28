@@ -56,6 +56,10 @@ is "one has another brightness, one refused its last: just those two" "([.[][0]]
 clean; later 60; tick
 [[ $(retries) == 0 && $(note) == null ]] && ok "all play: the tick starts nothing and notes nothing" || bad "something without a reason" "$(note)"
 is "... for one question to the daemon" 'length == 1' "$(grep GetTelemetry "$H/reads.log" | jq -Rnc '[inputs]')"
+cp "$C/notices.json" "$T/quiet.json"; echo '{"enabled":true}' >"$C/notices.json"; clean; later 60; tick
+is "... which serves the look at the coolant too" 'length == 1' "$(grep GetTelemetry "$H/reads.log" | jq -Rnc '[inputs]')"
+[[ ! -s $H/systemctl.log ]] && ok "... and systemd isn't asked about a daemon that answers" || bad "systemd was asked" "$(cat "$H/systemctl.log")"
+cp "$T/quiet.json" "$C/notices.json"
 echo "serial:$S2" >"$H/stopped-screens"
 clean; later 60; tick
 [[ $(retries) == 0 ]] && ok "a video has stopped: not at first sight, the daemon tries by itself" || bad "sent at once"

@@ -14,7 +14,7 @@
 # the compressor lives on. "paint" picks the finest table it expects to fit;
 # if the daemon still says "exceeds", "smaller" takes the loop one step down.
 #
-# js/Effects.js holds the same maths for the panel's live strip.
+# js/Effects.js holds the same maths for the app's drawing.
 # tests/effects/run.sh compares the two colour by colour, so change both. The
 # maths uses only + - * /, floor and sqrt (the sine is our own), which give the
 # same bits everywhere.
@@ -284,7 +284,7 @@ def line(v, n, p):
 
 def frame(v, n, phase):
     """n colours ([r, g, b], whole numbers) of effect value v at phase (0..1 of
-    its period), not drawn from a table: the RAM and the panel's strip."""
+    its period), not drawn from a table: the RAM and the app's drawing."""
     v = fill(v)
     (stops, wide, way), out = scheme(v, v['colors']), []
     for u, b in line(v, n, frac(phase)):

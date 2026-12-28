@@ -9,14 +9,14 @@
 //
 // It checks that role-alias pointers ("/screens/@screen.fan3/brightness")
 // never touch the optimistic draft, and that every label the views put on
-// screen comes out as DESIGN.md words it: plain, short, no file names.
+// screen comes out in the words of the app: plain, short, no file names.
 //
 //   node tests/ui/screens-parity.mjs
 //
 // Format.js is a .pragma library script: it is read as a function body, the
 // way tests/ui/names.mjs reads it. Any failed check prints and exits 1.
-import { readFileSync, readdirSync, existsSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -191,15 +191,6 @@ eq('status shape, failed', F.mediaNotice({ running: 0, jobs: [{ id: 'j-3', draft
 eq('status shape, running', F.mediaNotice({ running: 1, jobs: [{ id: 'j-4', draft: 'hellfire-2', role: 'screen.fan1', state: 'waiting', progress: null, error: null, then: 'set', applied: null }] }, '', {}, 0).text,
    'Preparing Hellfire 2’s fan 1 video…')
 eq('superseded is quiet', F.mediaNotice(st(Object.assign({}, bad, { error: { code: 'superseded' } })), '', {}, 1790000500), null)
-
-// ---- the UI fixtures: every picture they point at exists, no real ids -------------------------------
-const mine = readdirSync(fixtures).filter(f => /^(editor-screens|screen-|picker-|crop-|notice-prepar)/.test(f) && f.endsWith('.json'))
-ok('there are screen fixtures', mine.length >= 30)
-for (const f of mine) {
-  const text = readFileSync(join(fixtures, f), 'utf8')
-  const pics = [...text.matchAll(/"(\.\.\/ui\/thumbs\/[^"]+)"/g), ...text.matchAll(/"thumb": "(media\/[^"]+)"/g)].map(m => m[1])
-  for (const p of pics) ok(`${f}: ${p} exists`, existsSync(resolve(fixtures, p)))
-}
 
 console.log(`screens: ${checks} checks, ${fails} failed`)
 process.exit(fails ? 1 : 0)

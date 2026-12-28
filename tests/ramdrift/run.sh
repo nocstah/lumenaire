@@ -238,10 +238,10 @@ print(' '.join('-d %d -m direct -c %s' % (i, ','.join('%02X%02X%02X' % tuple(c) 
 eng status --json | jq -e '.lights_scene == {effect: "ember", theme: "coals", playing: 1, failed: []}' >/dev/null &&
   ok "effect: status --json says it plays" || bad "effect: lights_scene $(eng status --json | jq -c .lights_scene)"
 [[ $(eng status 2>/dev/null | grep '^moving light') == "moving light: ember on 1 device" ]] && ok "effect: ... and status in words" || bad "effect: status: $(eng status 2>&1 | grep moving)"
-# As the panel runs it: with nothing replaced, only the modules this command loads.
+# As the app runs it: with nothing replaced, only the modules this command loads.
 bare() { env -i HOME="$H" PATH="$PATH" "$engine" status --json 2>"$T/bare.err"; }
 bare | jq -e '.lights_scene == {effect: "ember", theme: "coals", playing: 1, failed: []}' >/dev/null && [[ ! -s $T/bare.err ]] &&
-  ok "effect: ... and as the panel runs it, without a word on stderr" || bad "effect: bare: $(bare | jq -c .lights_scene) $(head -c 300 "$T/bare.err")"
+  ok "effect: ... and as the app runs it, without a word on stderr" || bad "effect: bare: $(bare | jq -c .lights_scene) $(head -c 300 "$T/bare.err")"
 mv "$H/.config/systemd/user/lumenaire-ram-drift.service" "$T/unit.bak"
 bare | jq -e '.lights_scene == {effect: "ember", theme: "coals", playing: 0, failed: [{role: "ram", reason: "the RAM helper isn\u0027t installed"}]}' >/dev/null && [[ ! -s $T/bare.err ]] &&
   ok "effect: without the unit it says that it doesn't" || bad "effect: bare: $(bare | jq -c .lights_scene) $(head -c 300 "$T/bare.err")"

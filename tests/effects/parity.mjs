@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// js/Effects.js <-> lib/pc-lights/effects.py: the panel's live strip must show
+// js/Effects.js <-> lib/pc-lights/effects.py: the app's strips must show
 // the same colours as the case's loops are made of. One python run draws the
 // whole sweep; a single differing channel fails.
 //

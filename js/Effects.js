@@ -1,5 +1,5 @@
 .pragma library
-// Our own moving light, for the panel's live strip: the same maths as
+// Our own moving light, for the app's drawing and its strips: the same maths as
 // lib/pc-lights/effects.py, line by line, so the strip shows what the case
 // will do. The engine's loops are drawn from a small table of colours; the
 // strip is not, so it is only a little smoother than the case.
@@ -183,7 +183,7 @@ function strip(v, n, phase) {
     return out
 }
 
-// Only the panel's: the most any LED changes over one round, 0-255. Colours
+// Only here: the most any LED changes over one round, 0-255. Colours
 // that are nearly alike, at a floor near 1, change too little to be seen: `faint`.
 function swing(v) {
     const n = 24, steps = 12, low = [], high = []

@@ -21,7 +21,7 @@ const clipsAfter = (s: Screen, words: string[]): Screen => {
 }
 
 /** The screens of the theme that is open, the pictures and videos to choose from, and
- *  the jobs that make one fit (the panel's service/MediaService.qml). */
+ *  the jobs that make one fit. */
 export class Media {
   view: ScreensView | null = null
   state: 'closed' | 'loading' | 'idle' | 'failed' = 'closed'

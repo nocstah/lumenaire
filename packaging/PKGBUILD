@@ -1,0 +1,26 @@
+# Maintainer: Nocstah <nocstah@users.noreply.github.com>
+pkgname=lumenaire
+pkgver=0.2.0
+pkgrel=1
+pkgdesc='Themes for the lights and LCD screens in your PC case, in step with your Omarchy theme'
+arch=('any')
+url='https://github.com/nocstah/lumenaire'
+license=('MIT')
+options=('!debug')
+install=lumenaire.install
+depends=('bash' 'coreutils' 'hicolor-icon-theme' 'jq' 'python' 'socat' 'systemd' 'util-linux')
+optdepends=(
+  'chromium: the window of the app (any browser of the Chromium family)'
+  'ffmpeg: previews, and your own pictures and videos on the screens'
+  'imagemagick: previews, and your own pictures and videos on the screens'
+  'lianli-linux-git: Lian Li fans, Strimers, pumps and screens'
+  'nvidia-utils: the temperature of an NVIDIA card'
+  'openrgb: graphics card, motherboard and RAM'
+)
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')   # updpkgsums, once the release is there
+
+package() {
+  cd "$pkgname-$pkgver"
+  make PREFIX=/usr DESTDIR="$pkgdir" install
+}

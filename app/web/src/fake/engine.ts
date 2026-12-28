@@ -14,7 +14,7 @@ const bad = (code: number, why: string, more: Json = {}): Answer => ({ code, out
 export class FakeEngine implements Link {
   ran: string[][] = []
   asked_: AskBody[] = []
-  status: Json = { ...read('normal').status, v_minor: 8, drafts: [], profile: read('profile.example-desktop') }
+  status: Json = { ...read('normal').status, v_minor: 9, notices: { enabled: true, coolant: 45 }, drafts: [], profile: read('profile.example-desktop') }
   themes: Json[] = read('themes')
   drafts: Record<string, Json> = {}
   /** What was saved, for when it is opened again. */
@@ -47,6 +47,7 @@ export class FakeEngine implements Link {
     const [cmd, verb, name] = args
     if (cmd === 'status') return good(this.status)
     if (cmd === 'themes') return good(this.themes)
+    if (cmd === 'notices') { const n = this.status.notices; this.status = { ...this.status, notices: verb === 'coolant' ? { ...n, coolant: name === 'off' ? null : Number(name) } : { ...n, enabled: verb === 'on' } }; return good({}) }
     if (cmd === '--detach') return good({ queued: true, unit: 'pc-lights-ui-test' })
     if (cmd !== 'theme') return good({})
     const d = this.drafts[name], at = (k: string) => { const i = args.indexOf(k); return i < 0 ? '' : args[i + 1] }

@@ -59,3 +59,5 @@ export interface ScreensView { name?: string; screens: Screen[]; map?: Json; lim
 export interface Job { id: string; role: string; state: string; draft?: string; source?: Json; recipe?: Json; then?: string; at?: number | null; [k: string]: Json }
 /** `about`: the theme that one of the actions is for. */
 export interface Notice { key: string; text: string; level: '' | 'info' | 'urgent'; actions: string[]; about?: string }
+/** What is told on the desktop while no window is open, and from how many °C the coolant is hot (null: never). */
+export interface Notices { enabled: boolean; coolant: number | null }

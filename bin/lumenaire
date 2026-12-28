@@ -8,7 +8,7 @@
 # old name, and so does the text below, since every command works under
 # either name.
 #
-#   pc-lights on|off [lights|screens|all]   (default target: lights)
+#   pc-lights on|off|toggle [lights|screens|all] (default target: lights)
 #   pc-lights status
 #   pc-lights scheme [name]                 (list themes / pick the one "on" uses)
 #   pc-lights render [name]                 (dry run: print what "on" would write)
@@ -22,16 +22,20 @@
 #   pc-lights effects [--json]              (Lumenaire's own effects and the modes built into the
 #                                            devices; lib/pc-lights/theme.sh)
 #   pc-lights app [--url|--stop]            (the app in a window of its own; app/open.py)
+#   pc-lights notices [--json] | on|off | coolant <30-60>|off
+#                                           (a word on the desktop when something goes wrong with
+#                                            the app closed; lib/pc-lights/notify.sh)
 #   pc-lights apply-openrgb                 (login service entry point)
 #   pc-lights ram-drift [status|run]        (a drifting RAM gradient; run = the
 #                                            animator lumenaire-ram-drift.service starts)
 #   pc-lights pick <name>                   (the UI's choice: day theme + apply, even at night)
 #   pc-lights clips pause|resume            (off/on that freeze and resume the countdown)
-#   pc-lights status --json | themes --json (contract v1 for the Lumenaire for Omarchy plugin)
+#   pc-lights status --json | themes --json (contract v1, for the app and for agents)
 #   pc-lights previews [--force] [name...]  (preview images in ~/.cache/pc-lights/previews)
 #   pc-lights --detach <cmd ...>            (queue pick/on/off/schedule/clips next/previews/
 #                                            detect as a transient user unit; see "detach")
-#   pc-lights detect | profile | sensors --json | explain <theme> | migrate | install
+#   pc-lights detect | profile | sensors --json | explain <theme> | migrate |
+#             install | update | uninstall
 #                                           (hardware profile and portability, plan WP2-WP8;
 #                                            lib/pc-lights/{detect,profile,sensors,theme,migrate,install}.sh)
 #   pc-lights theme <verb> ...              (the theme editor: lib/pc-lights/editor.sh; "theme
@@ -71,7 +75,7 @@ if [[ ${1:-}:${2:-} != status:--json && ${1:-}:${2:-} != sensors:--json ]]; then
   mkdir -p "$CACHE" "$PENDING" "$PREVIEWS"
 fi
 
-# Run bookkeeping for the shell plugin (see claim_run): what this run does,
+# Run bookkeeping for the app (see claim_run): what this run does,
 # how it ended, and the transient unit it runs in (set by --detach and by the
 # Omarchy pairing, so the UI can match a request to its result).
 RUN_OP= RUN_TARGET= RUN_THEME= RUN_STARTED= RUN_ERR= RUN_FALLBACK= RUN_SKIPPED=
@@ -119,6 +123,7 @@ on_exit() {
     fi
     if [[ $(jq -r .pid "$CACHE/busy.json" 2>/dev/null) == "$$" ]]; then rm -f "$CACHE/busy.json"; fi
     write_last_run "$rc" || true
+    if declare -F notices_run >/dev/null; then notices_run "$rc" || true; fi
   fi
   if [[ -n $PCL_UNIT ]]; then rm -f "$PENDING/$PCL_UNIT.json"; fi
   # A theme preview worker that died mid-loop hands its session back, so the
@@ -169,7 +174,7 @@ if [[ -z ${PCL_TEST_OVERRIDES:-} ]]; then
       source "$PCL_LIB/sensors.sh"
       ;;
     *)
-      for pcl_m in theme backend-lianli loops backend-openrgb backends json previews profile detect sensors migrate install preview desktop omarchy; do
+      for pcl_m in theme backend-lianli loops backend-openrgb backends json notify previews profile detect sensors migrate install preview desktop omarchy; do
         [[ -f $PCL_LIB/$pcl_m.sh ]] || die "missing $PCL_LIB/$pcl_m.sh (set PCL_LIB to the lib/pc-lights folder)"
       done
       unset pcl_m
@@ -185,6 +190,8 @@ if [[ -z ${PCL_TEST_OVERRIDES:-} ]]; then
       source "$PCL_LIB/backends.sh"
       # shellcheck source=../lib/pc-lights/json.sh
       source "$PCL_LIB/json.sh"
+      # shellcheck source=../lib/pc-lights/notify.sh
+      source "$PCL_LIB/notify.sh"
       # shellcheck source=../lib/pc-lights/previews.sh
       source "$PCL_LIB/previews.sh"
       # shellcheck source=../lib/pc-lights/profile.sh
@@ -214,7 +221,7 @@ if [[ -z ${PCL_TEST_OVERRIDES:-} ]]; then
       ;;
   esac
 else
-  for pcl_m in theme backend-lianli loops backend-openrgb backends json previews profile detect sensors migrate install preview desktop omarchy; do
+  for pcl_m in theme backend-lianli loops backend-openrgb backends json notify previews profile detect sensors migrate install preview desktop omarchy; do
     [[ -f $PCL_LIB/$pcl_m.sh ]] || die "missing $PCL_LIB/$pcl_m.sh (set PCL_LIB to the lib/pc-lights folder)"
   done
   unset pcl_m
@@ -230,6 +237,8 @@ else
   source "$PCL_LIB/backends.sh"
   # shellcheck source=../lib/pc-lights/json.sh
   source "$PCL_LIB/json.sh"
+  # shellcheck source=../lib/pc-lights/notify.sh
+  source "$PCL_LIB/notify.sh"
   # shellcheck source=../lib/pc-lights/previews.sh
   source "$PCL_LIB/previews.sh"
   # shellcheck source=../lib/pc-lights/profile.sh
@@ -536,6 +545,7 @@ schedule_tick() {
   preview_reap_locked   # an abandoned theme preview ends here too (no session: no-op)
   lianli_loops_tick || true   # moving light the daemon has dropped (none: no-op)
   lianli_screens_tick || true   # a screen whose video the daemon has stopped
+  notices_tick || true   # what the person should hear about with the app closed
   sched_enabled || return 0
   local b want
   b=$(last_boundary)
@@ -639,7 +649,7 @@ clips_tick() {
     clip=$(jq -r --argjson i "$next" '.clips[$i]' <<<"$s")
     if swap_clip "$ser" "$clip"; then
       log "clips: $(jq -r .where <<<"$s") -> $(basename "$clip") ($((next + 1))/$n)"
-      # tmp + mv: the plugin re-reads clips.json on every change.
+      # tmp + mv: the app re-reads clips.json on every change.
       jq --arg k "$ser" --argjson i "$next" --argjson now "$now" --arg c "$clip" \
         '.screens[$k] = {index: $i, since: $now, clip: $c}' "$CLIPS_STATE" | put_json "$CLIPS_STATE" || true
     else
@@ -792,11 +802,16 @@ if [[ ${1:-} == --detach ]]; then shift; detach "$@"; fi
 
 cmd=${1:-}
 case $cmd in
-  on | off)
+  on | off | toggle)
     target=${2:-lights}
     [[ $target =~ ^(lights|screens|all)$ ]] || die "target must be lights, screens or all"
     mkdir -p "$STATE_DIR"
     take_lock
+    # For one key: the other way from how it is by the time it is our turn.
+    if [[ $cmd == toggle ]]; then
+      if [[ $target == screens ]]; then cmd=$(screens_state); else cmd=$(lights_state); fi
+      if [[ $cmd == off ]]; then cmd=on; else cmd=off; fi
+    fi
     claim_run "$cmd" "$target"
     # A theme preview ends first, its screens sent back before anything else:
     # "on" sends the saved lights back too ("on screens" the OpenRGB part as
@@ -985,6 +1000,9 @@ case $cmd in
   effects) shift; effects_cmd "$@" ;;
   migrate) shift; migrate_cmd "$@" ;;
   install) shift; install_cmd "$@" ;;
+  update) shift; update_cmd "$@" ;;
+  uninstall) shift; uninstall_cmd "$@" ;;
+  notices) shift; notices_cmd "$@" ;;
   app) shift; python3 "$(dirname "$(readlink -f "$0")")/../app/open.py" "$@" ;;
   apply-openrgb)
     take_lock; claim_run apply-openrgb; preview_yield apply-openrgb; progress openrgb; apply_openrgb
@@ -1017,5 +1035,5 @@ case $cmd in
       editor_cmd "$@"
     fi
     ;;
-  *) die "usage: pc-lights on|off [lights|screens|all] | scheme [name] | pick <name> | undo | render [name] | schedule [status|on|off|set|tick] | clips [status|on|off|pause|resume|next [--nowait]] | omarchy [status|list|map|unmap|pair|build|scene|brief|bundle|unbundle|design] ... | status [--json] | themes --json | previews [--force] [name...] | detect | profile | sensors --json | explain <theme> | effects [--json] | migrate | install | app [--url|--stop] | theme <verb> ... | media <verb> ... | desktop ... | ram-drift [status|run] | --detach <cmd...>" ;;
+  *) die "usage: pc-lights on|off|toggle [lights|screens|all] | scheme [name] | pick <name> | undo | render [name] | schedule [status|on|off|set|tick] | clips [status|on|off|pause|resume|next [--nowait]] | omarchy [status|list|map|unmap|pair|build|scene|brief|bundle|unbundle|design] ... | status [--json] | themes --json | previews [--force] [name...] | detect | profile | sensors --json | explain <theme> | effects [--json] | migrate | install | update | uninstall | app [--url|--stop] | notices [--json|on|off|coolant <30-60>|off] | theme <verb> ... | media <verb> ... | desktop ... | ram-drift [status|run] | --detach <cmd...>" ;;
 esac

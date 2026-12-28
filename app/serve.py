@@ -101,6 +101,7 @@ ALLOWED = (
     *(('theme', verb) for verb in ('new', 'duplicate', 'edit', 'show', 'set', 'light', 'vary', 'save', 'delete', 'undelete', 'rename',
                                    'discard', 'screens', 'media', 'preview')),
     *(('media', verb) for verb in ('list', 'frame', 'prepare', 'jobs', 'cancel')),
+    ('notices', 'on'), ('notices', 'off'), ('notices', 'coolant'),
     ('desktop',),       # see DESKTOP
     *(('omarchy', verb) for verb in ('list', 'status', 'map', 'unmap', 'bundle', 'scene')),
 )

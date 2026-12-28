@@ -20,7 +20,7 @@ SENSORS_PROC=/proc
 
 # ---- inventory ------------------------------------------------------------------
 # sensors_inventory: one TSV line per temperature source this machine has,
-# read with builtins only (no forks; the plugin runs "sensors --json" on
+# read with builtins only (no forks; the app runs "sensors --json" on
 # start and on every profile change):
 #   h  <hwmon dir> <driver> <abs input> <input file> <label> <integrated 0|1|"">
 #   tz <zone dir>  <type>   <abs input> temp         ""      ""

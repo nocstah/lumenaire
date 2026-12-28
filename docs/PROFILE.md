@@ -4,7 +4,7 @@ Themes don't name devices. They say what colour the fans, the Strimers or the
 pump ring should be, and which art goes on a fan screen. The **hardware
 profile**, `~/.config/pc-lights/profile.json`, is what connects those roles to
 the real devices in your PC. `lumenaire detect` writes it; you can correct its
-guesses; themes and the plugin read it.
+guesses; themes and the app read it.
 
 - [First run](#first-run)
 - [Roles](#roles)
@@ -30,7 +30,7 @@ Detect takes a few seconds. It reads the Lian Li daemon (read-only calls) and
 the OpenRGB device list that the last apply cached. With no cache, or with
 `--probe`, it runs `openrgb --list-devices` while holding the engine lock (~/.cache/pc-lights/lock)
 (a probe next to a running apply can upset some RAM controllers).
-`--no-openrgb` leaves OpenRGB out. From the plugin, **Detect** runs the same
+`--no-openrgb` leaves OpenRGB out. In the app, **Detect hardware** runs the same
 command in its own unit.
 
 Without a profile, v2 themes still apply as they always did, and a v3 theme
@@ -117,7 +117,7 @@ Devices and workarounds are facts: they always come from the new detection. A
 device that is gone stays listed with `"present": false`, so the roles
 pointing at it survive (fan LCDs that are off USB after a shutdown, a Strimer
 out of radio range). `status --json` reports new and missing devices, and the
-plugin offers to detect again.
+app offers to detect again.
 
 ## Screens: order and mounting
 
@@ -134,7 +134,7 @@ mounted upside down. Set it with a hand edit, for example
 
 ## Sensors
 
-`profile.sensors` says where the plugin's readings come from:
+`profile.sensors` says where the app's readings come from:
 
 | Key | Picks |
 | --- | --- |

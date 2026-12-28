@@ -1,6 +1,6 @@
 [Unit]
 Description=Lumenaire: slide the theme's RAM gradient along the sticks (RAM drift)
-Documentation=file://%h/.config/omarchy/plugins/io.github.nocstah.lumenaire/docs/THEMES.md
+Documentation=https://github.com/nocstah/lumenaire/blob/main/docs/THEMES.md
 # Never enabled: the engine starts it after an apply of a theme whose RAM moves
 # ("drift", or one of our effects; lights on) and stops it before every OpenRGB
 # call it makes. It runs a private OpenRGB server that detects only the ENE

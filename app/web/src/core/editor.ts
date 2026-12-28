@@ -26,8 +26,7 @@ export const edited = (d: Json) => !!d && (d.mode !== 'edit' || Number(d.rev) > 
 export const IDLE_MINUTES = 10
 
 /** The theme that is open: a draft the engine keeps, changed by patches that are
- *  gathered here for a moment. The same order of things as the panel's
- *  service/EditorService.qml; undo is the app's own. */
+ *  gathered here for a moment. */
 export class Editor {
   view: View | null = null
   /** The draft as it will be once everything here has reached the engine. */

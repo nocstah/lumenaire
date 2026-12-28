@@ -28,7 +28,7 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 # ---- 1. python --------------------------------------------------------------------------
 if python3 -B "$here/check.py" "$lib"; then ok "check.py"; else bad "check.py (see above)"; fi
 
-# ---- 2. the panel's copy ----------------------------------------------------------------
+# ---- 2. the app's copy ----------------------------------------------------------------
 if out=$(node "$here/parity.mjs" 2>&1); then ok "$out"; else bad "parity.mjs" "$out"; fi
 qml=$(command -v qml || command -v qml6 || echo /usr/lib/qt6/bin/qml)
 if [[ -x $qml ]]; then

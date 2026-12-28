@@ -1,4 +1,4 @@
-# lib/pc-lights/previews.sh — preview images for the plugin (~/.cache/pc-lights/previews)
+# lib/pc-lights/previews.sh — preview images of the themes (~/.cache/pc-lights/previews)
 #
 # Sourced by bin/pc-lights right after its globals and traps, before the
 # PCL_TEST_OVERRIDES hook (portability plan §11). It only defines functions
@@ -12,15 +12,15 @@
 # can't see the globals it shares with the core, hence the disables.
 # shellcheck shell=bash disable=SC2034,SC2153,SC2154
 
-# ---- preview images for the plugin ------------------------------------------
+# ---- preview images of the themes -------------------------------------------
 # previews/<name>.webp, 684x267: the five fan screens (96x96, 3-fan group then
 # 2-fan group, repeated in order if a theme has fewer) and the pump (204x96)
-# across the top, the 8.8" screen (684x171) below. Screen art only: the plugin
+# across the top, the 8.8" screen (684x171) below. Screen art only: the app
 # draws the LED colours itself from "themes --json". Every ffmpeg/magick call
 # goes through pcl-heavy (own capped cgroup), one at a time, and nothing is
 # written into the theme folders. <name>.json is the stamp: the sha256 of
 # theme.json and [path, mtime, size] of every input.
-# heavy <cmd...>: pcl-heavy beside the engine (a checkout or the plugin
+# heavy <cmd...>: pcl-heavy beside the engine (a clone or a package
 # folder), else on PATH (waiting at most 120 s for a slot), else the media
 # pipeline's capped scope (media.sh media_capped), else plain nice: never in
 # the caller's cgroup when there is any way around it.
@@ -92,7 +92,7 @@ pump_serials() {
 # build_preview <name>: reads the theme's compiled EFF (risk 14: a v3
 # theme.json has no screens[] with serials; the EFF does). Paths in it stay
 # relative to the theme folder. The stamp keeps the sha256 of theme.json,
-# which is what preview_stale and the plugin compare.
+# which is what preview_stale and the app compare.
 build_preview() {
   local name=$1 root=$THEME_DIR/$1 sf=$THEME_DIR/$1/theme.json w=$TMP/preview-$1 out=$PREVIEWS/$1.webp
   local kind p fans=() pump= tpl= bg= strip= i n size args=() fg= srcs=() sizes=() seeks=() inputs=() eff

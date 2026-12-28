@@ -23,7 +23,10 @@
 #      there, makes nothing for one that isn't, changes nothing the second time
 #      or with --dry-run, and leaves a skill of the user's own by that name
 #      alone without --replace (which backs it up first);
-#      The app gets its launcher entry the same way (install --app);
+#      The app gets its launcher entry the same way (install --app); the links
+#      of the bar plugin it replaced move along, "update" brings a clone up to
+#      date and keeps what the user changed, "uninstall" takes out what install
+#      put in and nothing else;
 #   6. the skill file itself: its front matter, its size, no harness named, and
 #      every engine verb it uses is one the engine has.
 # PCL_E2E_KEEP=1 keeps the scratch dir (printed by bash -x) for a look.
@@ -271,6 +274,48 @@ else bad "--app: the user's own entry: exit $rc" "$out"; fi
 ain "$A" app --nonsense
 if (( rc == 2 )) && grep -q '^lumenaire: usage: lumenaire app' <<<"$out"; then ok "app --nonsense: says its usage, exit 2"
 else bad "app --nonsense: exit $rc" "$out"; fi
+
+# from the bar plugin (until December 2026) to the app
+echo "== from the plugin, update, uninstall"
+A=$work/moved old=$work/moved/.config/omarchy/plugins/io.github.nocstah.lumenaire
+mkdir -p "$A/.cache" "$A/.local/bin" "$A/other/bin" "$old/bin" "$A/.config/omarchy"; : >"$old/bin/lumenaire"; : >"$A/other/bin/lumenaire"
+ln -s "$old/bin/lumenaire" "$A/.local/bin/lumenaire"; ln -s "$A/other/bin/lumenaire" "$A/.local/bin/pc-lights"
+ainst "$A"
+if (( rc == 1 )) && [[ $(readlink "$A/.local/bin/lumenaire") == "$root/bin/lumenaire" && $(readlink "$A/.local/bin/pc-lights") == "$A/other/bin/lumenaire" ]] \
+     && grep -q 'next .*omarchy plugin remove io.github.nocstah.lumenaire' <<<"$out"; then ok "a link into the old plugin moves to the app, any other link is held; it says how to take the plugin out"
+else bad "from the plugin: exit $rc" "$out"; fi
+
+G=$work/upstream; mkdir -p "$G"; cp -R "$root"/{bin,lib,systemd,hooks,workarounds,examples,agents} "$G/"; mkdir "$G/app"; cp -R "$root"/app/{dist,open.py,serve.py,ask.py,lumenaire.desktop} "$G/app/"
+find "$G" -name __pycache__ -prune -exec rm -r {} +
+printf '__pycache__/\n' >"$G/.gitignore"
+gt() { git -C "$G" -c user.name=T -c user.email=t@example.invalid -c commit.gpgsign=false "$@" >/dev/null 2>&1; }
+gt init -b main && gt add -A && gt commit -m one
+A=$work/clone; mkdir -p "$A/.cache" "$A/.config/omarchy" "$A/.local/share"; C=$A/.local/share/lumenaire
+git clone -q "$G" "$C"
+engine_was=$engine engine=$C/bin/lumenaire
+ainst "$A" --units --hook --app --desktop; U=$A/.config/systemd/user
+ain "$A" update
+if (( rc == 0 )) && grep -q 'up to date' <<<"$out"; then ok "update: nothing new, nothing done"; else bad "update, nothing new: exit $rc" "$out"; fi
+echo "# mine" >>"$U/pc-lights-clips.timer"
+for f in pc-lights.service pc-lights-clips.timer; do echo "# newer" >>"$G/systemd/$f"; done; gt commit -am two
+ain "$A" update
+if (( rc == 1 )) && grep -q '^# newer' "$U/pc-lights.service" && grep -q '^# mine' "$U/pc-lights-clips.timer" && ! grep -q '^# newer' "$U/pc-lights-clips.timer" \
+     && grep -q 'held .*pc-lights-clips.timer' <<<"$out" && grep -q ' two$' <<<"$out"; then ok "update: pulls, renews a unit nobody touched, keeps the one that was changed and says so"
+else bad "update: exit $rc" "$out"; fi
+echo "# mine" >>"$C/lib/pc-lights/install.sh"; ain "$A" update
+if (( rc == 1 )) && grep -q 'changes of your own' <<<"$out"; then ok "update: a clone with changes of its own is left alone"; else bad "update, a changed clone: exit $rc" "$out"; fi
+git -C "$C" checkout -q -- lib
+mkdir -p "$A/.config/pc-lights/themes/mine"; echo '{}' >"$A/.config/pc-lights/themes/mine/theme.json"
+rm "$A/.local/bin/pcl-heavy"; ln -s /usr/bin/true "$A/.local/bin/pcl-heavy"
+before=$(tree "$A"); ain "$A" uninstall --dry-run
+if (( rc == 0 )) && [[ $(tree "$A") == "$before" ]] && grep -q 'would .*remove the link ~/.local/bin/lumenaire' <<<"$out"; then ok "uninstall --dry-run: says what it would do, changes nothing"
+else bad "uninstall --dry-run: exit $rc" "$out"; fi
+ain "$A" uninstall
+left=$(find "$A" -path "$C" -prune -o -path "$A/.cache" -prune -o \( -type f -o -type l \) -printf '%P\n' | sort | tr '\n' ' ')
+if (( rc == 0 )) && [[ $left == ".config/pc-lights/themes/mine/theme.json .local/bin/pcl-heavy " ]] && grep -q '^# mine' "$A/.cache/pc-lights/install-backup/pc-lights-clips.timer.uninstalled"; then
+  ok "uninstall: everything of ours is gone; themes, a link that leads elsewhere and a changed unit (in the backup) stay"
+else bad "uninstall: exit $rc, left: $left" "$out"; fi
+engine=$engine_was
 
 # ---- 6. the skill file --------------------------------------------------------
 echo "== the agent skill itself"

@@ -52,7 +52,7 @@ status() {
 
 # ---- machine-readable state for the shell plugin (contract v1) -------------
 # status --json and themes --json never take the lock, never open the daemon
-# socket and never create $STATE_DIR: the plugin runs them on every file
+# socket and never create $STATE_DIR: the app runs them on every file
 # change it sees. Files come in raw and are parsed inside jq with try, so a
 # missing, empty or half-written file (config.json during a fallback restart)
 # reads as null and the command still exits 0.
@@ -92,7 +92,7 @@ usb_screens() {
   echo "$n"
 }
 
-# ---- contract v1.1 (additive; "v" stays 1, the plugin rejects v > 1) ------
+# ---- contract v1.1 (additive; "v" stays 1, a reader rejects v > 1) ------
 # profile_v11($cfg): on the raw profile.json text, with the parsed daemon
 # config ($cfg, or null). Gives {want, profile, labels} for status --json:
 #   want     profile.screens.expected, else config.lcds | length, else 7
@@ -326,11 +326,20 @@ LIGHTS_V16_JQ='
     "moving light: \(.effect // "several effects") on \(.playing) device\(if .playing == 1 then "" else "s" end)"
     + ([.failed | group_by(.reason)[] | ([.[] | .role // "a device"] | unique) as $w | "; \($w | join(", ")) hold\(if ($w | length) == 1 then "s" else "" end) still: \(.[0].reason)"] | join("")) end;'
 
+# status --json v1.9: "v_minor": 9 and "notices" (lib/pc-lights/notify.sh): whether
+# something that goes wrong is told on the desktop, and from how many °C the
+# coolant counts as hot (null: never).
+# shellcheck disable=SC2016 # jq, not shell
+NOTICES_V19_JQ='def notices($raw): ((try ($raw | fromjson | objects) catch null) // {}) as $n
+  | {enabled: ($n.enabled != false),
+     coolant: (if ($n | has("coolant")) and $n.coolant == null then null
+               else ($n.coolant | numbers | select(. >= 30 and . <= 60)) // 45 end)};'
+
 status_json() {
   local now=$EPOCHSECONDS busy='' s= e= t=() i best=0 kind=day lb= nb=0 nbs= theme day lights screens clips names=() f rot=''
   local pf f_cfg=/dev/null f_sched=/dev/null f_boundary=/dev/null f_clipsj=/dev/null f_lastrun=/dev/null
   local f_uireq=/dev/null f_map=/dev/null f_requested=/dev/null f_current=/dev/null f_prof=/dev/null f_preview=/dev/null
-  local desk='' deskc='' slug='' look='' agent='' f_look=/dev/null
+  local desk='' deskc='' slug='' look='' agent='' f_look=/dev/null f_notices=/dev/null
   [[ -r $CACHE/busy.json ]] && { IFS= read -r -d '' busy <"$CACHE/busy.json" || true; }
   if ! [[ $busy =~ \"pid\":([0-9]+) ]] || ! kill -0 "${BASH_REMATCH[1]}" 2>/dev/null; then busy=; fi
   # The last and next day/night boundary, as last_boundary/next_boundary
@@ -385,6 +394,7 @@ status_json() {
   if command -v omarchy-agent >/dev/null 2>&1; then agent=1; fi
   [[ -r $pf ]] && f_prof=$pf
   [[ -r $CACHE/preview.json ]] && f_preview=$CACHE/preview.json
+  [[ -r $STATE_DIR/notices.json ]] && f_notices=$STATE_DIR/notices.json
   { IFS= read -r -d '' desk <"$STATE_DIR/desktop.json"; } 2>/dev/null || true
   { IFS= read -r -d '' deskc <"$CACHE/desktop/state.json"; } 2>/dev/null || true
   if [[ $lights == on ]]; then lights_scene_read; fi
@@ -406,8 +416,8 @@ status_json() {
     --rawfile current "$f_current" --rawfile prof "$f_prof" \
     --arg pend "$pend_text" --rawfile preview "$f_preview" --arg drafts "$drafts_text" --arg mjobs "$mjobs_text" \
     --arg desk "$desk" --arg deskc "$deskc" --arg look "$look" --rawfile lookrec "$f_look" --arg agent "$agent" \
-    --arg loops "$LS_LOOPS" --arg ramfx "$LS_RAM" --arg ramunit "$LS_UNIT" --arg dstart "$LS_START" \
-    "$nul_jq$PROFILE_V11_JQ$DRAFTS_JQ$MEDIA_V13_JQ$DESKTOP_V14_JQ$OMARCHY_V15_JQ$LIGHTS_V16_JQ"'
+    --arg loops "$LS_LOOPS" --arg ramfx "$LS_RAM" --arg ramunit "$LS_UNIT" --arg dstart "$LS_START" --rawfile notices "$f_notices" \
+    "$nul_jq$PROFILE_V11_JQ$DRAFTS_JQ$MEDIA_V13_JQ$DESKTOP_V14_JQ$OMARCHY_V15_JQ$LIGHTS_V16_JQ$NOTICES_V19_JQ"'
     def pj: try fromjson catch null;
     def line: rtrimstr("\n") | split("\n")[0] // "";
     def on($s): $s == "active" or $s == "activating";
@@ -424,7 +434,7 @@ status_json() {
     | ($en and $kind == "night" and $lb != "") as $night
     | ($clips != "on") as $paused
     | (if $cj != null and $cj.theme == $theme then $cj else null end) as $cs
-    | {v: 1, v_minor: 8, ts: $now, theme: $theme, day_theme: $day,
+    | {v: 1, v_minor: 9, ts: $now, theme: $theme, day_theme: $day,
        screens_show: ([$c.lcds[]?.path | strings | capture("/themes/(?<t>[^/]+)/").t]
                       | group_by(.) | max_by(length) | .[0]?),
        lights: $lights, screens: $screens,
@@ -466,7 +476,8 @@ status_json() {
        profile: $pv.profile, labels: $pv.labels,
        preview: (($preview | pj | objects) // null), drafts: drafts($drafts), media: media_v13($mjobs; $now),
        desktop: desktop_v14($desk; $deskc; $om.theme // $theme),
-       lights_scene: lights_scene($loops; $ramfx; $ramunit; $dstart; $theme)}
+       lights_scene: lights_scene($loops; $ramfx; $ramunit; $dstart; $theme),
+       notices: notices($notices)}
     ' --args "${names[@]}"
 }
 
@@ -535,7 +546,7 @@ eff_files() {
 eff_file() { eff_files "$1" | cut -f2; }
 
 # One entry per theme: its colours (normalised to lower-case #rrggbb lists)
-# for the plugin to draw swatches from, where it pairs with Omarchy, and its
+# for the app to draw swatches from, where it pairs with Omarchy, and its
 # preview image with a staleness flag (no stamp, or theme.json, media/, us88/
 # or src/preview-us88.jpg newer than the image). Hand-made themes first, then
 # the auto-generated ones, each alphabetically.

@@ -34,6 +34,7 @@ make_case() {
   cp -R "$case_here/../preview/fixtures/daemon" "$H/daemon"
   with_modes "$case_here/../preview/fixtures/daemon/GetRgbCapabilities.json" >"$H/daemon/GetRgbCapabilities.json"
   cp "$case_here/../fixtures/profile.example-desktop.json" "$C/profile.json"
+  echo '{"enabled":false}' >"$C/notices.json"   # they look at the coolant every minute (tests/notices)
   echo "$case_here/../preview/daemon-rules.py" >"$H/daemon-rules"; : >"$H/daemon-saves"
   echo 1800000000 >"$H/now"; echo "5000 1799990000" >"$H/daemon-unit"
   jq -n '{rgb: {enabled: true, openrgb_server: false, openrgb_port: 6743, devices: []}, lcds: [],

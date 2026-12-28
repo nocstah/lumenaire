@@ -9,12 +9,12 @@ import { Media } from './media'
 import { Parts } from './parts'
 import { Readings } from './readings'
 import { Emitter, now, Timer, useRead } from './store'
-import type { Json, Role, ScreensView, View } from './types'
+import type { Json, Notices, Role, ScreensView, View } from './types'
 import { Ui } from './ui'
 
-// Which file means what, as the panel's service/FileWatcher.qml has it.
+// Which of the engine's files means what.
 const STATUS = new Set(['scheme', 'day-scheme', 'lights', 'screens', 'clips', 'schedule.json', 'omarchy-map.json', 'busy.json', 'last-run.json', 'clips.json',
-  'ui-requested', 'schedule-boundary', 'omarchy-requested', 'theme.name', 'profile.json', 'preview.json'])
+  'ui-requested', 'schedule-boundary', 'omarchy-requested', 'theme.name', 'profile.json', 'preview.json', 'notices.json'])
 const THEMES = new Set(['scheme', 'day-scheme', 'schedule.json', 'omarchy-map.json', 'profile.json'])
 
 /** The app's state: one object, one signal. Readings tick every second, so what
@@ -99,7 +99,23 @@ export class App extends Emitter {
       }
     }
   }
+  private noticesWant: Partial<Notices> = {}
+  private noticesAt = 0
+  /** As they were chosen here, until a look at the engine that began after it was written down. An older engine has none. */
+  get notices(): Notices | null { const n = this.engine.status?.notices; return n ? { ...n, ...this.noticesWant } : null }
+  /** From here a reading is shown as hot: the person's limit, or 40 °C with an engine that has none. */
+  get coolantLimit(): number | null { const n = this.notices; return n ? n.coolant : 40 }
+  async setNotices(o: Partial<Notices>) {
+    Object.assign(this.noticesWant, o)
+    this.noticesAt = Infinity
+    this.changed()
+    const a = await this.link.run('enabled' in o ? ['notices', o.enabled ? 'on' : 'off'] : ['notices', 'coolant', o.coolant ? String(o.coolant) : 'off'])
+    this.noticesAt = now()
+    if (a.code !== 0) { this.noticesWant = {}; this.engine.say('notices-failed', "That isn't saved. Try again.", true) }
+    this.soon.status.restart()
+  }
   onStatus(read: Json, ended: boolean) {
+    if (this.engine.readFrom > this.noticesAt) this.noticesWant = {}
     const s = this.engine.status = this.nightOver(read)
     if (!this.ui.selected && s.theme) this.ui.selected = String(s.theme)
     for (const n of [this.ui.selected, this.screensTheme]) this.looks.want(n)

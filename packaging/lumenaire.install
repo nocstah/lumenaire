@@ -1,0 +1,4 @@
+post_install() {
+  echo 'Lumenaire: run "lumenaire install --all" once as yourself (timers, the Omarchy hook, example themes),'
+  echo 'then "lumenaire detect", and open Lumenaire from the launcher.'
+}

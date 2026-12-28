@@ -266,15 +266,14 @@ function coverageChip(cov) {
     let text = ""
     if (cov.summary === "foreign") {
         text = "For another PC"
-        tip.unshift("Its screen media is tied to another PC's screens; the LED colours still apply.")
+        tip.unshift("Its pictures are for the screens of another PC. Its light works here.")
     } else if (cov.summary === "leds-only") {
-        text = "LEDs only"
-        tip.unshift("No screen media fits this PC; only the LED colours change.")
+        text = "Light only"
+        tip.unshift("None of its pictures fits a screen of this PC. Only the light changes.")
     } else if (none.length === 1 && screens.length === 1) {
-        text = screens[0] === "screen.pump" ? "Skips pump media" : screens[0] === "screen.main" ? "Skips main screen"
-             : isFinite(total) && total > 0 ? "Fits " + Math.max(0, total - unfit) + "/" + total + " roles" : "Skips " + roleName(screens[0]).toLowerCase()
+        text = "Not for the " + roleName(screens[0]).toLowerCase()
     } else if (isFinite(total) && total > 0) {
-        text = "Fits " + Math.max(0, total - unfit) + "/" + total + " roles"
+        text = Math.max(0, total - unfit) + " of " + total + " parts"
     } else {
         text = "Partial fit"
     }
@@ -289,8 +288,8 @@ function groupLabel(g) {
     return ({ fans: "All fans", strimers: "All Strimers", rings: "All rings" })[g] || "All " + String(g || "")
 }
 function editBlockText(block) {
-    if (block === "v2") return "This theme uses the old format. Migrate your themes to edit it."
-    if (block === "no-profile") return "Editing needs a hardware profile. Detect your hardware, then migrate the themes."
+    if (block === "v2") return "This theme uses the old format. Run “lumenaire migrate” in a terminal, and it can be edited."
+    if (block === "no-profile") return "Editing needs to know your hardware. Let Lumenaire detect it first."
     if (block === "engine") return "This engine can't edit themes yet. Update Lumenaire."
     return ""
 }
@@ -326,7 +325,7 @@ function previewStatus(p, o) {
         if (e.reason === "idle") return out("Stopped after a quiet spell", "", "again", tip)
         if (e.reason === "lights-off") return out("Stopped: the lights went off", "", "again", tip)
         if (e.reason === "screens-off") return out("Stopped: the screens went off", "", "again", tip)
-        if (e.reason === "ui-gone" || e.reason === "panel-closed") return out("Stopped when the panel closed", "", "again", tip)
+        if (e.reason === "ui-gone" || e.reason === "panel-closed") return out("Stopped when the window closed", "", "again", tip)
         return out("Stopped", "", "again", tip)
     }
     if (o.countdown >= 0) return out("Updating…")

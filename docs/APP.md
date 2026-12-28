@@ -1,9 +1,8 @@
 # The Lumenaire app
 
 Lumenaire in a window of its own: the whole case in view on the left, your
-themes and their editor on the right. It does what the bar panel does, with
-room to do it in, and it can put an agent on this PC to work on a theme with
-you. The engine stays the only thing that touches the hardware.
+themes and their editor on the right. It can put an agent on this PC to work on a
+theme with you. The engine stays the only thing that touches the hardware.
 
 ```
 lumenaire app          # the window, or the one that is already open
@@ -28,6 +27,19 @@ window of the browser it finds.
 Nothing here is needed to use the lights: themes, the schedule, Omarchy's hook
 and the command line all work without the app.
 
+## An app of Omarchy's kind
+
+- **Its own window.** The page is at `/lumenaire`, not `/`: a browser names an app's
+  window after its address without the port, so at `/` every page on this PC would be
+  the same window to the launcher and the window rules. Its class is
+  `chrome-127.0.0.1__lumenaire-Default` (Hyprland), which is also the `StartupWMClass`
+  in its launcher entry. `lumenaire app` goes to the window that is open.
+- **Its own install**, apart from Omarchy's plugins: a clone in
+  `~/.local/share/lumenaire`, or a package in `/usr/share/lumenaire`
+  ([the README](../README.md), "Install"). `lumenaire update` and `lumenaire
+  uninstall` do the rest.
+- **The desktop's colours**, light or dark, as they change.
+
 ## Why it is built this way
 
 - **React** for the interface: text, lists, motion and forms are what browsers
@@ -43,14 +55,14 @@ and the command line all work without the app.
   and a browser that is already running costs far less memory than a second
   one. The page doesn't know what shows it, so a shell of its own can still
   come later.
-- **The panel's own wording and colour maths** (`js/*.js`) are used as they
-  are, so both say the same thing about the same state.
+- **The wording and the colour maths** are plain functions in `js/*.js`, with tests of
+  their own (`tests/ui/`, `tests/effects/`): what is said about a state doesn't depend
+  on the view that says it.
 
 ## Rules
 
 - **The app decides nothing about the lights.** It reads `status --json` and the
-  other read commands, and every change is an engine command, the same as the
-  panel's. What needs to be worked out belongs in the engine.
+  other read commands, and every change is an engine command. What needs to be worked out belongs in the engine.
 - **The server is closed by default.** It listens on 127.0.0.1, answers only its
   own page (Host, Origin, Sec-Fetch-Site) and only programs of the same user
   (`/proc/net/tcp`), and runs only the commands in `ALLOWED`. A command that
@@ -60,7 +72,9 @@ and the command line all work without the app.
   anything.
 - **Nothing runs without a window.** Watching, readings and the socket stop when
   the last window closes, a live preview is taken off the case three seconds
-  later, and the server itself ends after a minute and a half.
+  later, and the server itself ends after a minute and a half. What goes wrong while no
+  window is open is told on the desktop by the engine (ENGINE.md, "Messages on the
+  desktop"); a click on such a message opens the app.
 - **An agent gets our tools and nothing else** (see "Ask").
 - **`app/dist` is committed**, so that using the app needs no Node. Build it with
   every change to `app/web` (`make app`); a test holds the two together.
@@ -84,8 +98,9 @@ and the command line all work without the app.
 | `app/DESIGN.md` | how it looks, and why |
 | `tests/app/` | its tests |
 
-`js/*.js` are written for QML (`.pragma library`, `.import`); a few lines in
-`vite.config.ts` turn them into modules, so there is one copy of them.
+`js/*.js` begin with lines for QML (`.pragma library`, `.import`), from the time when
+a bar plugin used them too. A few lines in `vite.config.ts` turn them into modules, and
+the tests in `tests/` read them without a build.
 
 ## The window
 
@@ -97,7 +112,8 @@ and the command line all work without the app.
   and off, the temperatures and speeds, the pump's videos.
 - **Right: what you work with.** *Themes* is the gallery. *Ask* is a talk with an
   agent. *Automatic* is what happens by itself: the night theme and its hours,
-  the pairing with Omarchy, the wallpaper. The editor, a new theme and a screen's
+  the pairing with Omarchy, the wallpaper, and the messages for when something goes
+  wrong. The editor, a new theme and a screen's
   own page open in the same place.
 - **Rest on it to see it.** A variation, a moving light, an idea on the Ask page: the
   case in the window wears it while the pointer (or the keyboard) is there, and a
@@ -204,7 +220,3 @@ scratch `HOME`. `LUMENAIRE_APP_PORT` moves the server to another port.
 The tests (`tests/app/run.sh`, twenty seconds) need no case, no browser and no
 agent: a fake engine for the page's state, the real engine in a scratch home for
 the server, and a stand-in agent that does as it is told.
-
-In a checkout with `app/web/node_modules`, `omarchy plugin validate .` complains
-about symlinks. They are not part of the repo; validate a clean copy instead:
-`git archive HEAD | tar -x -C <empty folder>`.

@@ -1,8 +1,0 @@
-{
-  "description": "The paired theme is on: nothing to use, the card says Active.",
-  "base": "omarchy-row",
-  "ui": {
-    "page": "omarchy",
-    "omarchy": {}
-  }
-}

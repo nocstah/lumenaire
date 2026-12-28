@@ -24,7 +24,10 @@ import serve
 
 PORT = int(os.environ.get('LUMENAIRE_APP_PORT') or serve.PORT)
 URL = f'http://127.0.0.1:{PORT}/'
-TITLE = 'Lumenaire'
+# The window's own address: a browser names an app's window after its address, without the port, so at "/" every
+# program with a page on this PC would be the same window to the dock, the title bar and the launcher (StartupWMClass).
+PAGE = f'{URL}lumenaire'
+WINDOW = re.compile(r'-127\.0\.0\.1__lumenaire-')
 USAGE = 'usage: lumenaire app [--url | --stop]'
 BROWSERS = ('chromium', 'google-chrome-stable', 'google-chrome', 'brave', 'brave-browser', 'helium-browser', 'vivaldi-stable', 'microsoft-edge-stable')
 
@@ -104,8 +107,7 @@ def focus():
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return False
     for w in windows if isinstance(windows, list) else []:
-        # A web app's window is named after its address; another one may be at this address too.
-        if re.search(r'-127\.0\.0\.1__', str(w.get('class'))) and str(w.get('title')) == TITLE and re.fullmatch(r'0x[0-9a-f]+', str(w.get('address'))):
+        if WINDOW.search(str(w.get('class'))) and re.fullmatch(r'0x[0-9a-f]+', str(w.get('address'))):
             at = f'address:{w["address"]}'
             for cmd in (['dispatch', f'hl.dsp.focus({{ window = "{at}" }})'], ['dispatch', 'focuswindow', at]):
                 if subprocess.run(['hyprctl', *cmd], capture_output=True, text=True, timeout=3).stdout.strip() == 'ok':
@@ -117,11 +119,11 @@ def window():
     if focus():
         return ''
     own = next((b for b in BROWSERS if shutil.which(b)), None)
-    cmd = ['omarchy-launch-webapp', URL] if shutil.which('omarchy-launch-webapp') else [own, f'--app={URL}'] if own else ['xdg-open', URL]
+    cmd = ['omarchy-launch-webapp', PAGE] if shutil.which('omarchy-launch-webapp') else [own, f'--app={PAGE}'] if own else ['xdg-open', PAGE]
     try:
         subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     except OSError:
-        return f'no browser found to show it in; open {URL} yourself'
+        return f'no browser found to show it in; open {PAGE} yourself'
     return ''
 
 
@@ -144,7 +146,7 @@ def main(args):
         say(why)
         return 1
     if args:
-        print(URL)
+        print(PAGE)
     return 0
 
 

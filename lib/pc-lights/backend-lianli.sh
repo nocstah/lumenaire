@@ -33,6 +33,12 @@ daemon_call() {
   printf '%s\n' "$1" | timeout 5 socat - "UNIX-CONNECT:$SOCK"
 }
 
+# What the daemon measures now, asked once a run: two of the minute's looks want it.
+daemon_telemetry() {
+  if [[ ! -s $TMP/telemetry.json ]]; then daemon_call '{"method":"GetTelemetry"}' >"$TMP/telemetry.json" 2>/dev/null || true; fi
+  cat "$TMP/telemetry.json"
+}
+
 # ---- live writes (no daemon restart) -------------------------------------
 # The daemon refuses writes unless wrapped in {"method":"Guarded"} with a
 # guard copied from GetDaemonInfo: {client_version: <daemon version>,
@@ -1002,7 +1008,7 @@ lianli_screens_tick() {
   local now=$EPOCHSECONDS stopped seen=0 tries=0 next=0 were=0 told
   [[ $(screens_state) == on ]] && grep -qs '"serial"' "$CFG_LIVE" || return 0
   if preview_open; then return 0; fi
-  stopped=$(daemon_call '{"method":"GetTelemetry"}' 2>/dev/null | jq -ce '
+  stopped=$(daemon_telemetry | jq -ce '
     .data.media_preparation | objects | [.[] | objects | select(.state == "ready" and .runtime.stage? == "failed")
       | {serial: (.device_id // "" | sub("^serial:"; "")), error: (.last_playback_error // .runtime.fallback_reason // null)}]' 2>/dev/null) || return 0
   if [[ -f $SCREENS_STOPPED ]]; then
@@ -1027,6 +1033,7 @@ lianli_screens_tick() {
     next=$((now + ${SCREENS_RETRY_WAITS[tries]:-0})) tries=$((tries + 1))
     if (( tries > ${#SCREENS_RETRY_WAITS[@]} )); then
       log "screens: that was the last try; put the theme on again to start them once more (lumenaire pick $(active_name))"
+      notices_screens "$told"
     fi
   fi
   jq -nc --argjson t "$now" --argjson n "$next" --argjson k "$tries" --argjson s "$stopped" \

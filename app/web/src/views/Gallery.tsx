@@ -68,6 +68,8 @@ export function Gallery() {
 
 /** A theme that sets no screen has no picture to show, only its light. */
 export const lightOnly = (t?: Theme) => { const s = Object.entries((t?.coverage?.roles ?? {}) as Record<string, string>).filter(([r]) => r.startsWith('screen.') && !r.endsWith('.ring')); return s.length > 0 && s.every(([, v]) => v === 'none' || v === 'unmanaged') }
+/** What of a theme doesn't fit this PC. That it has no pictures for the screens is plain to see on its card. */
+export const fitOf = (t?: Theme) => (t?.coverage?.summary === 'leds-only' && lightOnly(t) ? null : Format.coverageChip(t?.coverage))
 /** Any other card shows its colours already. */
 const pictured = (t: Theme) => (t.preview && !lightOnly(t) ? t.preview : '')
 export function Tubes({ colours }: { colours: string[] }) { return <span className="tubes" aria-hidden>{colours.slice(0, 6).map((c, i) => <i key={i} style={{ background: c, color: c }} />)}</span> }
@@ -89,13 +91,13 @@ function Run({ t }: { t: Theme }) {
 const Card = memo(function Card({ t }: { t: Theme }) {
   const v = useApp((a) => ({ on: a.ui.selected === t.name, st: a.engine.themeState(t.name), draft: a.editor.waiting(t.name), block: a.editor.blockOf(t.name), make: a.editor.blockOf(), day: a.engine.status?.day_theme === t.name }), alike)
   const name = Format.themeName(t.name)
-  const chip = v.st === 'night' || !v.st ? (v.draft ? 'Not saved' : v.st ? CHIP.night : v.day ? 'Day' : '') : CHIP[v.st], also = v.draft && chip !== 'Not saved'
+  const chip = v.st === 'night' || !v.st ? (v.draft ? 'Not saved' : v.st ? CHIP.night : v.day ? 'Day' : '') : CHIP[v.st], also = v.draft && chip !== 'Not saved', fit = chip ? null : fitOf(t)
   return (
     <article className={cx('card', v.on && 'on')}>
-      <button type="button" className="card-main" aria-pressed={v.on} aria-label={[name, chip, also && "has changes that aren't saved"].filter(Boolean).join(', ')} onClick={() => app.ui.look(t.name)} onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) app.ui.look(t.name) }}
+      <button type="button" className="card-main" aria-pressed={v.on} aria-label={[name, chip || fit?.text, also && "has changes that aren't saved"].filter(Boolean).join(', ')} onClick={() => app.ui.look(t.name)} onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) app.ui.look(t.name) }}
         onDoubleClick={() => app.ui.edit(t.name)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); app.ui.apply(t.name) } }}>
         <Shot t={t}><Run t={t} /></Shot>
-        <div className="card-foot"><strong>{name}</strong>{also && <Tip text="Has changes you haven't saved"><span className="also"><PencilSimple size={14} weight="bold" aria-hidden /></span></Tip>}{chip ? <span className={cx('chip', v.st)}>{chip}</span> : pictured(t) && <Tip text={t.moving ? `Moving light: ${Light.title(t.moving)}` : ''}><span><Dots colours={t.swatch ?? []} /></span></Tip>}</div>
+        <div className="card-foot"><strong>{name}</strong>{also && <Tip text="Has changes you haven't saved"><span className="also"><PencilSimple size={14} weight="bold" aria-hidden /></span></Tip>}{chip ? <span className={cx('chip', v.st)}>{chip}</span> : fit ? <Tip text={fit.tip}><span className="chip">{fit.text}</span></Tip> : pictured(t) && <Tip text={t.moving ? `Moving light: ${Light.title(t.moving)}` : ''}><span><Dots colours={t.swatch ?? []} /></span></Tip>}</div>
       </button>
       <div className="card-acts">
         <IconButton icon={PencilSimple} size={16} label={`Edit ${name}`} tip={v.block ? Format.editBlockText(v.block) : 'Edit'} disabled={!!v.block} onClick={() => app.ui.edit(t.name)} />

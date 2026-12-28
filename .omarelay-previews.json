@@ -1,1 +1,1 @@
-{ "version": 1, "services": [ { "key": "web", "name": "Lumenaire", "url": "http://127.0.0.1:5192/" } ] }
+{ "version": 1, "services": [ { "key": "web", "name": "Lumenaire", "url": "http://127.0.0.1:5192/lumenaire" } ] }

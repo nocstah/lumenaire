@@ -26,7 +26,7 @@ PROFILE=$STATE_DIR/profile.json
 # profile with it to tell a detect guess the user left alone from an edit.
 profile_detected_path() { echo "${PROFILE%/*}/.profile.detected.json"; }
 
-# profile_state: missing | invalid | ok (for status and the plugin).
+# profile_state: missing | invalid | ok (for status and the app).
 profile_state() {
   if [[ ! -f $PROFILE ]]; then echo missing
   elif jq -e '.v == 1 and (.devices | type) == "object" and (.roles | type) == "object"' "$PROFILE" >/dev/null 2>&1; then echo ok
@@ -34,7 +34,7 @@ profile_state() {
 }
 
 # profile_write <file>: validate and install as the profile, atomically (tmp +
-# mv, a new inode), so the plugin's inotify watcher never reads half a file.
+# mv, a new inode), so the app's inotify watcher never reads half a file.
 profile_write() {
   jq -e '.v == 1 and (.devices | type) == "object" and (.roles | type) == "object"' "$1" >/dev/null 2>&1 ||
     die "refusing to write an invalid profile ($1)"

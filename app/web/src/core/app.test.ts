@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import * as Format from '@js/Format.js'
+import * as Light from '@js/Light.js'
 import { made, until, wait } from '../fake/engine'
 
 describe('a theme that is deleted', () => {
@@ -82,5 +84,48 @@ describe('an update of the app', () => {
     up.connection.call(m.app, false); up.connection.call(m.app, true)
     await until(() => m.app.outdated)
     expect(m.engine.reloads).toBe(1)
+  })
+})
+
+describe('what is told with the window closed', () => {
+  it('shows a choice at once, and keeps it when it is written down', async () => {
+    const m = await made()
+    expect([m.app.notices, m.app.coolantLimit]).toEqual([{ enabled: true, coolant: 45 }, 45])
+    void m.app.setNotices({ enabled: false })
+    expect(m.app.notices!.enabled).toBe(false)
+    void m.app.setNotices({ coolant: null })
+    expect(m.app.coolantLimit).toBe(null)
+    await until(() => m.engine.status.notices.coolant === null)
+    await m.app.engine.refreshStatus()
+    expect(m.engine.changes).toEqual(['notices off', 'notices coolant off'])
+    expect(m.app.notices).toEqual({ enabled: false, coolant: null })
+  })
+  it('goes back to what is so when it is refused, and says it', async () => {
+    const m = await made()
+    m.engine.next['notices'] = { code: 1, out: '', err: 'no' }
+    await m.app.setNotices({ coolant: 50 })
+    expect([m.app.coolantLimit, m.app.engine.notice.text]).toEqual([45, "That isn't saved. Try again."])
+  })
+  it('has the usual limit with an engine that keeps none', async () => {
+    const m = await made()
+    m.engine.status = { ...m.engine.status, notices: undefined }
+    await m.app.engine.refreshStatus()
+    expect([m.app.notices, m.app.coolantLimit]).toEqual([null, 40])
+  })
+})
+
+describe('a theme for another PC', () => {
+  const chip = (summary: string, roles: Record<string, string>, counts = {}, missing: string[] = []) => Format.coverageChip({ summary, roles, counts, missing })
+  it('says on its card what does not fit, in the words of the rest', () => {
+    expect(chip('full', {})).toBe(null)
+    expect(chip('partial', { 'screen.pump': 'none', 'fans.top': 'theme' }, { none: 1, total: 6 })!.text).toMatch(/^Not for the .*pump/)
+    expect(chip('partial', { 'fans.top': 'none', gpu: 'none' }, { none: 2, total: 6 })!.text).toBe('4 of 6 parts')
+    expect(chip('leds-only', { 'screen.pump': 'none', 'screen.main': 'none' })!.text).toBe('Light only')
+    expect(chip('foreign', {}, {}, ['strimer.gpu'])!.tip).toMatch(/^Its pictures are for the screens of another PC\..* not on this PC\.$/)
+  })
+  it('knows which parts of the case hold still, and why', () => {
+    const now = Light.caseNow({ effect: 'drift', playing: 3, failed: [{ role: 'ram', reason: "the RAM helper isn't installed" }] }, () => 'RAM')
+    expect([now.word, now.line]).toEqual(['Drift', 'RAM holds still.'])
+    expect(now.tip).toContain("the RAM helper isn't installed")
   })
 })

@@ -504,16 +504,16 @@ jcheck "v1.1 sensors: a profile source this machine lacks reads as unavailable" 
 rm -f "$C/profile.json"
 rm -rf "$T/sys/class/hwmon"/*
 jcheck "v1.1 sensors, nothing at all: nulls and empty lists" '.cpu == null and .gpu == null and .gpus == [] and .ram == []' "$(psens)"
-# plain <cmd...>: the engine as the plugin runs it, with no stubs: a stub file
+# plain <cmd...>: the engine as the app runs it, with no stubs: a stub file
 # makes the engine load every module, and gives "sensors --json" and "status
-# --json" a longer way round than the plugin's polls take. Only for those
+# --json" a longer way round than the app's polls take. Only for those
 # reads; they need no stub, since they change nothing and ask no device.
 plain() { env -u PCL_TEST_OVERRIDES HOME="$fx" "$PCL" "$@"; }
 # On that path there is no temp dir, which detection has to make up for.
 rc=0; out=$(plain sensors --json 2>"$fx/plain.err") || rc=$?
 if (( rc == 0 )) && [[ ! -s $fx/plain.err ]] && jq -e '.v == 1 and .source == "detected"' >/dev/null 2>&1 <<<"$out"; then
-  ok "v1.1 sensors, no profile, as the plugin runs it: an answer and no complaint"
-else bad "v1.1 sensors, no profile, as the plugin runs it: exit $rc" "$(head -c 300 "$fx/plain.err")"; fi
+  ok "v1.1 sensors, no profile, as the app runs it: an answer and no complaint"
+else bad "v1.1 sensors, no profile, as the app runs it: exit $rc" "$(head -c 300 "$fx/plain.err")"; fi
 # The median of 20 runs in ms, re-measured once when over budget: a few slow
 # runs shouldn't fail the check, a real slowdown still does. With most of the
 # CPU threads taken (parallel test suites, ffmpeg jobs) every run waits its

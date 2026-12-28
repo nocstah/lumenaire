@@ -590,7 +590,7 @@ def called(rel, limit=70):
 
 
 class Refused(Exception):
-    """Why a theme's own look is not used: one line, fit for the journal and the panel."""
+    """Why a theme's own look is not used: one line, fit for the journal and the app."""
     def __init__(self, why):
         super().__init__(plain(why, 280))
 

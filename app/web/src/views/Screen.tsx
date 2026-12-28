@@ -14,7 +14,7 @@ interface Adding { then: 'set' | 'clip-add'; at: number | null }
 interface Item { path: string; rel?: string | null; kind: string; w?: number; h?: number; duration?: number; thumb?: string; title?: string; fit?: Json; group?: string; id?: string }
 
 const lineOf = (a: App, s: ScreenT | null, job: Job | null): Json => Format.screenLine(s, job, a.media.onCase(s?.role ?? ''), { previewLive: a.editor.previewLive && !!a.editor.preview?.screens, screensOn: a.engine.power('screens') !== 'off' })
-/** The engine's words name the switch as the panel has it. */
+/** js/Format.js names the switch in its own words. */
 const here = (tip?: string) => tip?.replace('Turn on Show on case', 'Turn on “Live on the case”')
 const kindOf = (s: ScreenT | null) => String(s?.media?.probe?.kind || s?.media?.type || '')
 const TO: Record<string, string> = { cancel: 'Cancel', retry: 'Try again', choose: 'Choose another', crop: 'Crop to fit' }

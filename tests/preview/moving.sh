@@ -67,7 +67,7 @@ is "... the next one shows the edit" '. == 7' "$(loops_sent)"
 
 # ---- a drag ------------------------------------------------------------------------------
 # While the worker waits for the drag to rest, the person moves on: five more
-# edits, each from the engine's own commands, as the panel sends them.
+# edits, each from the engine's own commands, as the app sends them.
 start plain; set_ /scene '{"effect":"drift","period":20}'
 echo 5 >"$H/drag"
 cat >"$H/on-sleep" <<SH

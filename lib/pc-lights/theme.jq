@@ -6,7 +6,7 @@
 # It is the single implementation shared by compile (theme.sh), themes
 # --json (json.sh), the editor and migrate's identity check (migrate.sh).
 # What checks and explains a theme is in theme-check.jq, spliced in after it:
-# the panel asks for themes --json all the time, and jq reads this file anew
+# the app asks for themes --json all the time, and jq reads this file anew
 # each time, so it holds only what that needs.
 #
 # Owner: WP3 (theme v3)

@@ -1,45 +1,32 @@
 # Lumenaire
 
-**Your PC case lighting, in an app of its own and from the Omarchy bar.**
+**Your PC case lighting, in an app for Omarchy.**
 Lumenaire themes every light in your case (fans, Strimer cables, the pump ring, GPU, motherboard and RAM)
 and the Lian Li LCD screens, from one theme file, and keeps them in step with
 your Omarchy theme and a day/night schedule.
 
-It comes in three parts:
+![The app: a case in a dark room, lit by the Sakura Moonrise theme, with the list of themes beside it](media/app-themes.webp)
 
+It comes in two parts:
+
+- **The app** (`lumenaire app`, or Lumenaire in the launcher): your own case in a dark
+  room, with every light and screen as it will be, and beside it your themes, their
+  editor and an agent to ask. It wears the colours of your Omarchy theme.
 - **`lumenaire`**, the engine: a command-line tool that turns a theme into
   lighting through [lian-li-linux](https://github.com/sgtaziz/lian-li-linux)
   and [OpenRGB](https://openrgb.org), plays media on the LCD screens, and runs
-  the schedule, the clip rotation and the Omarchy pairing. It works on its own.
-- **The app** (`lumenaire app`): your own case in a dark room, with every light and
-  screen as it will be, and beside it your themes, their editor and an agent to ask.
-- **Lumenaire for Omarchy**, the bar plugin: pick a theme from previews, switch the lights
-  and screens, skip the pump clip, and watch pump RPM, coolant, CPU and GPU
-  temperature without opening a terminal. It never changes anything itself:
-  every change goes through `lumenaire`.
+  the schedule, the clip rotation and the Omarchy pairing. It works on its own, and
+  the app never changes anything itself: every change goes through it.
 
-![The app: a case in a dark room, lit by the Sakura Moonrise theme, with the list of themes beside it](media/app-themes.webp)
+Until December 2026 there was also a plugin for the Omarchy bar. The app replaces
+it: [Coming from the bar plugin](#coming-from-the-bar-plugin).
 
-The bar panel, on a light and a dark Omarchy theme:
-
-| Light (Glass White) | Dark (Sakura) |
-| --- | --- |
-| ![Lumenaire panel on a light theme](media/panel-light.png) | ![Lumenaire panel on a dark theme](media/panel-dark.png) |
-
-The app is shown with Sakura Moonrise, a theme with its own pictures and videos on
-the screens. The two of the panel are offscreen renders of synthetic fixture data:
-real theme names, previews drawn from each theme's colours
-(`tests/fixtures/previews/make.py`) and made-up readings. Both the app and the
-plugin follow your current Omarchy theme, and the plugin its font too.
-
-**Naming.** The product is Lumenaire; the engine command is `lumenaire` and
-the Omarchy plugin is "Lumenaire for Omarchy" (`io.github.nocstah.lumenaire`).
-It was briefly called OmaLights; that name is retired. The engine's first
-name, `pc-lights`, stays as a working alias, and everything already on disk
-keeps it: the systemd units (`pc-lights*.service`/`.timer`), the Omarchy hook
-(`theme-set.d/pc-lights`), the journal tag (`journalctl --user -t
-pc-lights`), the state folders `~/.config/pc-lights/` and
-`~/.cache/pc-lights/`, and the `PCL_*` environment variables.
+**Naming.** The engine's first name, `pc-lights`, stays as a working alias of
+`lumenaire`, and everything already on disk keeps it: the systemd units
+(`pc-lights*.service`/`.timer`), the Omarchy hook (`theme-set.d/pc-lights`), the
+journal tag (`journalctl --user -t pc-lights`), the state folders
+`~/.config/pc-lights/` and `~/.cache/pc-lights/`, and the `PCL_*` environment
+variables.
 
 - [Supported hardware](#supported-hardware)
 - [Requirements](#requirements)
@@ -48,7 +35,7 @@ pc-lights`), the state folders `~/.config/pc-lights/` and
 - [Themes](#themes)
 - [Omarchy themes and your agent](#omarchy-themes-and-your-agent)
 - [The app](#the-app)
-- [The plugin](#the-plugin)
+- [Keys and scripts](#keys-and-scripts)
 - [Workarounds](#workarounds)
 - [Documentation](#documentation)
 - [Development and checks](#development-and-checks)
@@ -64,18 +51,17 @@ skipped.
 | lian-li-linux | Lian Li wireless fans (UNI FAN TL, SL, SL-INF), Strimer Plus Wireless, HydroShift and Galahad AIO pump rings, TL fan LCDs, pump LCDs (HydroShift II OLED Curve, round HydroShift/Galahad), the Universal Screen 8.8" and its ring | tested most on TL V3 LCD fans, Strimers, a HydroShift II OLED Curve and a Universal Screen 8.8" |
 | OpenRGB | GPUs, motherboards and their addressable RGB headers, RAM, and (only if you opt in) keyboards, mice, mousepads, headsets | whatever your OpenRGB version supports; RAM on AMD boards usually needs the SMBus set up (see below) |
 
-The panel's pump and coolant readings need a Lian Li AIO that reports them;
+The pump and coolant readings need a Lian Li AIO that reports them;
 CPU and GPU temperatures come from hwmon or `nvidia-smi` on any PC.
 
 ## Requirements
 
-- **Omarchy 4** with the Quickshell-based shell, for the plugin and the theme
-  pairing. The engine alone runs on any systemd Linux desktop.
+- **Omarchy 4** for the theme pairing and the colours of the window. The app and the
+  engine run on any systemd Linux desktop.
 - `jq`, `socat`, `python3`, `flock` and `systemd-run` (util-linux and
   systemd; already there on most systems).
 - `ffmpeg` and ImageMagick (`magick`) for theme previews, generated themes
-  and putting your own pictures and videos on the screens, `inotify-tools`
-  for the plugin (without it the panel polls every 5 s), and optionally
+  and putting your own pictures and videos on the screens, and optionally
   `nvidia-smi` for an NVIDIA GPU temperature.
 - A browser of the Chromium family for the app (Omarchy comes with one). To ask
   an agent in it, Claude Code or Codex, signed in.
@@ -93,7 +79,7 @@ CPU and GPU temperatures come from hwmon or `nvidia-smi` on any PC.
 On Omarchy / Arch:
 
 ```bash
-sudo pacman -S --needed jq socat python ffmpeg imagemagick inotify-tools openrgb
+sudo pacman -S --needed jq socat python ffmpeg imagemagick openrgb
 yay -S lianli-linux-git          # if you have Lian Li gear
 ```
 
@@ -101,30 +87,46 @@ yay -S lianli-linux-git          # if you have Lian Li gear
 
 ## Install
 
-1. Add the plugin (it carries the engine):
+```bash
+git clone https://github.com/nocstah/lumenaire ~/.local/share/lumenaire
+~/.local/share/lumenaire/bin/lumenaire install --dry-run --all    # what it would do
+~/.local/share/lumenaire/bin/lumenaire install --all
+```
 
-   ```bash
-   omarchy plugin add https://github.com/nocstah/lumenaire --enable
-   ```
+This links `~/.local/bin/lumenaire` (and its old name `~/.local/bin/pc-lights`)
+to that folder and puts the app in the launcher. It installs the systemd user units
+(login re-apply, the day/night and clip timers), the Omarchy theme-set hook, the
+example themes and the agent skill, and enables the timers. Then open Lumenaire: it
+looks for your hardware when you press **Detect hardware**.
 
-   If the `--enable` half answers `omarchy-shell is not responding`, the
-   plugin is installed but the shell took longer than two seconds to rescan;
-   run `omarchy plugin enable io.github.nocstah.lumenaire` once more. The
-   widget lands on the right of the bar; move it with
-   `omarchy bar move io.github.nocstah.lumenaire --section left`.
+```bash
+lumenaire update                   # the newest version, with the parts you installed
+lumenaire uninstall --dry-run      # what taking it off would remove
+lumenaire uninstall
+```
 
-2. Install the engine from the plugin folder:
+`update` keeps what you changed in a unit or a hook and says so. An open window of the
+app moves to the new version by itself. `uninstall` takes out what `install` put in
+and nothing else: your themes and settings stay in `~/.config/pc-lights`, and the
+lights as they are. Last, delete the folder `~/.local/share/lumenaire`.
 
-   ```bash
-   ~/.config/omarchy/plugins/io.github.nocstah.lumenaire/bin/lumenaire install --dry-run --all
-   ~/.config/omarchy/plugins/io.github.nocstah.lumenaire/bin/lumenaire install --all
-   ```
+### Coming from the bar plugin
 
-   This links `~/.local/bin/lumenaire` (and its old name
-   `~/.local/bin/pc-lights`) to the plugin's copy, installs the
-   systemd user units (login re-apply, the day/night and clip timers), the
-   Omarchy theme-set hook, the example themes, the agent skill and the app's
-   entry in the launcher, then enables the timers.
+The app does all that the plugin did, and more: your themes, settings and schedule
+stay where they are. Install as above, then take the plugin out of the bar:
+
+```bash
+omarchy plugin remove io.github.nocstah.lumenaire
+```
+
+In this order, because `install` moves the command from the plugin's folder to the new
+one. What was on the bar is now in the app: the readings are under the case, and a
+message on your desktop tells you when something goes wrong
+([Messages](#messages)). For switching from the keyboard, see
+[Keys and scripts](#keys-and-scripts). `omarchy plugin update` can't bring the plugin
+over: it stays at its last version.
+
+### What `install` can do
 
 | Option | Does |
 | --- | --- |
@@ -142,22 +144,18 @@ yay -S lianli-linux-git          # if you have Lian Li gear
 | `--force` | replace a unit, hook or drop-in that differs from the shipped one (after showing the diff and a backup) |
 
 Nothing you already have is overwritten without `--replace` or `--force`, and
-the backups go to `~/.cache/pc-lights/install-backup/`. The engine can also
-run from a clone: `git clone … && ./bin/lumenaire install --all` links
-both names to the clone instead (edits there go live at once).
+the backups go to `~/.cache/pc-lights/install-backup/`. The folder can be any
+clone: what you edit there goes live at once.
 
-**What it writes.** The plugin writes nothing but its bar entry in
-`~/.config/omarchy/shell.json`. The engine keeps its state in
+**A package.** `make PREFIX=/usr DESTDIR=… install` puts everything under
+`/usr/share/lumenaire`, and [packaging/PKGBUILD](packaging/PKGBUILD) makes an Arch
+package with it. Each person then runs `lumenaire install --all` once, and the
+package manager does the updates.
+
+**What it writes.** The engine keeps its state in
 `~/.config/pc-lights/` and `~/.cache/pc-lights/`, and writes lian-li-linux's
 config (`~/.config/lianli/config.json`) for you: don't edit that file by hand
 while lumenaire is in use.
-
-**Remove it** with `omarchy plugin remove io.github.nocstah.lumenaire`, then
-`systemctl --user disable --now pc-lights.service pc-lights-schedule.timer
-pc-lights-clips.timer`, and delete `~/.local/bin/lumenaire`,
-`~/.local/bin/pc-lights`, the units in
-`~/.config/systemd/user/pc-lights*`, the hook, the `lumenaire` link in each
-agent's skills folder and `~/.local/share/applications/lumenaire.desktop`. The lighting stays as it is.
 
 ## First run
 
@@ -173,8 +171,8 @@ lumenaire pick aurora          # apply it; it also becomes your day theme
 `fans.side`, `strimer.gpu`, `pump.ring`, `screen.fan1`). Fan positions are a
 guess; correct one with `lumenaire profile set fans.top <device>` or by
 editing the profile, and detect keeps your edits next time. See
-[docs/PROFILE.md](docs/PROFILE.md). The plugin shows a **Detect** button
-until a profile exists.
+[docs/PROFILE.md](docs/PROFILE.md). The app offers **Detect hardware** until
+a profile exists, and in its menu after that.
 
 Other useful commands:
 
@@ -204,7 +202,7 @@ gradient, a RAM gradient), and `screens` to put images, videos or a Universal
 Screen template on the LCDs. Screens are keyed by role (`screen.fan`,
 `screen.pump`, `screen.main`), never by serial, and media only goes to a
 screen of the shape it was made for, so a theme made on one PC works on
-another. The panel's editor sets them too (see below).
+another. The app's editor sets them too.
 
 For light that moves, add a `scene`: `"scene": {"effect": "aurora"}` runs one
 slow light through the fans, Strimers, rings and RAM in the palette's colours.
@@ -280,18 +278,27 @@ of your Omarchy theme:
   the case** does.
 - **See it before you choose it.** Rest on a variation, a moving light or an idea,
   and the case in the window wears it.
-- **Themes**: the gallery, with search, drafts, and everything a card's menu has
-  in the bar panel.
+- **Themes**: the gallery, with search and drafts. Edit, duplicate, rename, delete (and
+  undo that), try variations, or pair a theme with your desktop. A theme that doesn't
+  fit all of this PC says so on its card.
 - **The editor**: colours, variations, moving light, each part down to one strand
   of a cable, and the screens, with undo for every step and **Live on the case**
-  for the live preview.
+  for the live preview. Your changes are kept as a draft until you save.
+- **Screens**: a video or picture from the theme, your other themes, L-Connect clips or
+  your own folders, framed for the screen it goes to. The pump can take turns between
+  clips, and the 8.8" screen has its clock and stats. Your files are only read: the
+  theme keeps its own copy.
 - **Ask**: say what you want ("a rainy night in Tokyo", "calmer, less pink") and
   an agent already on your PC (Claude Code or Codex) builds it while you watch the
   case in the window. It works on a draft with Lumenaire's own tools and nothing
   else, and asks before anything reaches the case. No extra key or account; what you
   write and the theme go to that agent's maker, as ever.
-- **Automatic**: the night theme and its hours, the pairing with Omarchy, the
-  moving light of themes made from Omarchy, the wallpaper.
+- **Automatic**: the night theme and its hours, the pairing with Omarchy (or a look
+  designed by your agent), the moving light of themes made from Omarchy, the wallpaper
+  of each theme, and messages when something goes wrong.
+- **Under the case**: the lights and the screens on or off, the pump's videos, and
+  coolant, CPU, GPU, pump and fans. A change takes seconds to a few minutes, and a line
+  there says which step it is on. A failure stays until you have seen it.
 
 The app starts when you open it and ends a while after you close it: nothing
 stays behind, and no service is installed. Keys: `Ctrl K` find a theme or something
@@ -299,147 +306,36 @@ to do, `/` search, arrows and Enter, `E` edit, `D` duplicate, `N` new, `A` ask,
 `Ctrl Z` undo, `Ctrl S` save, `Esc` back, `?` for all of them.
 How it is built and kept safe: [docs/APP.md](docs/APP.md).
 
-## The plugin
+### Messages
 
-### What it does
-
-- **Themes**: a grid of your case themes, each with a preview of its screens.
-  Click one to apply it; it also becomes your day theme. Hand-made themes come
-  first, themes generated from Omarchy colour schemes follow. A small note
-  under a card says when this PC can't show all of it.
-- **New theme and editing**: ＋ New starts from one colour, your desktop's
-  colours, a copy of a theme or a random palette, then asks for a name. The
-  editor (Edit in the header, the pencil on a card, or its right-click menu)
-  sets the three theme colours and each part of the case, with a live preview
-  on the case; your changes are kept as a draft until you save.
-- **Variations**: the theme in a few related colours (its neighbours on the
-  colour wheel, its opposite, three-way, one colour, a dimmer night), from a
-  card's right-click menu or under Colours in the editor. Click through them
-  with the live preview on; Original brings back what you had. From the menu you
-  try them on a copy, so the theme itself stays as it is.
-- **Moving light**: one light for the whole case, in your theme's colours:
-  Drift, Breathe, Aurora, Ember, Rain or Sea, with a strip in the editor that plays
-  it as you choose. Or give a part its own: a still colour, a gradient, one of
-  those six, or an effect built into the device (Meteor, Tide, Runway and the
-  rest), for all fans, one group of fans, one bar of a fan or one strand of a
-  Strimer. You see only the settings that light has: its colours, how long one
-  round takes, how dark it gets, whether the case moves as one.
-- **Screens**: the editor shows the case's LCDs as a small map. Click one to
-  change what it shows: a video or picture from the theme, your other themes
-  and L-Connect clips (Library) or your own Videos and Pictures folders (My
-  files). A file of another shape opens a crop page to frame it; the engine
-  prepares it for that screen in the background (the panel says how far it
-  has got), and it shows on the case at once with the live preview. The pump
-  can take turns between several clips, the 8.8" screen switches between its
-  clock-and-stats layout and a picture or video, and each screen has its own
-  brightness. Your files are only read, never changed; the theme keeps its
-  own copy when you save.
-- **Lights and screens**: one switch for every light and one for the LCDs.
-- **Pump video**: which clip the pump screen shows and when the next one
-  comes, with Skip and Pause / Resume. Middle-click the bar icon for the next
-  pump clip.
-- **Live**: coolant, pump, the average fan speed (each group in its tooltip),
-  CPU and GPU temperature; wireless devices that are out of range and screens
-  missing from USB. Readings your PC doesn't have are hidden.
-- **Night theme**: the night theme and hours, on or off.
-- **Omarchy theme**: a row on the main page names the theme your desktop is on
-  and the case theme that goes with it. Its page pairs the two, hands the design
-  to your agent, adds a look of yours to the Omarchy theme, or goes back to
-  automatic. It also gives every look made from a theme's colours a moving
-  light, or none. "Use with …" in a card's right-click menu pairs that card.
-- **Wallpaper**: with the Motion Wallpaper plugin, each theme keeps its own
-  desktop wallpaper settings: animated or still, holding still while you type
-  or move the mouse, how soon it moves again, and whether it freezes or shows
-  the still image meanwhile. A row on the main page switches it for the theme
-  the desktop follows and opens its page; Wallpaper… in a card's right-click
-  menu opens any theme's. Changes apply at once.
-- **Honest progress**: an apply takes seconds to a few minutes. The bar shows
-  "…" while it runs, the panel says which step it is on and for how long, and
-  a failure stays red until you have seen it.
-
-### Bar widget and panel
-
-The bar shows a lightbulb (crossed out while the lights are off), a small dot
-in the active theme's lead colour, and a reading (coolant when you have a
-pump, else CPU temperature). The reading turns red at your coolant warning,
-or when the CPU or GPU reaches the heat-alert threshold.
-
-| Input | Does |
-| --- | --- |
-| Left click | Open or close the panel |
-| Right click | Open or close the panel (or toggle every light, see `rightClick`) |
-| Middle click | Next pump clip |
-| Tab (in the panel) | Move to the neighbouring bar panel |
-| Arrows, Enter | Move through the theme grid and apply |
-| e, n, o | Edit the theme under the cursor (or the active one), start a new theme, open the Omarchy theme's page |
-| Menu key | The card menu: Edit, Wallpaper, Use with (the Omarchy theme), Duplicate, Rename, Delete |
-| Escape | Close a menu or confirm, then the panel |
-
-In the editor, j/k walk every row (the screens on the case map too) and Enter
-opens one; a screen's page, its picker, its crop page, the wallpaper page and
-the Omarchy theme's page have their own keys (DESIGN.md, "Keyboard").
-
-**How changes run.** Each change is started as its own short-lived systemd user
-unit (`lumenaire --detach …`) and the panel follows it through
-`lumenaire status --json`. Closing the panel, restarting the shell or
-reloading the plugin never interrupts an apply. Clicking several themes in a
-row is fine: the last pick wins, the others are dropped before they start.
-
-Two picks ask first: re-applying the active theme, and picking a day theme
-while the night theme is running (it overrides the night theme until the next
-boundary). Lights, screens and the schedule wait while an apply holds the
-engine's lock; theme picks queue.
-
-With the lights off, a pick is saved and applies when the lights come back on.
-The LCDs keep showing the previous theme's media until then, and the panel says
-so.
-
-### Settings
-
-Set them with `omarchy bar set io.github.nocstah.lumenaire <key> <value>`,
-adding `--json` for numbers and booleans.
-
-| Key | Default | What |
-| --- | --- | --- |
-| `show` | `auto` | Bar readout: `auto` (coolant with a pump, else CPU), `coolant`, `pump`, `both` or `none`. |
-| `coolantWarn` | `40` | The readout turns red at or above this coolant temperature (°C). |
-| `showGpu` | `true` | Show GPU temperature in the panel; reads the GPU sensor only while the panel is open. |
-| `rightClick` | `panel` | `lights` makes right click toggle every light instead. |
-| `showDot` | `true` | The small dot under the icon in the case theme's lead colour. |
-
-Example: `omarchy bar set io.github.nocstah.lumenaire show both`.
-
-### Scripting
-
-The service answers on the `lumenaire` IPC target:
+With the window closed, Lumenaire says on your desktop when something goes wrong: a
+change that didn't go through (at night, at login, or with a new Omarchy theme), a
+Lian Li daemon that stopped, a screen whose video won't start again, and hot coolant.
+Click the message to open the app. **Automatic**, *When something goes wrong*,
+switches it off and sets from how many degrees coolant is hot; so does the command:
 
 ```bash
-omarchy-shell lumenaire status | jq     # theme, lights, engine, daemon, pump, coolant, …
-omarchy-shell lumenaire pick hellfire   # "queued" or "error: …"
-omarchy-shell lumenaire lights toggle   # on, off or toggle
-omarchy-shell lumenaire screens off
-omarchy-shell lumenaire skip            # next clip: "queued" or "busy"
-omarchy-shell lumenaire pause           # pause / resume the clip rotation
-omarchy-shell lumenaire refresh
-omarchy-shell shell toggle io.github.nocstah.lumenaire   # open the panel
+lumenaire notices              # on or off, and the limit
+lumenaire notices off
+lumenaire notices coolant 40   # 30 to 60 °C, or off; 45 by itself
 ```
 
-A keybinding for the panel, if you want one, goes in `~/.config/hypr/bindings.lua`
-(check first that the combination is free):
+## Keys and scripts
+
+Every change is an engine command, so a key can have any of them. In
+`~/.config/hypr/bindings.lua` (check first that the combination is free):
 
 ```lua
-o.bind("SUPER + ALT + L", "Case lights", "omarchy-shell shell toggle io.github.nocstah.lumenaire")
+o.bind("SUPER + SHIFT + ALT + L", "Lumenaire", "lumenaire app")
+o.bind("SUPER + SHIFT + ALT + K", "Case lights on or off", "lumenaire toggle lights")
+o.bind("SUPER + SHIFT + ALT + J", "Next pump video", "lumenaire clips next --nowait")
 ```
 
-The plugin needs the engine with its JSON interface (`status --json`,
-`themes --json`, `sensors --json`, `--detach`). It uses
-`~/.local/bin/lumenaire`, then `~/.local/bin/pc-lights`, then the copy in its
-own folder. An older engine shows "Lumenaire needs an engine with status
---json" and keeps
-the live readings working.
-
-If an update leaves old controls visible, close the panel and run
-`omarchy restart shell` on an unlocked desktop.
+`toggle` takes `lights`, `screens` or `all`. A change that fails under a key is told
+in a message, as above. For a bar or a script of your own, `lumenaire status --json`
+gives everything the app shows about the case in about 20 ms, and
+`lumenaire --detach pick hellfire` queues a change without waiting for it
+([docs/ENGINE.md](docs/ENGINE.md), "The JSON interface").
 
 ## Workarounds
 
@@ -453,10 +349,6 @@ If an update leaves old controls visible, close the panel and run
   (September 2026). If you set up a patched daemon for them, remove its
   drop-in: it keeps the old daemon running after every upgrade. See
   [workarounds/lianli/README-fixed-daemon.md](workarounds/lianli/README-fixed-daemon.md).
-
-**Known issue (not this plugin's):** writing into `~/.config/omarchy/plugins`
-while the screen is locked makes the shell abort (Omarchy #8647). Install and
-update plugins on an unlocked desktop.
 
 ## Documentation
 
@@ -477,26 +369,16 @@ Changing the code with an agent? [AGENTS.md](AGENTS.md) has the layout, the
 hard rules and what each test suite covers.
 
 ```bash
-omarchy plugin validate .
-python tests/render.py                 # offscreen renders into .impeccable/review/
+make app-test                          # the app: types, state, its server
+make dev                               # the app from this folder, on http://127.0.0.1:5192/lumenaire
 tests/engine-contract.sh               # engine contract, against a fixture $HOME
 tests/golden/run.sh                    # render output byte for byte against captured goldens
-make app-test                          # the app: types, state, its server
 ```
 
-`tests/render.py` draws every fixture in `tests/fixtures/` at 468 and 360 px on
-a light and a dark palette through `tests/FakeService.qml`; it never touches
-the daemon or the engine. `tests/engine-contract.sh` runs the real engine
+`tests/engine-contract.sh` runs the real engine
 against a scratch `$HOME` with its hardware calls stubbed out. Every engine
 command honours `HOME`, so `HOME=$(mktemp -d) bin/lumenaire install
 --dry-run --all` shows a fresh install without touching yours.
-
-For a local install of the plugin, copy the working tree into a real directory
-(the plugin folder may not contain symlinks):
-
-```bash
-rsync -a --delete --exclude .git --exclude app/web/node_modules ./ ~/.config/omarchy/plugins/io.github.nocstah.lumenaire/
-```
 
 ## License
 

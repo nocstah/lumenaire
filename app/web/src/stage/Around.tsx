@@ -6,7 +6,7 @@ import { app, useApp, type App } from '../core/app'
 import { alike } from '../core/store'
 import type { Json, Notice } from '../core/types'
 import { Button, CopyButton, cx, IconButton, Menu, Roll, Switch, Tip, type MenuItem } from '../ui/kit'
-import { lightOnly } from '../views/Gallery'
+import { fitOf, lightOnly } from '../views/Gallery'
 import { useSaving } from '../views/Saving'
 
 /** What can be done with a saved theme, beside putting it on: the same list on its card and above the drawing. */
@@ -24,6 +24,14 @@ export function themeMenu(a: App, name: string): MenuItem[] {
     { key: 'delete', label: 'Delete…', icon: Trash, danger: true, run: () => a.ui.askDelete(name) },
   ]
 }
+/** Which parts hold still while the rest moves, and why (the engine's lights_scene). */
+const stillness = (a: App): { word: string; line: string; tip: string } => Light.caseNow(a.engine.status?.lights_scene, (r: string) => a.roles.find((x) => x.role === r)?.label ?? Format.roleName(r))
+/** The line under the theme's name, and more about it for whoever rests on it. */
+const about = (a: App): { line: string; tip: string } => {
+  const n = a.ui.selected, line = stateLine(a), still = stillness(a), fit = fitOf(a.engine.byName[n])
+  if (n === a.activeTheme && a.engine.themeState(n) === 'active' && !a.engine.daemonDown && a.engine.power('lights') !== 'off' && still.line) return { line: `${line}. ${still.line}`, tip: still.tip }
+  return n !== a.activeTheme && fit ? { line: `${line}. ${fit.text}.`, tip: fit.tip } : { line, tip: String(a.engine.byName[n]?.about ?? '').split(/(?<=[.!?])\s/)[0] }
+}
 const stateLine = (a: App): string => {
   const s = a.engine.status, n = a.ui.selected, st = a.engine.themeState(n), sc = s?.schedule
   if (!s) return ''
@@ -35,7 +43,7 @@ const stateLine = (a: App): string => {
     if (a.engine.daemonDown) return 'On the case, as far as Lumenaire knows'
     const l = a.engine.power('lights'), scr = a.engine.power('screens')
     if (l === 'off') return scr === 'on' && a.hasScreens ? 'The lights are off, the screens are on' : 'The case is dark'
-    const now = Light.caseNow(s.lights_scene, (r: string) => a.roles.find((x) => x.role === r)?.label ?? Format.roleName(r))
+    const now = stillness(a)
     const why = s.omarchy?.paired && s.omarchy.current && s.omarchy.maps_to === n ? `paired with ${Format.themeName(s.omarchy.current)}`
       : sc?.enabled && sc.period === 'night' && n === sc.night_theme ? `for the night, until ${Format.clock(sc.next_boundary)}` : ''
     return ['On the case', why, now.word && `${now.word.toLowerCase()} light`].filter(Boolean).join(', ')
@@ -46,20 +54,20 @@ const stateLine = (a: App): string => {
   return t?.auto ? 'Made from your Omarchy theme' : a.hasScreens && lightOnly(t) ? 'Lights only: the screens stay as they are' : t?.moving ? `${Light.title(t.moving)}, a moving light` : 'Not on the case'
 }
 
-/** The engine's word on the live view, for a window instead of a small panel. */
-const LIVE: Record<string, string> = { On: 'Click a part to change it', Live: 'Live on the case, not saved yet', 'Stopped when the panel closed': 'Stopped when the window closed' }
+/** The engine's word on the live view, where the window has more room for it. */
+const LIVE: Record<string, string> = { On: 'Click a part to change it', Live: 'Live on the case, not saved yet' }
 
 export function StageHead() {
   const v = useApp((a) => {
     const n = a.ui.selected, e = a.engine, st = e.themeState(n), open = a.editor.open
-    return { page: a.ui.page, fresh: a.ui.newName, name: n, open, idea: a.ui.trying?.palette ? a.ui.trying.title : '', line: open || a.ui.page === 'new' ? '' : stateLine(a), st, known: !!e.byName[n], draft: a.editor.name, block: a.editor.blockOf(n), waiting: a.editor.waiting(n), power: e.canChange('lights') && !e.opBusy('lights') }
+    return { page: a.ui.page, fresh: a.ui.newName, name: n, open, idea: a.ui.trying?.palette ? a.ui.trying.title : '', ...(open || a.ui.page === 'new' ? { line: '', tip: '' } : about(a)), st, known: !!e.byName[n], draft: a.editor.name, block: a.editor.blockOf(n), waiting: a.editor.waiting(n), power: e.canChange('lights') && !e.opBusy('lights') }
   }, alike)
   if (v.page === 'new') return <header className="stage-head"><div><h1>{v.fresh || 'A new theme'}</h1><p>The case as it will look</p></div></header>
   if (v.open) return <EditingHead name={v.draft} />
   const on = v.st === 'active', wait = v.st === 'applying' || v.st === 'queued'
   return (
     <header className="stage-head">
-      <div><h1>{v.idea || (v.name ? Format.themeName(v.name) : '\u00a0')}</h1><p>{v.idea ? 'One way it could look. Click to ask for it.' : v.line}</p></div>
+      <div><h1>{v.idea || (v.name ? Format.themeName(v.name) : '\u00a0')}</h1><Tip text={v.idea ? '' : v.tip}><p>{v.idea ? 'One way it could look. Click to ask for it.' : v.line}</p></Tip></div>
       {v.known && (
         <div className={cx('stage-acts', !!v.idea && 'away')} inert={!!v.idea}>
           {v.st === 'saved' && !v.waiting ? <Button kind="primary" disabled={!v.power} onClick={() => void app.power('lights', true)}>Turn on the lights</Button>
@@ -133,19 +141,20 @@ function Now() {
 function Power({ kind }: { kind: 'lights' | 'screens' }) {
   const v = useApp((a) => {
     const e = a.engine, on = e.power(kind) === 'on', busy = e.opBusy(kind), can = e.canChange(kind)
-    return { show: kind === 'lights' || a.hasScreens, on, busy, can, text: !can ? 'Waiting…' : busy ? (on ? 'Turning on…' : 'Turning off…') : on ? 'On' : 'Off', tip: !can ? e.waitReason : '' }
+    return { show: kind === 'lights' || a.hasScreens, on, busy, can, text: !can ? 'Waiting…' : busy ? (on ? 'Turning on…' : 'Turning off…') : on ? 'On' : 'Off', tip: !can ? e.waitReason : kind === 'lights' && on && warns(a.readings.alert?.cpu) ? 'Off, they stay dark in the heat too: the heat warning goes off with them' : '' }
   }, alike)
   if (!v.show) return null
   const name = kind === 'lights' ? 'Lights' : 'Screens'
   return <Tip text={v.tip}><label className="power"><Switch on={v.on} busy={v.busy} disabled={!v.can || v.busy} label={name} onChange={(on) => void app.power(kind, on)} /><span><strong>{name}</strong><small>{v.text}</small></span></label></Tip>
 }
-const WARM = 40
+/** The Lian Li daemon colours its lights in the theme's warning colour from here on. */
+const warns = (al: Json) => (al && al.enabled !== false && Number(al.threshold) > 0 ? `From ${Number(al.threshold)} °C the Lian Li lights change to the heat warning` : '')
 function Values() {
   const list = useApp((a) => {
-    const r = a.readings, al = r.alert, out: { name: string; text: string; tip: string; state?: string }[] = [], old = r.coolantAge !== null && r.coolantAge > 15
-    if (r.coolant !== null) out.push({ name: 'Coolant', text: Format.tempC(r.coolant, 1), state: old ? 'old' : r.coolant >= WARM ? 'hot' : '', tip: old ? `No fresh reading for ${Format.mmss(r.coolantAge)}` : r.coolant >= WARM ? `At or over ${WARM} °C, which is warm for a loop` : 'Coolant temperature' })
-    if (r.cpu !== null) out.push({ name: 'CPU', text: Format.tempC(r.cpu, 0), state: Format.overAlert(r.cpu, al?.cpu) ? 'hot' : '', tip: 'CPU temperature' })
-    if (r.gpu !== null) out.push({ name: 'GPU', text: Format.tempC(r.gpu, 0), state: Format.overAlert(r.gpu, al?.gpu) ? 'hot' : '', tip: ['GPU temperature', r.gpuLoad !== null && `${Math.round(r.gpuLoad)} % load`, r.gpuWatts !== null && `${Math.round(r.gpuWatts)} W`].filter(Boolean).join('\n') })
+    const r = a.readings, al = a.engine.power('lights') === 'off' ? null : r.alert, warm = a.coolantLimit, hot = warm !== null && r.coolant !== null && r.coolant >= warm, out: { name: string; text: string; tip: string; state?: string }[] = [], old = r.coolantAge !== null && r.coolantAge > 15
+    if (r.coolant !== null) out.push({ name: 'Coolant', text: Format.tempC(r.coolant, 1), state: old ? 'old' : hot ? 'hot' : '', tip: old ? `No fresh reading for ${Format.mmss(r.coolantAge)}` : hot ? `Coolant, over your limit of ${warm} °C` : ['Coolant temperature', warm !== null && `Hot from ${warm} °C, which you can change under Automatic`].filter(Boolean).join('\n') })
+    if (r.cpu !== null) out.push({ name: 'CPU', text: Format.tempC(r.cpu, 0), state: Format.overAlert(r.cpu, al?.cpu) ? 'hot' : '', tip: ['CPU temperature', warns(al?.cpu)].filter(Boolean).join('\n') })
+    if (r.gpu !== null) out.push({ name: 'GPU', text: Format.tempC(r.gpu, 0), state: Format.overAlert(r.gpu, al?.gpu) ? 'hot' : '', tip: ['GPU temperature', r.gpuLoad !== null && `${Math.round(r.gpuLoad)} % load`, r.gpuWatts !== null && `${Math.round(r.gpuWatts)} W`, warns(al?.gpu)].filter(Boolean).join('\n') })
     if (r.pumpRpm !== null) out.push({ name: 'Pump', text: Format.group(r.pumpRpm), tip: `Pump speed, ${Format.rpm(r.pumpRpm)}` })
     const fans = r.fans, avg = Format.fanAverage(fans)
     if (avg !== null) out.push({ name: 'Fans', text: Format.group(avg), tip: `Average speed, in turns a minute\n${fans.map((f) => `${f.label}: ${f.rpms.map((n) => Format.group(n)).join(', ')}`).join('\n')}` })

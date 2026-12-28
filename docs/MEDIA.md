@@ -3,7 +3,7 @@
 `lumenaire media` finds pictures and videos for the LCD screens, reads what
 they are, shows a frame to crop on, and prepares a copy that fits a screen
 exactly. The theme editor (`lumenaire theme screens`, `theme media ...`, see
-[THEMES.md](THEMES.md)) and the plugin's Screen page are built on it. The code
+[THEMES.md](THEMES.md)) and the app's page for a screen are built on it. The code
 is `lib/pc-lights/media.sh` and its jq half `lib/pc-lights/media.jq`.
 
 Nothing here writes next to a source file, changes one, or talks to the
@@ -353,7 +353,7 @@ marks what isn't in it `pending`. Then it writes the page it answered first,
 then the rest, to `index.want` and starts the indexer unit
 (`lumenaire-media-index`, one per user, CPUQuota 25 %). The indexer probes
 and thumbnails in that order, adds 25 files at a time to the index and
-touches `index.stamp` (the plugin watches it and lists the page again). It
+touches `index.stamp` (the app watches it and lists the page again). It
 stops when nothing wanted is left, then compacts the index (one record per
 path, gone files dropped).
 

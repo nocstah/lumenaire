@@ -1,5 +1,0 @@
-{
-  "description": "Editor: the moving light of the whole case, None chosen; keyboard on the choices.",
-  "base": "editor-role-override",
-  "ui": {"page": "editor", "editor": {"cursor": "scene"}}
-}

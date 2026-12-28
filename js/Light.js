@@ -1,6 +1,6 @@
 .pragma library
 .import "JsonPatch.js" as JsonPatch
-// What the panel says and writes about a light (contract v1.6, `theme get
+// What the app says and writes about a light (contract v1.6, `theme get
 // --json`: roles[].light, groups[].light and scene). The engine decides what a
 // part shows, which kinds of light it can take and their limits; these only
 // word it, lay unsaved edits over it, and turn an edit into a patch.
@@ -437,7 +437,7 @@ function sceneOffsets(scene, all) {
 }
 
 // What the engine had to say about a change of kind ("theme light" notes), in
-// the panel's words. "" when the panel shows it already: a moving light's
+// the app's words. "" when the app shows it already: a moving light's
 // followers stand in sceneLine. `label`: a role or group as the Parts list has it.
 const BESIDE = "a fan can't mix a built-in light with a moving one or a gradient."
 function noteText(note, where, label) {

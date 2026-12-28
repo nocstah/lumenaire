@@ -7,7 +7,7 @@
 # nul_jq, ...) live in bin/pc-lights.
 #
 # Owner: WP8 (distribution)
-# Public: install_cmd
+# Public: install_cmd update_cmd uninstall_cmd
 # The whole engine is checked from bin/pc-lights; checked alone, a module
 # can't see the globals it shares with the core, hence the disables.
 # shellcheck shell=bash disable=SC2034,SC2153,SC2154
@@ -16,8 +16,9 @@
 # lumenaire install [--dry-run] [--units] [--hook] [--examples] [--agents] [--app]
 #                   [--workarounds] [--desktop] [--replace] [--force] [--all]
 #
-# Puts this checkout (the folder bin/ and lib/ sit in: the plugin folder, or a
-# clone) to work for the current user:
+# Puts this copy (the folder bin/ and lib/ sit in: a clone, usually
+# ~/.local/share/lumenaire, or a package's /usr/share/lumenaire) to work for the
+# current user:
 #   always         check the requirements, then link ~/.local/bin/lumenaire and
 #                  its old name ~/.local/bin/pc-lights (the units and the hook
 #                  call that one) to bin/lumenaire, and pcl-heavy and
@@ -50,6 +51,18 @@
 # workarounds/lianli/README-fixed-daemon.md), never restarts lianli-daemon and
 # never changes the lighting.
 #
+# lumenaire update             a clone: pull, then install again what was installed.
+#                              A unit, hook or entry nobody changed is replaced by the
+#                              new one; one that was changed is kept, and shown
+# lumenaire uninstall [--dry-run]
+#                              everything install put in place, and nothing else: a
+#                              file that was changed goes to install-backup/, links
+#                              that lead elsewhere stay. Themes and settings stay, the
+#                              lighting stays as it is
+#
+# Until December 2026 Lumenaire was a plugin of the Omarchy bar, with the engine in
+# the plugin's folder. Links into that folder are ours and are moved without --replace.
+#
 # Paths are always under $HOME (like the rest of the engine; XDG_CONFIG_HOME is
 # not used), so HOME=<scratch> installs into a scratch tree. systemctl is only
 # called when HOME is the user's login home: a scratch HOME never reaches the
@@ -79,9 +92,14 @@ INSTALL_START_NOW=(motion-wallpaper-monitors.service)
 INSTALL_SKILL_DIRS=(.claude:.claude/skills .codex:.codex/skills .pi/agent:.pi/agent/skills
   .gemini:.gemini/config/skills .hermes:.hermes/skills)
 
+# The bar plugin the app took the place of.
+INSTALL_OLD_PLUGIN=.config/omarchy/plugins/io.github.nocstah.lumenaire
+
 # Per run: dry run, overwrite switches, and what happened (for the summary).
 INST_DRY='' INST_REPLACE='' INST_FORCE='' INST_ROOT='' INST_CHANGES=0 INST_HELD=0 INST_MISSING=0
 INST_RELOAD='' INST_DROPIN='' INST_ENABLE=()
+# Files as an earlier version shipped them, one path a line (update_cmd): those are replaced without --force.
+INST_OURS=${PCL_INST_OURS:-}
 
 inst_say() { printf '  %-9s %s\n' "$1" "$2"; }
 inst_head() { printf '\n%s\n' "$1"; }
@@ -146,11 +164,10 @@ inst_requirements() {
   inst_need required python3 python
   inst_need required flock util-linux
   inst_need required systemd-run systemd
-  inst_head "requirements (screen editing, theme previews, auto-themes, the plugin)"
+  inst_head "requirements (screen editing, theme previews, auto-themes)"
   inst_need media ffmpeg "ffmpeg; screen editing needs ffmpeg and ImageMagick"
   inst_need media ffprobe ffmpeg
   inst_need media magick imagemagick
-  inst_need plugin inotifywait inotify-tools
   inst_need optional nvidia-smi "nvidia-utils; only for an NVIDIA GPU temperature"
 
   inst_head "backend: lian-li-linux (Lian Li fans, Strimers, pumps, LCDs)"
@@ -204,7 +221,7 @@ inst_link() {
   fi
   if [[ -e $dest || -L $dest ]]; then
     if [[ -L $dest ]]; then what="a link to $(readlink "$dest")"; elif [[ -d $dest ]]; then what='a folder'; fi
-    if [[ -z $INST_REPLACE ]]; then
+    if [[ -z $INST_REPLACE ]] && ! inst_from_plugin "$dest"; then
       INST_HELD=$((INST_HELD + 1))
       inst_say "held" "$(inst_tilde "$dest") exists ($what); --replace swaps it for a link to $src"
       return 0
@@ -228,6 +245,9 @@ inst_link() {
   tmp=$(dirname "$dest")/.$name.pcl-install.$$
   inst_do "link $(inst_tilde "$dest") -> $src" inst_swap_link "$src" "$tmp" "$dest"
 }
+
+# A link into the bar plugin's folder: Lumenaire's own, from before it was an app.
+inst_from_plugin() { [[ -L $1 && $(readlink "$1") == "$HOME/$INSTALL_OLD_PLUGIN"/* ]]; }
 
 inst_swap_link() {   # <src> <tmp> <dest>: ln -s to a temp name, then one rename
   mkdir -p "$(dirname "$3")" && ln -sfn "$1" "$2" && mv -Tf "$2" "$3"
@@ -259,7 +279,7 @@ inst_file() {
   if [[ -e $dest ]]; then
     inst_say "differs" "$(inst_tilde "$dest") (- installed, + shipped):"
     diff -u --label installed --label shipped "$dest" "$src" | sed 's/^/            /' || true
-    if [[ -z $INST_FORCE ]]; then
+    if [[ -z $INST_FORCE && $'\n'"$INST_OURS"$'\n' != *$'\n'"$dest"$'\n'* ]]; then
       INST_HELD=$((INST_HELD + 1))
       inst_say "held" "$(inst_tilde "$dest") kept; --force replaces it"
       return 1
@@ -367,7 +387,7 @@ inst_examples() {
 }
 
 # The agent skill: every harness reads the same file, from this checkout, so an
-# update of the plugin updates what the agents know. A skill of the user's own
+# update of Lumenaire updates what the agents know. A skill of the user's own
 # by that name stays without --replace, like anything else in the way.
 inst_agents() {
   local src=$INST_ROOT/agents/skills/lumenaire d own dest
@@ -391,6 +411,9 @@ inst_app() {
   local data=$HOME/.local/share
   inst_head "app"
   [[ -f $INST_ROOT/app/dist/index.html ]] || die "install: the app is not built (make app)"
+  if [[ $INST_ROOT == /usr/share/* && -f /usr/share/applications/lumenaire.desktop ]]; then
+    inst_say "ok" "the package put it in the launcher"; return 0
+  fi
   inst_file "$INST_ROOT/app/lumenaire.desktop" "$data/applications/lumenaire.desktop" || true
   inst_file "$INST_ROOT/app/dist/icon.svg" "$data/icons/hicolor/scalable/apps/lumenaire.svg" || true
 }
@@ -428,6 +451,8 @@ inst_desktop() {
     '              os.getenv("HOME") .. "/.local/bin/motion-wallpaper-theme toggle")'
 }
 
+inst_wake_conf() { sed "s|@WAKE_BIN@|%h/.local/bin/lianli-wake-fan-lcds|" "$INST_ROOT/workarounds/lianli/wake-fan-lcds.conf.in"; }
+
 # The TL fan LCD wake (see workarounds/lianli/wake-fan-lcds): only for a
 # profile with TL fan LCDs, and only the ExecStartPre drop-in plus the script.
 # It takes effect at the next lianli-daemon start; nothing is restarted here.
@@ -445,7 +470,7 @@ inst_workarounds() {
     inst_say "note" "lianli.wake_fan_lcds: $n TL fan LCD(s); after a shutdown their receivers keep them off USB"
     command -v uv >/dev/null 2>&1 || inst_say "missing" "uv (the wake script runs with uv run --script; package uv)"
     inst_link "$INST_ROOT/workarounds/lianli/wake-fan-lcds" "$wake"
-    sed "s|@WAKE_BIN@|%h/.local/bin/lianli-wake-fan-lcds|" "$INST_ROOT/workarounds/lianli/wake-fan-lcds.conf.in" >"$conf"
+    inst_wake_conf >"$conf"
     if inst_file "$conf" "$dropin/wake-fan-lcds.conf"; then INST_RELOAD=1 INST_DROPIN=1; fi
   fi
   if [[ $(jq -r '.workarounds["lianli.fixed_binary"].present // false' "$prof" 2>/dev/null) == true ]]; then
@@ -493,6 +518,9 @@ install_cmd() {
   inst_head "summary"
   if [[ -n $INST_DRY ]]; then inst_say "dry run" "$INST_CHANGES change(s) would be made"
   else inst_say "done" "$INST_CHANGES change(s)"; fi
+  if [[ -e $HOME/$INSTALL_OLD_PLUGIN && $INST_ROOT != "$(readlink -f "$HOME/$INSTALL_OLD_PLUGIN")" ]]; then
+    inst_say "next" "the app has taken the bar plugin's place; take it out with: omarchy plugin remove ${INSTALL_OLD_PLUGIN##*/}"
+  fi
   (( INST_HELD )) && inst_say "held" "$INST_HELD item(s) left as they are (see above: --replace for links, --force for files)"
   (( INST_MISSING )) && inst_say "missing" "$INST_MISSING required tool(s)"
   if [[ ! -f $STATE_DIR/profile.json ]]; then
@@ -503,4 +531,113 @@ install_cmd() {
   fi
   (( INST_HELD || INST_MISSING )) && exit 1
   exit 0
+}
+
+# ---- update, uninstall ---------------------------------------------------------
+# inst_shipped: "<file in this copy>\t<where install puts it>" for every file (not
+# link) of ours, so that update and uninstall know them all.
+inst_shipped() {
+  local u unitdir=$HOME/.config/systemd/user hooks=$HOME/.config/omarchy/hooks/theme-set.d share=$HOME/.local/share
+  for u in "${INSTALL_UNITS[@]}" "${INSTALL_FEEDS_UNITS[@]}" "${INSTALL_DESKTOP_UNITS[@]}"; do
+    printf '%s\t%s\n' "$INST_ROOT/systemd/$u" "$unitdir/$u"
+  done
+  for u in pc-lights motion-wallpaper-theme; do printf '%s\t%s\n' "$INST_ROOT/hooks/omarchy/theme-set.d/$u" "$hooks/$u"; done
+  printf '%s\t%s\n' "$INST_ROOT/app/lumenaire.desktop" "$share/applications/lumenaire.desktop" \
+    "$INST_ROOT/app/dist/icon.svg" "$share/icons/hicolor/scalable/apps/lumenaire.svg"
+  # The workaround's drop-in, only beside its link: without that the script it starts is somebody else's.
+  if [[ -L $HOME/.local/bin/lianli-wake-fan-lcds ]]; then
+    inst_wake_conf >"$TMP/wake.conf"
+    printf '%s\t%s\n' "$TMP/wake.conf" "$HOME/.config/systemd/user/lianli-daemon.service.d/wake-fan-lcds.conf"
+  fi
+}
+
+# inst_links: every link install may have made.
+inst_links() {
+  local d
+  for d in lumenaire pc-lights pcl-heavy pc-lights-feeds motion-wallpaper-theme lianli-wake-fan-lcds; do echo "$HOME/.local/bin/$d"; done
+  echo "$HOME/.agents/skills/lumenaire"
+  for d in "${INSTALL_SKILL_DIRS[@]}"; do echo "$HOME/${d#*:}/lumenaire"; done
+}
+
+# inst_parts: the options that put in place what is there now.
+inst_parts() {
+  [[ -e $HOME/.config/systemd/user/pc-lights.service ]] && echo --units
+  [[ -e $HOME/.config/omarchy/hooks/theme-set.d/pc-lights ]] && echo --hook
+  [[ -L $HOME/.agents/skills/lumenaire ]] && echo --agents
+  [[ -e $HOME/.local/share/applications/lumenaire.desktop ]] && echo --app
+  [[ -L $HOME/.local/bin/motion-wallpaper-theme ]] && echo --desktop
+  [[ -L $HOME/.local/bin/lianli-wake-fan-lcds ]] && echo --workarounds
+  return 0
+}
+
+update_cmd() {
+  local src dest unchanged='' before parts
+  (( $# == 0 )) || { echo "pc-lights: usage: pc-lights update" >&2; exit 2; }
+  INST_ROOT=$(readlink -f "$PCL_LIB/../..")
+  if [[ ! -e $INST_ROOT/.git ]]; then
+    die "update: $INST_ROOT is not a git clone; it is updated the way it was installed (a package: omarchy update)"
+  fi
+  command -v git >/dev/null 2>&1 || die "update: git is missing"
+  [[ -z $(git -C "$INST_ROOT" status --porcelain 2>/dev/null) ]] ||
+    die "update: there are changes of your own in $INST_ROOT (git status shows them); commit or undo them first"
+  inst_engine_idle || die "update: a pc-lights run is busy or queued; try again when it is idle"
+  while IFS=$'\t' read -r src dest; do
+    if [[ -f $dest ]] && cmp -s "$src" "$dest"; then unchanged+=$dest$'\n'; fi
+  done < <(inst_shipped)
+  mapfile -t parts < <(inst_parts)
+  before=$(git -C "$INST_ROOT" rev-parse HEAD)
+  git -C "$INST_ROOT" pull --ff-only --quiet || die "update: git pull failed (see above); nothing has changed"
+  if [[ $(git -C "$INST_ROOT" rev-parse HEAD) == "$before" ]]; then echo "lumenaire is up to date"; return 0; fi
+  git -C "$INST_ROOT" log --oneline --no-decorate "$before..HEAD" | sed 's/^/  /'
+  # The new version installs itself: this one's functions are of the old one.
+  rm -rf "$TMP"; trap - EXIT
+  PCL_INST_OURS=$unchanged exec "$INST_ROOT/bin/lumenaire" install "${parts[@]}"
+}
+
+inst_gone() { rm -f "$1"; }   # <path>: a link, or a file that is the shipped one
+
+uninstall_cmd() {
+  local a src dest bak u on=() real
+  for a in "$@"; do
+    case $a in
+      --dry-run) INST_DRY=1 ;;
+      *) echo "pc-lights: usage: pc-lights uninstall [--dry-run]" >&2; exit 2 ;;
+    esac
+  done
+  INST_ROOT=$(readlink -f "$PCL_LIB/../..")
+  inst_engine_idle || die "uninstall: a pc-lights run is busy or queued; try again when it is idle"
+  echo "lumenaire uninstall, of $INST_ROOT${INST_DRY:+ (dry run: nothing is changed)}"
+
+  inst_head "stop"
+  if [[ -z $INST_DRY ]]; then python3 "$INST_ROOT/app/open.py" --stop || true; fi
+  for u in "${INSTALL_UNITS[@]}" "${INSTALL_FEEDS_UNITS[@]}" "${INSTALL_DESKTOP_UNITS[@]}"; do
+    if [[ -e $HOME/.config/systemd/user/$u ]]; then on+=("$u"); fi
+  done
+  if (( ${#on[@]} )); then inst_systemctl disable --now "${on[@]}" || true; else inst_say "ok" "no units of ours"; fi
+
+  inst_head "files"
+  while IFS=$'\t' read -r src dest; do
+    [[ -e $dest || -L $dest ]] || continue
+    if [[ -f $dest ]] && cmp -s "$src" "$dest"; then
+      inst_do "remove $(inst_tilde "$dest")" inst_gone "$dest"
+    else
+      bak=$CACHE/install-backup/$(basename "$dest").uninstalled
+      while [[ -e $bak ]]; do bak+=.old; done
+      inst_do "move $(inst_tilde "$dest"), which was changed, to $(inst_tilde "$bak")" inst_move "$dest" "$bak"
+    fi
+  done < <(inst_shipped)
+  while IFS= read -r dest; do
+    [[ -L $dest ]] || continue
+    real=$(readlink -f "$dest" || true)
+    if [[ $real == "$INST_ROOT"/* ]]; then inst_do "remove the link $(inst_tilde "$dest")" inst_gone "$dest"
+    else inst_say "kept" "$(inst_tilde "$dest") (it leads to $(readlink "$dest"))"; fi
+  done < <(inst_links)
+  if (( INST_CHANGES )); then inst_systemctl daemon-reload || true; fi
+
+  inst_head "summary"
+  if [[ -n $INST_DRY ]]; then inst_say "dry run" "$INST_CHANGES change(s) would be made"
+  else inst_say "done" "$INST_CHANGES change(s); the lighting stays as it is"; fi
+  inst_say "kept" "your themes and settings: ~/.config/pc-lights (and ~/.cache/pc-lights)"
+  if [[ $INST_ROOT == /usr/* ]]; then inst_say "next" "remove the package to remove the app itself"
+  else inst_say "next" "the app itself is the folder $(inst_tilde "$INST_ROOT"); delete it when you want it gone"; fi
 }

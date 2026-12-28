@@ -1,10 +1,12 @@
 [Desktop Entry]
+Version=1.0
 Type=Application
 Name=Lumenaire
 Comment=The lights and screens in your PC case
-Exec=sh -c "exec \\"\\$HOME/.local/bin/lumenaire\\" app"
+Exec=sh -c "PATH=\\"\\$HOME/.local/bin:\\$PATH\\" exec lumenaire app"
 Icon=lumenaire
 Terminal=false
 Categories=Settings;HardwareSettings;
-Keywords=rgb;lights;case;fans;theme;lcd;
-StartupNotify=false
+Keywords=rgb;lights;case;fans;theme;lcd;pump;
+StartupNotify=true
+StartupWMClass=chrome-127.0.0.1__lumenaire-Default

@@ -184,7 +184,7 @@ eq('let every part follow: only what stands in the way', L.followOps(theme, { co
 eq('a group with a part out of reach keeps its light', L.followOps(theme, { covers: [], own: ['pump.ring'] }, groups), [])
 eq('a run of the strip per part', L.sceneOffsets({ covers: ['fans.side', 'fans.top'] }, parts), [0, 0.5])
 
-// ---- the engine's notes, in the panel's words -------------------------------------------------------------------
+// ---- the engine's notes, in the app's words -------------------------------------------------------------------
 const because = "a fan can't mix a built-in light with a moving one or a gradient."
 const why = "a fan can't show an effect built into it beside a painted one."
 eq('the other bar', L.noteText('The outer bar changed too: ' + why, 'fans'), 'The outer bar changed too: ' + because)

@@ -367,7 +367,8 @@ mv "$C/profile.away" "$C/profile.json"
 echo "# media list: my files"
 run m list --for screen.fan1 --source files --json
 rcis "list --source files: exit 0" 0
-jc "files: Videos and Pictures, not the library, the themes, the state or hidden folders" '[.items[].path | select(test("/lian-li/|/\\.config/|/\\.cache/|/\\.hidden/"))] == []
+jc "files: Videos and Pictures, not the library, the themes, the state or hidden folders" '(.items | length) > 0
+  and all(.items[]; .path | startswith("'"$H"'/")) and ([.items[].path | ltrimstr("'"$H"'") | select(test("/lian-li/|/\\.config/|/\\.cache/|/\\.hidden/"))] == [])
   and ([.items[].group] | unique) == ["pictures", "videos"]'
 jc "files: odd names survive (spaces, a newline)" 'any(.items[]; .path | endswith("/name with space -x.mp4")) and any(.items[]; .path | endswith("/new\nline.mp4"))'
 jc "files: group labels Videos and Pictures" '.groups == [{id: "videos", label: "Videos"}, {id: "pictures", label: "Pictures"}]'

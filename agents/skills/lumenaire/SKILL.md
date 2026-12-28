@@ -22,6 +22,7 @@ lumenaire status            # lights and screens on or off, the night schedule, 
 | Lights off, on | `lumenaire off`, `lumenaire on` |
 | Screens off, on | `lumenaire off screens`, `lumenaire on screens` |
 | Everything dark, everything back | `lumenaire off all`, `lumenaire on all` |
+| One key for on and off | `lumenaire toggle lights` (or `screens`, `all`) in their key bindings |
 | Another case theme now | `lumenaire scheme` lists them, `lumenaire pick <name>` applies one, until the next Omarchy theme switch |
 | The case as it was before the last change | `lumenaire undo`: the theme before, its day theme and every screen, or, after a saved edit of the theme on the case, that theme as it was; once more is a redo |
 | "What will the case do if I switch to that theme?" | `lumenaire omarchy status <slug>`; it changes nothing and says what the screens do |
@@ -39,6 +40,8 @@ lumenaire status            # lights and screens on or off, the night schedule, 
 | A picture or video on a screen | [Screens](#screens) |
 | The next pump clip, or hold this one | `lumenaire clips next`, `lumenaire clips pause`, `lumenaire clips resume` |
 | A night theme | [Night](#night) |
+| Fewer messages on the desktop, or another limit for hot coolant | `lumenaire notices off`, `lumenaire notices coolant 40` |
+| The newest Lumenaire | `lumenaire update` |
 
 "Lights", "RGB" and "LEDs" mean the lights; "displays", "LCDs" and "videos" mean the screens. If it isn't clear whether the screens are included, do the lights only and say the screens are still on.
 
