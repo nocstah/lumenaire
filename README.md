@@ -18,13 +18,19 @@ It comes in three parts:
   temperature without opening a terminal. It never changes anything itself:
   every change goes through `lumenaire`.
 
+![The app: a case in a dark room, lit by the Sakura Moonrise theme, with the list of themes beside it](media/app-themes.webp)
+
+The bar panel, on a light and a dark Omarchy theme:
+
 | Light (Glass White) | Dark (Sakura) |
 | --- | --- |
 | ![Lumenaire panel on a light theme](media/panel-light.png) | ![Lumenaire panel on a dark theme](media/panel-dark.png) |
 
-The screenshots are offscreen renders of synthetic fixture data: real theme
-names, previews drawn from each theme's colours (`tests/fixtures/previews/make.py`)
-and made-up readings. The plugin follows your current Omarchy theme and font.
+The app is shown with Sakura Moonrise, a theme with its own pictures and videos on
+the screens. The two of the panel are offscreen renders of synthetic fixture data:
+real theme names, previews drawn from each theme's colours
+(`tests/fixtures/previews/make.py`) and made-up readings. Both the app and the
+plugin follow your current Omarchy theme, and the plugin its font too.
 
 **Naming.** The product is Lumenaire; the engine command is `lumenaire` and
 the Omarchy plugin is "Lumenaire for Omarchy" (`io.github.nocstah.lumenaire`).
