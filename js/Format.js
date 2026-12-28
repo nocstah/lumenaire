@@ -374,12 +374,14 @@ function slugify(text) {
     return s.slice(0, 48).replace(/[-._]+$/, "")
 }
 function nextFree(display, names) {
-    const base = String(display || "").trim().replace(/\s+\d+$/, "") || "Theme"
+    let base = String(display || "").trim().replace(/\s+\d+$/, "") || "Theme"
     for (let i = 2; i < 1000; i++) {
-        const d = base + " " + i
+        const end = " " + i
+        while (base && slugify(base).length + end.length > 48) base = base.slice(0, -1).trimEnd()     // the number has to fit in the name
+        const d = base + end
         if ((names || []).indexOf(slugify(d)) < 0) return d
     }
-    return base + " " + Date.now()
+    return "Theme " + Date.now()
 }
 function freeDisplay(display, names) {
     const d = String(display || "").trim()

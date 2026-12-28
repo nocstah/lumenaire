@@ -19,12 +19,14 @@ drives real lights, and may be running from this very checkout: when
 | `lib/pc-lights/effects.py`, `js/Effects.js` | the maths of the moving light, twice: for the devices and for the panel's strip. A test holds them equal, so change both |
 | `lib/pc-lights/tools/auto-theme` | builds a case theme from an Omarchy theme, and checks a look that comes with one |
 | `service/`, `ui/`, `js/`, `manifest.json` | the plugin (Quickshell QML): a front end only, every change runs an engine command |
+| `app/` | the app in its own window: `serve.py` (the server), `ask.py` (the agent in it), `open.py` (`lumenaire app`), `web/` (React; `make app` builds it into `dist/`, which is committed) |
 | `hooks/`, `systemd/`, `workarounds/`, `examples/`, `agents/` | what `lumenaire install` puts in place |
 | `docs/`, `DESIGN.md`, `PRODUCT.md` | the engine's behaviour, the panel's design rules, what the product does |
 | `tests/` | below; `tests/fixtures/` holds frozen, made-up engine views |
 
-Read docs/ENGINE.md before touching the engine, docs/THEMES.md for themes and
-DESIGN.md before touching a view.
+Read docs/ENGINE.md before touching the engine, docs/THEMES.md for themes,
+DESIGN.md before touching a view of the panel, and docs/APP.md and app/DESIGN.md
+before touching the app.
 
 ## Hard rules
 
@@ -45,8 +47,11 @@ DESIGN.md before touching a view.
   engine's own messages (docs/ENGINE.md, "Names").
 - **The JSON contract only grows.** Add keys and raise `v_minor`; never rename
   or drop one. `status --json` has a budget of about 20 ms.
-- **The panel never works out engine logic**: it reads `status --json`, and
-  each change it makes is an engine command.
+- **The panel and the app never work out engine logic**: they read
+  `status --json`, and each change they make is an engine command.
+- **An agent in the app never changes the case.** Its tools write drafts and make
+  offers; the person's click does the rest. Test the app with the stand-in agent
+  (`tests/app/bin`) and never against your own home: its buttons are real.
 - **Docs and `CHANGELOG.md` move with every change** a person can notice, the
   agent skill too when a command it names changes.
 
@@ -77,6 +82,7 @@ Up to four at once is fine; they use scratch homes.
 | `tests/editor/run.sh`, `tests/ramdrift/run.sh`, `tests/preview/run.sh` | theme editing; RAM drift and effects on the RAM; the live preview, moving light too | 50, 40 and 90 s |
 | `tests/media/run.sh` | screen media: finding, cropping, encoding | minutes |
 | `node tests/ui/<name>.mjs`, `tests/ui/*.sh` | the panel's helpers; its service against a fake engine | seconds; `queue-power.sh` 60 s |
+| `tests/app/run.sh` | the app: types, its state against a fake engine, that `app/dist` is what the source builds, its server and the agent's tools with a stand-in agent | 20 s |
 | `python tests/render.py` | offscreen pictures of the panel, to look at | minutes; `LUMENAIRE_ONLY=<fixture>` for one |
 
 `<engine>` is the full path of `bin/lumenaire` in this checkout: without it the

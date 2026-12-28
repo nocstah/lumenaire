@@ -31,6 +31,9 @@ components:
 
 # Design System: Lumenaire
 
+This is the design of the bar panel. The app has a design of its own, in
+[app/DESIGN.md](app/DESIGN.md).
+
 ## Overview
 
 **Creative North Star: "The case, read from the bar"**

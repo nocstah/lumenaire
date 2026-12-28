@@ -57,10 +57,13 @@ ED_USAGE='usage: lumenaire theme new <name> [--from <theme>] [--palette primary=
        lumenaire theme vary <name> <variation>|original [--base-rev N] [--with-screens] [--json]
          (gives the draft that one; "original" takes it back)
        lumenaire theme drafts --json
-       lumenaire theme discard <name> [--json]
+       lumenaire theme discard <name> [--if-clean] [--json]
+         (--if-clean: only a draft that nobody has changed)
        lumenaire theme revert <name> [--json]
        lumenaire theme save <name> [--as <newname>] [--apply|--no-apply] [--force] [--json]
        lumenaire theme delete <name> [--force] [--json]
+       lumenaire theme undelete <name> [--json]
+         (the last one of that name, back out of the trash)
        lumenaire theme rename <old> <new> [--json]
        lumenaire theme history <name> [--json]
        lumenaire theme restore <name> <stamp> [--json]
@@ -257,9 +260,9 @@ ed_shadow() {
     done
   fi
   if [[ -n $st ]]; then
-    if [[ -n $root && -d $root/media ]]; then cp -rs "$root/media" "$sd/draft-$name/" || die "could not link $root/media"
+    if [[ -n $root && -d $root/media ]]; then cp -Rs "$root/media" "$sd/draft-$name/" || die "could not link $root/media"
     else mkdir -p "$sd/draft-$name/media"; fi
-    cp -rsf "$st/." "$sd/draft-$name/media/" || die "could not link the staged media of $name"
+    cp -Rsf "$st/." "$sd/draft-$name/media/" || die "could not link the staged media of $name"
   fi
   echo "$sd"
 }
@@ -377,7 +380,8 @@ ed_cancel_job() { if declare -F media_cancel_job >/dev/null; then (media_cancel_
 ed_probe() { if declare -F media_probe_json >/dev/null; then media_probe_json "$1" 2>/dev/null || true; fi; }
 # ed_thumb <abs>...: one thumbnail path a line (asked for, not waited for).
 ed_thumb() { if declare -F media_thumb >/dev/null; then media_thumb "$@" 2>/dev/null || true; fi; }
-# ed_gc_draft <name>: after save, discard, rename, delete and a preview end.
+# ed_gc_draft <name>: after save, discard, rename, delete, and the preview end
+# of a draft that is gone.
 # Never touches a file the daemon config or the preview still shows.
 ed_gc_draft() {
   local st
@@ -386,6 +390,14 @@ ed_gc_draft() {
   [[ -d $st && ! -f $(editor_draft_file "$1") ]] || return 0
   if grep -qsF -- "$st/" "$CFG_LIVE" "$CACHE/preview/applied-lcds.json" "$CACHE/preview/saved-lcds.json"; then return 0; fi
   rm -rf -- "$st"
+}
+# ed_draft_clean <name>: nothing in it that isn't in the saved theme, and no
+# screen media on its way. Call it under the draft lock.
+ed_draft_clean() {
+  local sf=$THEME_DIR/$1/theme.json
+  [[ -f $sf ]] || return 1
+  jq -e --slurpfile s "$sf" '.mode == "edit" and .theme == $s[0] and ((.pending_media // {}) | length) == 0' \
+    "$(editor_draft_file "$1")" >/dev/null 2>&1
 }
 # ed_draft_jobs <name>: the draft's jobs, one id a line: its pending ones and
 # (with media.sh) every job media jobs lists for it.
@@ -1261,10 +1273,13 @@ ed_drafts() {
   ed_out "{\"drafts\": $d}" "$(jq -r 'if length == 0 then "no drafts" else .[] | "\(.name)\t\(.mode)\(if .from then " from \(.from)" else "" end)\trev \(.rev)" end' <<<"$d")"
 }
 
+# theme discard <name> [--if-clean]: with --if-clean a draft that holds something
+# stays. Who only looked at a theme lets go of it that way: another window may
+# have changed the same draft meanwhile, and only the lock can tell.
 ed_discard() {
-  local name=''
+  local name='' clean=''
   while (( $# )); do
-    case $1 in --json) ED_JSON=1 ;; -*) ed_fail 2 usage "$ED_USAGE" ;; *) name=$1 ;; esac
+    case $1 in --json) ED_JSON=1 ;; --if-clean) clean=1 ;; -*) ed_fail 2 usage "$ED_USAGE" ;; *) name=$1 ;; esac
     shift
   done
   [[ -n $name ]] || ed_fail 2 usage "$ED_USAGE"
@@ -1272,6 +1287,11 @@ ed_discard() {
   local jobs j
   jobs=$(ed_draft_jobs "$name")
   ed_draft_lock
+  if [[ -n $clean ]] && ! ed_draft_clean "$name"; then
+    ed_draft_unlock
+    ed_out "$(jq -nc --arg n "$name" '{discarded: false, name: $n}')" "$name: it has unsaved edits, so they stay"
+    return 0
+  fi
   rm -f "$(editor_draft_file "$name")" "$CACHE"/compiled/draft-"$name".*.json
   ed_draft_unlock
   # Its jobs stop, its stage goes (unless the preview still shows from it).
@@ -1518,12 +1538,46 @@ ed_delete() {
   [[ ! -e $dest ]] || dest=$dest-$$
   mv -T "$THEME_DIR/$name" "$dest" || die "could not move $THEME_DIR/$name to the trash"
   rm -f "$(editor_draft_file "$name")" "$PREVIEWS/$name".* "$CACHE"/compiled/"$name".*.json
+  # The wallpaper chosen for it goes along, for "theme undelete".
+  jq -ce --arg n "$name" '.themes[$n]? // empty' "$STATE_DIR/desktop.json" >"$dest/.desktop.json" 2>/dev/null || rm -f "$dest/.desktop.json"
   ed_rewrite "$STATE_DIR/desktop.json" "$name" "" 'if (.themes | type) == "object" then del(.themes[$o]) else . end' >/dev/null || true
   drop_lock
   # Its draft's jobs stop and its stage goes.
   while IFS= read -r j; do [[ -n $j ]] && ed_cancel_job "$j"; done <<<"$jobs"
   ed_gc_draft "$name"
   ed_out "$(jq -nc --arg n "$name" --arg d "$dest" '{deleted: true, name: $n, trash: $d}')" "$name: moved to $dest"
+}
+
+# theme undelete <name>: the folder "theme delete" moved to the trash last, back
+# where it was. The name has to be free; what was not saved is not in there.
+ed_undelete() {
+  local name='' d last='' t=$TMP/ed-desktop.json
+  while (( $# )); do
+    case $1 in --json) ED_JSON=1 ;; -*) ed_fail 2 usage "$ED_USAGE" ;; *) name=$1 ;; esac
+    shift
+  done
+  [[ -n $name ]] || ed_fail 2 usage "$ED_USAGE"
+  [[ $name =~ ^[A-Za-z0-9._-]+$ ]] || ed_fail 2 not-found "no theme $name in the trash"
+  ed_lock
+  for d in "$STATE_DIR/themes.trash/$name"-*/; do
+    d=${d%/}
+    # Another theme's name may start with this one's.
+    [[ ${d#"$STATE_DIR/themes.trash/$name"} =~ ^-[0-9]{8}-[0-9]{6}(-[0-9]+)?$ && -f $d/theme.json ]] || continue
+    if [[ $d > $last ]]; then last=$d; fi
+  done
+  [[ -n $last ]] || ed_fail 2 not-found "no theme $name in the trash"
+  [[ ! -e $THEME_DIR/$name ]] || ed_fail 2 exists "a theme called $name already exists; rename that one first"
+  [[ ! -f $(editor_draft_file "$name") ]] || ed_fail 2 exists "there are unsaved edits for a new theme called $name (theme discard $name drops them)"
+  mv -T "$last" "$THEME_DIR/$name" || die "could not move $last back"
+  if [[ -f $THEME_DIR/$name/.desktop.json ]]; then
+    if jq -n --arg n "$name" --slurpfile e "$THEME_DIR/$name/.desktop.json" \
+      --slurpfile d <(cat "$STATE_DIR/desktop.json" 2>/dev/null || echo '{}') '$d[0] | .themes[$n] = $e[0]' >"$t" 2>/dev/null; then
+      put_json "$STATE_DIR/desktop.json" <"$t"
+    fi
+    rm -f "$THEME_DIR/$name/.desktop.json"
+  fi
+  drop_lock
+  ed_out "$(jq -nc --arg n "$name" --arg d "$last" '{undeleted: true, name: $n, from: $d}')" "$name: back from $last"
 }
 
 # ed_rewrite <file> <old> <new> <jq filter>: the file with the old name
@@ -1725,6 +1779,7 @@ editor_cmd() {
     revert) ed_revert "$@" ;;
     save) ed_save "$@" ;;
     delete) ed_delete "$@" ;;
+    undelete) ed_undelete "$@" ;;
     rename) ed_rename "$@" ;;
     history) ed_history "$@" ;;
     restore) ed_restore "$@" ;;

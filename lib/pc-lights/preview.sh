@@ -499,8 +499,9 @@ preview_finish() {
   rm -f "$PREVIEW_DIR"/applied-rgb.json "$PREVIEW_DIR"/applied-orgb.args "$PREVIEW_DIR"/touched.json "$PREVIEW_DIR"/saved-rgb.json \
     "$PREVIEW_DIR"/loops.json
   preview_stop_reaper
-  # A saved or discarded draft's staged media the screens no longer show.
-  if [[ -n $theme ]] && declare -F ed_gc_draft >/dev/null; then ed_gc_draft "$theme" || true; fi
+  # A saved or discarded draft's staged media the screens no longer show. While
+  # there is a draft its media stays, also what it no longer uses: undo may.
+  if [[ -n $theme ]] && declare -F ed_gc_draft >/dev/null && [[ ! -f $(editor_draft_file "$theme") ]]; then ed_gc_draft "$theme" || true; fi
   local note=$reason
   if [[ $by != null ]]; then note+=" by $(jq -r '.op' <<<"$by")"; fi
   if [[ -n $revert ]]; then note+=", saved look sent back"; fi

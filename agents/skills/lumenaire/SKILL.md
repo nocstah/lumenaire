@@ -25,6 +25,7 @@ lumenaire status            # lights and screens on or off, the night schedule, 
 | Another case theme now | `lumenaire scheme` lists them, `lumenaire pick <name>` applies one, until the next Omarchy theme switch |
 | The case as it was before the last change | `lumenaire undo`: the theme before, its day theme and every screen, or, after a saved edit of the theme on the case, that theme as it was; once more is a redo |
 | "What will the case do if I switch to that theme?" | `lumenaire omarchy status <slug>`; it changes nothing and says what the screens do |
+| To do it themselves, with the case in view | `lumenaire app` opens a window for it |
 | A case look designed for an Omarchy theme | [the design loop](#design-a-case-look-for-an-omarchy-theme) |
 | "When I'm on this Omarchy theme, use that case theme" | `lumenaire omarchy map <slug> <case-theme> --now` |
 | Back to the automatic look for an Omarchy theme | `lumenaire omarchy unmap <slug> --now` |
@@ -164,13 +165,8 @@ Media made for one shape doesn't go on another, so prepare the file once per kin
 
 ## Night
 
-The night theme and its hours are in `~/.config/pc-lights/schedule.json`. Change the values there, or make the file if there is none, and then turn the schedule on:
-
-```json
-{"enabled": true, "night_theme": "glacier", "night_start": "23:00", "night_end": "07:00"}
-```
-
 ```bash
+lumenaire schedule set --night glacier --from 23:00 --to 07:00   # any of the three
 lumenaire schedule on        # or off
 lumenaire schedule status    # says when it switches next
 ```

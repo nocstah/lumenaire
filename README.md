@@ -1,16 +1,18 @@
 # Lumenaire
 
-**Your PC case lighting, from the Omarchy bar.** Lumenaire themes every light
-in your case (fans, Strimer cables, the pump ring, GPU, motherboard and RAM)
+**Your PC case lighting, in an app of its own and from the Omarchy bar.**
+Lumenaire themes every light in your case (fans, Strimer cables, the pump ring, GPU, motherboard and RAM)
 and the Lian Li LCD screens, from one theme file, and keeps them in step with
 your Omarchy theme and a day/night schedule.
 
-It comes in two parts:
+It comes in three parts:
 
 - **`lumenaire`**, the engine: a command-line tool that turns a theme into
   lighting through [lian-li-linux](https://github.com/sgtaziz/lian-li-linux)
   and [OpenRGB](https://openrgb.org), plays media on the LCD screens, and runs
   the schedule, the clip rotation and the Omarchy pairing. It works on its own.
+- **The app** (`lumenaire app`): your own case in a dark room, with every light and
+  screen as it will be, and beside it your themes, their editor and an agent to ask.
 - **Lumenaire for Omarchy**, the bar plugin: pick a theme from previews, switch the lights
   and screens, skip the pump clip, and watch pump RPM, coolant, CPU and GPU
   temperature without opening a terminal. It never changes anything itself:
@@ -39,6 +41,7 @@ pc-lights`), the state folders `~/.config/pc-lights/` and
 - [First run](#first-run)
 - [Themes](#themes)
 - [Omarchy themes and your agent](#omarchy-themes-and-your-agent)
+- [The app](#the-app)
 - [The plugin](#the-plugin)
 - [Workarounds](#workarounds)
 - [Documentation](#documentation)
@@ -68,6 +71,8 @@ CPU and GPU temperatures come from hwmon or `nvidia-smi` on any PC.
   and putting your own pictures and videos on the screens, `inotify-tools`
   for the plugin (without it the panel polls every 5 s), and optionally
   `nvidia-smi` for an NVIDIA GPU temperature.
+- A browser of the Chromium family for the app (Omarchy comes with one). To ask
+  an agent in it, Claude Code or Codex, signed in.
 - For Lian Li gear: the **lian-li-linux** user daemon (`lianli-daemon.service`)
   1.1.3 or newer, on Arch the AUR package `lianli-linux` (releases) or
   `lianli-linux-git`, running and with its udev rules installed.
@@ -112,8 +117,8 @@ yay -S lianli-linux-git          # if you have Lian Li gear
    This links `~/.local/bin/lumenaire` (and its old name
    `~/.local/bin/pc-lights`) to the plugin's copy, installs the
    systemd user units (login re-apply, the day/night and clip timers), the
-   Omarchy theme-set hook, the example themes and the agent skill, then
-   enables the timers.
+   Omarchy theme-set hook, the example themes, the agent skill and the app's
+   entry in the launcher, then enables the timers.
 
 | Option | Does |
 | --- | --- |
@@ -122,9 +127,10 @@ yay -S lianli-linux-git          # if you have Lian Li gear
 | `--hook` | `~/.config/omarchy/hooks/theme-set.d/pc-lights` |
 | `--examples` | copy the example themes, never over a theme of the same name |
 | `--agents` | the agent skill: a link in `~/.agents/skills`, and in the skills folder of each agent you have (`~/.claude`, `~/.codex`, `~/.pi/agent`, `~/.gemini`, `~/.hermes`) |
+| `--app` | the app in the launcher: `~/.local/share/applications/lumenaire.desktop` and its icon |
 | `--workarounds` | the TL fan LCD wake step, only if your profile has TL fan LCDs |
 | `--desktop` | the desktop wallpaper follows the theme (with the Motion Wallpaper plugin): `~/.local/bin/motion-wallpaper-theme`, its theme-set hook, `motion-wallpaper-theme.path` and `motion-wallpaper-monitors.service` (a theme's portrait clip on portrait monitors, followed across hot-plugs); prints a key binding for moving/still (docs/ENGINE.md, "Desktop wallpaper") |
-| `--all` | `--units --hook --examples --agents` |
+| `--all` | `--units --hook --examples --agents --app` |
 | `--dry-run` | print every step and diff, write nothing |
 | `--replace` | replace a file or folder that is in the way of a link (it is backed up first) |
 | `--force` | replace a unit, hook or drop-in that differs from the shipped one (after showing the diff and a backup) |
@@ -144,8 +150,8 @@ while lumenaire is in use.
 `systemctl --user disable --now pc-lights.service pc-lights-schedule.timer
 pc-lights-clips.timer`, and delete `~/.local/bin/lumenaire`,
 `~/.local/bin/pc-lights`, the units in
-`~/.config/systemd/user/pc-lights*`, the hook and the `lumenaire` link in each
-agent's skills folder. The lighting stays as it is.
+`~/.config/systemd/user/pc-lights*`, the hook, the `lumenaire` link in each
+agent's skills folder and `~/.local/share/applications/lumenaire.desktop`. The lighting stays as it is.
 
 ## First run
 
@@ -169,7 +175,8 @@ Other useful commands:
 ```bash
 lumenaire status               # what is set, what is running, screens on USB
 lumenaire off | on             # all lights; "off screens", "on all"
-lumenaire schedule on          # day/night switching (~/.config/pc-lights/schedule.json)
+lumenaire schedule set --night abyss --from 23:00 --to 07:00   # the night theme
+lumenaire schedule on          # day/night switching, or off
 ```
 
 ## Themes
@@ -250,6 +257,41 @@ check is left out, and the case gets the automatic look.
 
 Don't add an `[rgb]` table to a theme's `colors.toml` instead: Omarchy reads
 the keys in a table as its own, so an `accent` in there changes the desktop's.
+
+## The app
+
+```bash
+lumenaire app
+```
+
+Or choose Lumenaire in the launcher. It opens a window of its own in the colours
+of your Omarchy theme:
+
+- **Your case, always in view.** It stands in a dark room, lit only by its own
+  lights, which sit in their real order and move as they will move, and by the
+  screens, playing what they play. Drag to turn it, scroll to go closer, click a part
+  to change it. It shows the theme you look at. Looking changes nothing; **Put on
+  the case** does.
+- **See it before you choose it.** Rest on a variation, a moving light or an idea,
+  and the case in the window wears it.
+- **Themes**: the gallery, with search, drafts, and everything a card's menu has
+  in the bar panel.
+- **The editor**: colours, variations, moving light, each part down to one strand
+  of a cable, and the screens, with undo for every step and **Live on the case**
+  for the live preview.
+- **Ask**: say what you want ("a rainy night in Tokyo", "calmer, less pink") and
+  an agent already on your PC (Claude Code or Codex) builds it while you watch the
+  case in the window. It works on a draft with Lumenaire's own tools and nothing
+  else, and asks before anything reaches the case. No extra key or account; what you
+  write and the theme go to that agent's maker, as ever.
+- **Automatic**: the night theme and its hours, the pairing with Omarchy, the
+  moving light of themes made from Omarchy, the wallpaper.
+
+The app starts when you open it and ends a while after you close it: nothing
+stays behind, and no service is installed. Keys: `Ctrl K` find a theme or something
+to do, `/` search, arrows and Enter, `E` edit, `D` duplicate, `N` new, `A` ask,
+`Ctrl Z` undo, `Ctrl S` save, `Esc` back, `?` for all of them.
+How it is built and kept safe: [docs/APP.md](docs/APP.md).
 
 ## The plugin
 
@@ -414,6 +456,8 @@ update plugins on an unlocked desktop.
 
 - [docs/ENGINE.md](docs/ENGINE.md): commands, how an apply works, files,
   units, the JSON interface, the code layout
+- [docs/APP.md](docs/APP.md): the app, the agent in it, and how both are held to
+  what they may do
 - [docs/PROFILE.md](docs/PROFILE.md): `detect`, roles, correcting the
   profile, screens and mounting, sensors
 - [docs/THEMES.md](docs/THEMES.md): the theme schema, palette derivation,
@@ -431,6 +475,7 @@ omarchy plugin validate .
 python tests/render.py                 # offscreen renders into .impeccable/review/
 tests/engine-contract.sh               # engine contract, against a fixture $HOME
 tests/golden/run.sh                    # render output byte for byte against captured goldens
+make app-test                          # the app: types, state, its server
 ```
 
 `tests/render.py` draws every fixture in `tests/fixtures/` at 468 and 360 px on
@@ -444,9 +489,11 @@ For a local install of the plugin, copy the working tree into a real directory
 (the plugin folder may not contain symlinks):
 
 ```bash
-rsync -a --delete --exclude .git ./ ~/.config/omarchy/plugins/io.github.nocstah.lumenaire/
+rsync -a --delete --exclude .git --exclude app/web/node_modules ./ ~/.config/omarchy/plugins/io.github.nocstah.lumenaire/
 ```
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). The app's page carries a few libraries (MIT) and the
+font Hanken Grotesk (SIL Open Font License); their licences are in
+[app/dist](app/dist/).

@@ -54,6 +54,11 @@ eq('omarchy prefix', Format.nameIssue('Omarchy Blue', taken, ''), { text: 'Omarc
 eq('rename to itself is no clash', Format.nameIssue('Hellfire', taken, 'hellfire'), null)
 eq('a draft name counts as taken', Format.nameIssue('Sakura 2', taken, ''), { text: 'Sakura 2 already exists.', fix: 'Sakura 3' })
 eq('nextFree', Format.nextFree('Sakura copy', ['sakura-copy', 'sakura-copy-2']), 'Sakura copy 3')
+{
+  const long = 'A very long name for a theme that nobody would type in full', cut = Format.slugify(long), next = Format.nextFree(long, [cut])
+  ok('nextFree finds room for the number in a long name', Format.slugify(next).endsWith('-2') && ENGINE.test(Format.slugify(next)) && Format.slugify(next) !== cut)
+  eq('… and for the one after it', Format.slugify(Format.nextFree(long, [cut, Format.slugify(next)])), Format.slugify(next).replace(/2$/, '3'))
+}
 eq('freeDisplay free', Format.freeDisplay('Neon Violet', taken), 'Neon Violet')
 eq('freeDisplay taken', Format.freeDisplay('Hellfire', taken), 'Hellfire 2')
 for (const typed of ['Sakura', 'Neon Cyan', 'Omarchy Blue']) {

@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+### An app of its own
+
+- `lumenaire app` opens Lumenaire in a window of its own, in your Omarchy
+  theme's colours. The left half is your own case in a dark room, lit by nothing
+  but its own lights and screens: every LED in its real order, moving as it will
+  move, the fans turning as fast as they do now. Drag to turn it, scroll to go
+  closer. The right half has your themes, their editor and what happens by itself.
+  It does everything the bar panel does, with room to do it in; the panel stays.
+- Rest on a variation, a moving light or an idea on the Ask page, and the case in
+  the window wears it before you choose anything. The theme's three colours sit on
+  a colour wheel, to be dragged. The night is a stretch on a band from noon to noon,
+  to be dragged too. `Ctrl K` finds a theme or something to do by a few letters.
+- Without a graphics card for it, or with **Draw the case flat** in the menu, the
+  case is a flat drawing.
+- **Ask**: say what you want in your own words and an agent already on your PC,
+  Claude Code or Codex, builds the theme while you watch. It gets Lumenaire's own
+  tools and nothing else, works on a draft, and asks before anything reaches the
+  case. No extra key or account.
+- The night theme and its hours can be set in the app, and with `lumenaire
+  schedule set --night abyss --from 23:00 --to 07:00`. Until now that took an
+  editor and a JSON file.
+- `lumenaire install --app` (part of `--all`) puts the app in the launcher.
+- With a theme open in two places, the app and the panel or two windows, closing
+  the one where nothing was changed no longer throws away the unsaved changes of
+  the other. `lumenaire theme discard <name> --if-clean` does the same by hand.
+- `lumenaire theme undelete <name>` brings a deleted theme back. In the app that is
+  *Undo*, right after.
+- A PC that went to sleep while a theme was going on no longer wakes up to "the
+  request ended without a result", in the app and in the panel.
+- Nothing runs in the background for it: its server starts with the window and
+  ends after it (docs/APP.md).
+
 ### A theme in other colours
 
 - Every theme now comes with a few variations: its neighbours on the colour

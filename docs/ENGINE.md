@@ -37,6 +37,8 @@ lumenaire render [name]                 dry run: print what "on" would write, to
 lumenaire themes --json                 the theme list for the plugin
 lumenaire previews [--force] [name...]  build theme preview images
 lumenaire schedule [status|on|off|tick] day/night theme switching
+lumenaire schedule set [--night <theme>] [--from HH:MM] [--to HH:MM] [--json]
+                                        the night theme and its hours
 lumenaire clips [status|on|off|pause|resume|next [--nowait]]
 lumenaire omarchy [status [<omarchy-theme>] | list] [--json]
                                         which case theme goes with an Omarchy theme, and why
@@ -57,8 +59,9 @@ lumenaire effects [--json]              our own effects and gradients, and the o
 lumenaire sensors --json                CPU/GPU/coolant sensor sources for the plugin
 lumenaire migrate [--dry-run] [--only name...] [--rollback] [--verify-render]
                                         convert v2 themes to v3 (see THEMES.md)
-lumenaire install [--dry-run] [--units] [--hook] [--examples] [--agents] [--workarounds]
+lumenaire install [--dry-run] [--units] [--hook] [--examples] [--agents] [--app] [--workarounds]
                   [--desktop] [--replace] [--force] [--all]
+lumenaire app [--url|--stop]            the app, in a window of its own (APP.md)
 lumenaire theme <verb> ...               the theme editor: new, edit, show, set, light, vary, save, ... (THEMES.md)
 lumenaire theme screens <name> [--json]  what each LCD screen of a theme (or its draft) shows (THEMES.md)
 lumenaire theme media set|clips|rotate|mode <name> <role> ...
@@ -189,6 +192,10 @@ variables), so `HOME=<scratch> lumenaire …` is a complete sandbox.
 | `pc-lights-feeds.timer` | every minute: `pc-lights-feeds`, cached numbers for LCD template widgets (only installed when `pc-lights-feeds` exists) |
 | `~/.config/omarchy/hooks/theme-set.d/pc-lights` | on an Omarchy theme change: `lumenaire omarchy pair <slug>` in its own transient unit |
 
+`lumenaire install --app` puts the app in the launcher: its entry in
+`~/.local/share/applications/` and its icon in `~/.local/share/icons/`.
+It adds no unit: the app's server starts with its window and ends after it.
+
 `lumenaire install --desktop` adds the desktop wallpaper's callers (see
 "Desktop wallpaper"):
 
@@ -211,7 +218,9 @@ pipeline's `lumenaire-media-<job>` (one prepare, memory-capped) and
 **Schedule.** With `schedule.json` enabled, the timer switches to the night
 theme at `night_start` and back to the day theme at `night_end`, once per
 boundary, so a manual pick at night holds until the next boundary. The window
-may cross midnight.
+may cross midnight. `schedule set` changes the night theme and its hours, or
+makes the file, switched off: it writes the file only, so the case keeps what it
+has until the next boundary (exit 75: a change is running, nothing written).
 
 **Clips.** A theme screen with `"clips"` (files or folders) and `"rotate"`
 (seconds) cycles through them. A swap touches only that screen (about 1 s) and
@@ -779,6 +788,14 @@ The plugin reads three lock-free commands and never waits on the lock:
   changed by hand since. New in `effects --json`: the effect `sea`,
   `limits.blend`, a `blend` in every `defaults`, and `least_wheel`, the `least`
   of colours that blend round the wheel.
+- v1.8 (the app): `status --json` has `"v_minor": 8`. `schedule set … --json`
+  gives `{v, enabled, night_theme, night_start, night_end}`; `theme discard …
+  --if-clean --json` gives `{discarded, name}`; `theme undelete <name> --json` gives
+  `{undeleted, name, from}`, or exit 2 with the code `not-found` or `exists`.
+  Each of the `variations` of `theme vary <name> --json` has `lights`, the
+  `palette`, `roles`, `scene` and `motion` of the theme in it, so that it can be
+  drawn before it is chosen. Each clip in `theme screens` has `abs`, its full path,
+  as `media` has.
 
 Changes go through `lumenaire --detach <cmd>`: it validates at once (exit 2
 and `{"error": …}` on a bad request), starts the command in its own user unit
@@ -811,6 +828,7 @@ lib/pc-lights/models.json         LCD models: aspect, media size, default orient
 lib/pc-lights/calibration-presets.json
 lib/pc-lights/tools/              auto-theme, lcd-preview, nrbf.py, motion-wallpaper-theme (the shim)
 systemd/ hooks/ workarounds/ examples/   what `lumenaire install` puts in place
+app/                              the app: its server, its launcher and its page (APP.md)
 ```
 
 The engine finds `lib/` beside its real path, so `~/.local/bin/lumenaire` and

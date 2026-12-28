@@ -12,7 +12,7 @@
 #   pc-lights status
 #   pc-lights scheme [name]                 (list themes / pick the one "on" uses)
 #   pc-lights render [name]                 (dry run: print what "on" would write)
-#   pc-lights schedule [status|on|off|tick] (day/night theme switching)
+#   pc-lights schedule [status|on|off|set|tick] (day/night theme switching)
 #   pc-lights clips [status|on|off|next]    (rotate a screen's clips, see "clips")
 #   pc-lights undo                          (back to before the last change of theme)
 #   pc-lights omarchy pair [<slug>]         (pair with an Omarchy theme; hook entry)
@@ -21,6 +21,7 @@
 #                                            what an agent needs to design one; lib/pc-lights/omarchy.sh)
 #   pc-lights effects [--json]              (Lumenaire's own effects and the modes built into the
 #                                            devices; lib/pc-lights/theme.sh)
+#   pc-lights app [--url|--stop]            (the app in a window of its own; app/open.py)
 #   pc-lights apply-openrgb                 (login service entry point)
 #   pc-lights ram-drift [status|run]        (a drifting RAM gradient; run = the
 #                                            animator lumenaire-ram-drift.service starts)
@@ -361,7 +362,40 @@ screens_state() { cat "$STATE_DIR/screens" 2>/dev/null || echo on; }
 sched() { jq -r "$1" "$SCHED" 2>/dev/null; }
 sched_enabled() { [[ $(sched '.enabled // false') == true ]]; }
 sched_missing() {
-  echo "there is no night schedule yet. Write one to $SCHED first, such as: {\"enabled\": true, \"night_theme\": \"<case theme>\", \"night_start\": \"23:00\", \"night_end\": \"07:00\"}"
+  echo "there is no night schedule yet. Make one, such as: pc-lights schedule set --night <case theme> --from 23:00 --to 07:00 (it is kept in $SCHED)"
+}
+
+# The night theme and its hours. This changes the file only: what the case shows
+# now stays until the next boundary, also when the new hours put it on the other
+# side of one. A first schedule starts switched off. It never waits behind a theme
+# apply: 75 = busy, nothing changed.
+schedule_set() {   # schedule_set [--night <theme>] [--from <HH:MM>] [--to <HH:MM>] [--json]
+  local night='' from='' to='' json='' k
+  while (( $# )); do
+    k=$1
+    case $k in
+      --json) json=1; shift; continue ;;
+      --night | --from | --to) (( $# > 1 )) || die "$k needs a value" ;;
+      *) die "usage: pc-lights schedule set [--night <theme>] [--from <HH:MM>] [--to <HH:MM>] [--json]" ;;
+    esac
+    case $k in --night) night=$2 ;; --from) from=$2 ;; --to) to=$2 ;; esac
+    shift 2
+  done
+  [[ -n $night$from$to ]] || die "nothing to set: give --night, --from or --to"
+  for k in "$from" "$to"; do [[ -z $k || $k =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || die "'$k' is not a time: write it as HH:MM, such as 23:00"; done
+  [[ -z $night ]] || theme_exists "$night" || die "theme '$night' not found in $THEME_DIR"
+  exec 8>"$LOCK"; flock -w 2 8 || { echo busy >&2; exit 75; }
+  LOCK_HELD=1
+  local cur='{}'
+  if [[ -f $SCHED ]]; then cur=$(jq -c 'objects' "$SCHED" 2>/dev/null) && [[ -n $cur ]] || die "$SCHED is not valid JSON; correct it or move it away first"; fi
+  jq -n --argjson c "$cur" --arg n "$night" --arg f "$from" --arg t "$to" '
+    {enabled: false, night_start: "23:00", night_end: "07:00"} + $c
+    + (if $n == "" then {} else {night_theme: $n} end) + (if $f == "" then {} else {night_start: $f} end) + (if $t == "" then {} else {night_end: $t} end)' >"$TMP/sched.json"
+  jq -e '.night_theme // "" | . != ""' "$TMP/sched.json" >/dev/null || die "which theme at night? Give --night <theme>"
+  jq -e '.night_start != .night_end' "$TMP/sched.json" >/dev/null || die "the night can't start and end at the same time"
+  put_json "$SCHED" <"$TMP/sched.json"
+  mark_boundary
+  if [[ -n $json ]]; then jq -c '{v: 1, enabled, night_theme, night_start, night_end}' "$SCHED"; else schedule_status; fi
 }
 
 # Print "<ISO time of the last boundary> night|day" for now.
@@ -874,8 +908,9 @@ case $cmd in
         mark_boundary
         schedule_status
         ;;
+      set) shift 2; schedule_set "$@" ;;
       tick) take_lock; schedule_tick ;;
-      *) die "usage: pc-lights schedule [status|on|off|tick]" ;;
+      *) die "usage: pc-lights schedule [status|on|off|set [--night <theme>] [--from <HH:MM>] [--to <HH:MM>]|tick]" ;;
     esac
     ;;
   omarchy) shift; omarchy_cmd "$@" ;;
@@ -950,6 +985,7 @@ case $cmd in
   effects) shift; effects_cmd "$@" ;;
   migrate) shift; migrate_cmd "$@" ;;
   install) shift; install_cmd "$@" ;;
+  app) shift; python3 "$(dirname "$(readlink -f "$0")")/../app/open.py" "$@" ;;
   apply-openrgb)
     take_lock; claim_run apply-openrgb; preview_yield apply-openrgb; progress openrgb; apply_openrgb
     lianli_loops_tick || true   # at login the daemon is new, and has no loops yet
@@ -981,5 +1017,5 @@ case $cmd in
       editor_cmd "$@"
     fi
     ;;
-  *) die "usage: pc-lights on|off [lights|screens|all] | scheme [name] | pick <name> | undo | render [name] | schedule [status|on|off|tick] | clips [status|on|off|pause|resume|next [--nowait]] | omarchy [status|list|map|unmap|pair|build|scene|brief|bundle|unbundle|design] ... | status [--json] | themes --json | previews [--force] [name...] | detect | profile | sensors --json | explain <theme> | effects [--json] | migrate | install | theme <verb> ... | media <verb> ... | desktop ... | ram-drift [status|run] | --detach <cmd...>" ;;
+  *) die "usage: pc-lights on|off [lights|screens|all] | scheme [name] | pick <name> | undo | render [name] | schedule [status|on|off|set|tick] | clips [status|on|off|pause|resume|next [--nowait]] | omarchy [status|list|map|unmap|pair|build|scene|brief|bundle|unbundle|design] ... | status [--json] | themes --json | previews [--force] [name...] | detect | profile | sensors --json | explain <theme> | effects [--json] | migrate | install | app [--url|--stop] | theme <verb> ... | media <verb> ... | desktop ... | ram-drift [status|run] | --detach <cmd...>" ;;
 esac

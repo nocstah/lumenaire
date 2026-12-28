@@ -378,8 +378,8 @@ marker, retried only when the file changes.
 
 ## GC
 
-`media gc` (also after a save, a discard, a rename and a preview's end, as
-`media_gc_draft <name>`) deletes a file only when **both** hold:
+`media gc` (also after a save, a discard and a rename, and when a preview ends
+whose draft is gone, as `media_gc_draft <name>`) deletes a file only when **both** hold:
 
 1. It may go: it is in a draft's stage, or a theme lists it in its
    `src/media.json` (the editor made it). Files you placed in a theme are

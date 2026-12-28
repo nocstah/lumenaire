@@ -418,8 +418,8 @@ lumenaire theme set sakura --unset /roles/fans.side          # back to the group
 lumenaire theme light sakura scene aurora     # moving light for the whole case; "off" ends it
 lumenaire theme show sakura                  # the draft: every role, its source, what the LEDs get
 lumenaire theme save sakura                  # or --as sakura-3; --apply / --no-apply
-lumenaire theme revert sakura | discard sakura
-lumenaire theme rename sakura blossom | delete blossom
+lumenaire theme revert sakura | discard sakura               # discard --if-clean: only when nothing was changed
+lumenaire theme rename sakura blossom | delete blossom | undelete blossom
 lumenaire theme history sakura | restore sakura <stamp>
 ```
 
@@ -540,7 +540,8 @@ PC's lights haven't got; the draft says so in a note. `delete`
 moves the folder to `~/.config/pc-lights/themes.trash/` and refuses a theme
 that is active, the day or night theme, or mapped to an Omarchy theme, and one
 whose pictures a screen still shows (it would go dark; `--force` deletes that
-one all the same);
+one all the same). `undelete` brings the one deleted last under that name back, with
+the wallpaper settings it had; changes that weren't saved are gone;
 `rename` also rewrites those references, the draft, the history and the
 previews. Drafts live in `~/.config/pc-lights/drafts/`.
 

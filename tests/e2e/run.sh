@@ -23,6 +23,7 @@
 #      there, makes nothing for one that isn't, changes nothing the second time
 #      or with --dry-run, and leaves a skill of the user's own by that name
 #      alone without --replace (which backs it up first);
+#      The app gets its launcher entry the same way (install --app);
 #   6. the skill file itself: its front matter, its size, no harness named, and
 #      every engine verb it uses is one the engine has.
 # PCL_E2E_KEEP=1 keeps the scratch dir (printed by bash -x) for a look.
@@ -250,6 +251,26 @@ ainst "$A" --agents --replace
 if (( rc == 0 )) && [[ $(cat "$B/claude-skill-lumenaire.pre-install/SKILL.md") == "my own notes" ]] \
      && [[ $(cat "$B/claude-skill-lumenaire.pre-install.old/SKILL.md") == "newer notes" ]]; then ok "--agents --replace: a second backup never replaces the first"
 else bad "--agents --replace, a second time: exit $rc" "$out"; fi
+
+# the app's entry in the launcher, and its verb
+echo "== install --app"
+A=$work/app; mkdir -p "$A/.cache"
+before=$(tree "$A"); ainst "$A" --app --dry-run
+if (( rc == 0 )) && [[ $(tree "$A") == "$before" ]] && grep -q 'would.*applications/lumenaire.desktop' <<<"$out"; then ok "--app --dry-run: names its entry, writes nothing"
+else bad "--app --dry-run: exit $rc" "$out"; fi
+ainst "$A" --app
+D=$A/.local/share/applications/lumenaire.desktop I=$A/.local/share/icons/hicolor/scalable/apps/lumenaire.svg
+if (( rc == 0 )) && cmp -s "$D" "$root/app/lumenaire.desktop" && cmp -s "$I" "$root/app/dist/icon.svg"; then ok "--app: the entry and its icon are in the launcher"
+else bad "--app: exit $rc" "$out"; fi
+before=$(tree "$A"); ainst "$A" --app
+if (( rc == 0 )) && [[ $(tree "$A") == "$before" ]]; then ok "--app again: 0 changes"
+else bad "--app again: exit $rc" "$out"; fi
+echo "Name=Mine" >"$D"; ainst "$A" --app
+if (( rc == 1 )) && [[ $(cat "$D") == "Name=Mine" ]]; then ok "--app: an entry of the user's own is kept, exit 1"
+else bad "--app: the user's own entry: exit $rc" "$out"; fi
+ain "$A" app --nonsense
+if (( rc == 2 )) && grep -q '^lumenaire: usage: lumenaire app' <<<"$out"; then ok "app --nonsense: says its usage, exit 2"
+else bad "app --nonsense: exit $rc" "$out"; fi
 
 # ---- 6. the skill file --------------------------------------------------------
 echo "== the agent skill itself"

@@ -15,7 +15,7 @@
 # colour keeps its strength, its brightness and its place within its group.
 #
 # Public entry points:
-#   vary_list($P; $M; $C; $L)   a draft -> [{name, title, text, palette, colors, current}]
+#   vary_list($P; $M; $C; $L)   a draft -> [{name, title, text, palette, colors, lights, current}]
 #   vary_draft($name; $P; $M; $C; $L)   a draft -> the draft in that variation (or "original")
 # A draft remembers {vary: {name, sig, lights, first}}. "lights" is what its
 # variation was made from, and the next one is too, so one after the other never adds up;
@@ -201,7 +201,7 @@ def vary_list($P; $M; $C; $L): . as $D | (ed_vary_now // {name: "original"}).nam
   | ($D.theme | vary_with($b)) as $T
   | ($T | vary_all($P; $M; $C; $L))
   | (if $f != $b then .[0].theme = ($D.theme | vary_with($f)) | .[0].seen = (.[0].theme | vary_seen($P; $M; $C)) else . end)
-  | map({name, title, text, palette: (.theme | th_palette(.) | {primary, secondary, accent}), colors: .seen.hex, current: (.name == $now)});
+  | map({name, title, text, palette: (.theme | th_palette(.) | {primary, secondary, accent}), colors: .seen.hex, lights: (.theme | vary_lights), current: (.name == $now)});
 def vary_draft($name; $P; $M; $C; $L): . as $D
   | if $name == "original" then
       if .vary == null or .vary.name == "original" then error("usage: \(.name) has its original colours: there is no variation to take back") else

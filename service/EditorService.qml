@@ -328,7 +328,9 @@ Scope {
         }
         if (name && !keep) {
             closeDrain = null
-            run(["theme", "discard", name], null)
+            // One that was only looked at: another window may have changed the same draft since.
+            const looked = editor && editor.mode === "edit" && !editor.dirty && !remainingOps.length && !remainingLights.length && !remainingMedia.length && !busyNow
+            run(["theme", "discard", name].concat(looked ? ["--if-clean"] : []), null)
         }
         resetEditor()
         statusDirty()

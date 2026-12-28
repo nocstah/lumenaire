@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Lumenaire
+Comment=The lights and screens in your PC case
+Exec=sh -c "exec \\"\\$HOME/.local/bin/lumenaire\\" app"
+Icon=lumenaire
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=rgb;lights;case;fans;theme;lcd;
+StartupNotify=false

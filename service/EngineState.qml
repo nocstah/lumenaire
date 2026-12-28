@@ -92,10 +92,14 @@ Scope {
 
     // ---- reads ------------------------------------------------------------
     property bool statusAgain: false
+    // When the look at the engine began that `status` is from, and the one that runs.
+    property double statusFrom: 0
+    property double statusBegan: 0
     property bool themesAgain: false
     function refreshStatus() {
         if (!pclBin) return
         if (statusProc.running) { statusAgain = true; return }
+        statusBegan = Date.now() / 1000
         statusProc.running = true
         statusKill.restart()
     }
@@ -141,6 +145,7 @@ Scope {
         engineError = ""
         const wasBusy = status && status.busy
         now = Date.now() / 1000
+        statusFrom = statusBegan
         status = s
         if (!ready) ready = true
         if (!adopted) { adopted = true; adopt(s) }
@@ -276,7 +281,12 @@ Scope {
                 } else if (!op.goneSince) {
                     n = Object.assign({}, op, { goneSince: now })
                 } else if (now - op.goneSince >= 10) {
-                    if (kind === "clips") {
+                    // The clock alone doesn't tell: the PC may have slept. A look that began since then does.
+                    if (statusFrom < op.goneSince + 10) {
+                        if (!statusProc.running) refreshStatus()
+                    } else if (came(kind, op, s)) {
+                        n = Object.assign({}, op, { phase: "done", doneAt: now })
+                    } else if (kind === "clips") {
                         showFlash("skip-busy", "A theme change is running; skip again when it finishes.")
                         n = null
                     } else {
@@ -288,6 +298,12 @@ Scope {
             if (n !== op) { next[kind] = n; changed = true }
         }
         if (changed) ops = next
+    }
+    // Nobody said how it went, as another change has been since; but it is as it was asked for.
+    function came(kind, op, s) {
+        if (kind === "theme") return s.theme === op.desired
+        if (kind === "lights" || kind === "screens") return s[kind] === (op.desired ? "on" : "off")
+        return kind === "schedule" && !!s.schedule && s.schedule.enabled === op.desired
     }
     function superseded(s, op, ns, pend) {
         if (s.ui_requested_ns !== undefined) return newerNs(String(s.ui_requested_ns || ""), ns)

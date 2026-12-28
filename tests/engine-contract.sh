@@ -192,7 +192,7 @@ words "nothing set up" "$bare" 'lian li: +not set up here'
 mkdir -p "$bare/.config/lianli"; echo '{"lcds": [' >"$bare/.config/lianli/config.json"
 words "a broken Lian Li config" "$bare" 'is not valid JSON'
 rc=0; out=$(HOME=$bare PCL_TEST_OVERRIDES=$stubs "$PCL" schedule on 2>&1) || rc=$?
-if (( rc != 0 )) && grep -q 'night_theme' <<<"$out" && grep -q 'schedule.json' <<<"$out"; then ok "schedule on without a schedule.json: says what to put in it"; else bad "schedule on without a schedule.json: exit $rc" "$out"; fi
+if (( rc != 0 )) && grep -q 'schedule set --night' <<<"$out" && grep -q 'schedule.json' <<<"$out"; then ok "schedule on without a schedule.json: says how to make one"; else bad "schedule on without a schedule.json: exit $rc" "$out"; fi
 
 # ---- 2. lock independence, clips next --nowait -------------------------------
 setsid flock "$K/lock" sleep 30 & bg+=($!); disown
@@ -337,6 +337,28 @@ if [[ $(sha256sum "$K/last-run.json") == "$sum" && $(wc -l <"$fx/claims.log") ==
 rm -f "$K/schedule-boundary"
 pcl schedule tick >/dev/null 2>&1
 jcheck "schedule tick at a boundary claims a run" '.op == "schedule-tick" and .rc == 0' "$(cat "$K/last-run.json")"
+
+# schedule set: the file only, and nothing on the case until the next boundary.
+kept=$(cat "$C/schedule.json"); sum=$(sha256sum "$K/last-run.json"); on_case=$(cat "$C/scheme")
+rc=0; out=$(pcl schedule set --night cyberpunk --from "$(hm -3600)" --to "$(hm 3600)" --json 2>&1) || rc=$?
+jcheck "schedule set: exit $rc, the night theme and its hours, still on" ".enabled == true and .night_theme == \"cyberpunk\" and .night_start == \"$(hm -3600)\" and .night_end == \"$(hm 3600)\" and $rc == 0" "$out"
+jcheck "schedule set: status has it, and the boundary behind it counts as handled" '.schedule.night_theme == "cyberpunk" and .schedule.handled == true' "$(sj)"
+pcl schedule tick >/dev/null 2>&1
+if [[ $(sha256sum "$K/last-run.json") == "$sum" && $(cat "$C/scheme") == "$on_case" ]]; then ok "schedule set: the case keeps what it has until the next boundary"; else bad "schedule set changed the case"; fi
+for args in "--night nowhere" "--from 25:00" "--to 7:00" "--from 08:00 --to 08:00" "" "--night" "--sun set"; do
+  rc=0; sum=$(sha256sum "$C/schedule.json"); pcl schedule set $args >/dev/null 2>&1 || rc=$?
+  if (( rc == 1 )) && [[ $(sha256sum "$C/schedule.json") == "$sum" ]]; then ok "schedule set ${args:-(nothing)}: refused, nothing written"; else bad "schedule set ${args:-(nothing)}: exit $rc"; fi
+done
+setsid flock "$K/lock" sleep 6 & bg+=($!); disown
+wait_for 5 bash -c "! flock -n '$K/lock' true"
+rc=0; pcl schedule set --to 06:30 >/dev/null 2>&1 || rc=$?
+if (( rc == 75 )); then ok "schedule set behind a running change: exit 75"; else bad "schedule set behind a running change: exit $rc"; fi
+wait_for 8 flock -n "$K/lock" true
+rm -f "$C/schedule.json"
+rc=0; out=$(pcl schedule set --from 22:30 2>&1) || rc=$?
+if (( rc == 1 )) && [[ ! -e $C/schedule.json ]] && grep -q -- '--night' <<<"$out"; then ok "schedule set, a first one without a theme: asks for it"; else bad "schedule set, a first one without a theme: exit $rc" "$out"; fi
+jcheck "schedule set, a first one: switched off, 23:00 to 07:00" '. == {v: 1, enabled: false, night_theme: "stealth", night_start: "23:00", night_end: "07:00"}' "$(pcl schedule set --night stealth --json)"
+printf '%s\n' "$kept" >"$C/schedule.json"
 
 # ---- 7. clips next --nowait, pause/resume ------------------------------------
 # A theme with a real two-clip folder (the linked themes may be symlinks,

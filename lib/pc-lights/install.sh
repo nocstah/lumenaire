@@ -13,7 +13,7 @@
 # shellcheck shell=bash disable=SC2034,SC2153,SC2154
 
 # ---- install ------------------------------------------------------------------
-# lumenaire install [--dry-run] [--units] [--hook] [--examples] [--agents]
+# lumenaire install [--dry-run] [--units] [--hook] [--examples] [--agents] [--app]
 #                   [--workarounds] [--desktop] [--replace] [--force] [--all]
 #
 # Puts this checkout (the folder bin/ and lib/ sit in: the plugin folder, or a
@@ -31,6 +31,8 @@
 #                  this PC knows the commands: a link in ~/.agents/skills, and in
 #                  the skills folder of each harness that is here (~/.claude,
 #                  ~/.codex, ~/.pi/agent, ~/.gemini, ~/.hermes)
+#   --app          the app (`lumenaire app`) in the launcher: its entry in
+#                  ~/.local/share/applications and its icon
 #   --workarounds  the TL fan LCD wake drop-in for lianli-daemon, only when the
 #                  hardware profile has TL fan LCDs (run `pc-lights detect` first)
 #   --desktop      the desktop wallpaper follows the theme (Omarchy with the Motion
@@ -39,7 +41,7 @@
 #                  hook, motion-wallpaper-theme.path (+ .service, enabled),
 #                  motion-wallpaper-monitors.service (the monitor watcher, enabled),
 #                  and the suggested key binding, printed: bindings.lua is never edited
-#   --all          --units --hook --examples --agents (not --workarounds, not --desktop)
+#   --all          --units --hook --examples --agents --app (not --workarounds, not --desktop)
 # Nothing that exists is overwritten by default: a file in the way of a link
 # needs --replace (it is backed up to ~/.cache/pc-lights/install-backup/ and
 # swapped atomically), a unit, hook or drop-in that differs from the shipped one
@@ -56,7 +58,7 @@
 # Exit: 0 done (or nothing to do), 1 a required tool is missing or something was
 # left alone that needs --replace/--force, 2 bad usage.
 
-INSTALL_USAGE="usage: pc-lights install [--dry-run] [--units] [--hook] [--examples] [--agents] [--workarounds] [--desktop] [--replace] [--force] [--all]"
+INSTALL_USAGE="usage: pc-lights install [--dry-run] [--units] [--hook] [--examples] [--agents] [--app] [--workarounds] [--desktop] [--replace] [--force] [--all]"
 
 # The units systemd/ ships; the feeds pair only goes in when pc-lights-feeds
 # exists (bin/ or ~/.local/bin), the rest always.
@@ -383,6 +385,16 @@ inst_agents() {
   done
 }
 
+# The app in the launcher. The entry starts ~/.local/bin/lumenaire, so it stays
+# right when the checkout moves and install links it again.
+inst_app() {
+  local data=$HOME/.local/share
+  inst_head "app"
+  [[ -f $INST_ROOT/app/dist/index.html ]] || die "install: the app is not built (make app)"
+  inst_file "$INST_ROOT/app/lumenaire.desktop" "$data/applications/lumenaire.desktop" || true
+  inst_file "$INST_ROOT/app/dist/icon.svg" "$data/icons/hicolor/scalable/apps/lumenaire.svg" || true
+}
+
 inst_copy_dir() {   # <src dir> <dest dir>: copy to a hidden temp name, then rename
   local tmp
   tmp=$(dirname "$2")/.$(basename "$2").pcl-install.$$
@@ -442,7 +454,7 @@ inst_workarounds() {
 }
 
 install_cmd() {
-  local a want_units='' want_hook='' want_examples='' want_agents='' want_workarounds='' want_desktop=''
+  local a want_units='' want_hook='' want_examples='' want_agents='' want_app='' want_workarounds='' want_desktop=''
   for a in "$@"; do
     case $a in
       --dry-run) INST_DRY=1 ;;
@@ -450,9 +462,10 @@ install_cmd() {
       --hook) want_hook=1 ;;
       --examples) want_examples=1 ;;
       --agents) want_agents=1 ;;
+      --app) want_app=1 ;;
       --workarounds) want_workarounds=1 ;;
       --desktop) want_desktop=1 ;;
-      --all) want_units=1 want_hook=1 want_examples=1 want_agents=1 ;;
+      --all) want_units=1 want_hook=1 want_examples=1 want_agents=1 want_app=1 ;;
       --replace) INST_REPLACE=1 ;;
       --force) INST_FORCE=1 ;;
       -h | --help) echo "$INSTALL_USAGE"; return 0 ;;
@@ -472,6 +485,7 @@ install_cmd() {
   if [[ -n $want_hook ]]; then inst_hook; fi
   if [[ -n $want_examples ]]; then inst_examples; fi
   if [[ -n $want_agents ]]; then inst_agents; fi
+  if [[ -n $want_app ]]; then inst_app; fi
   if [[ -n $want_workarounds ]]; then inst_workarounds; fi
   if [[ -n $want_desktop ]]; then inst_desktop; fi
   inst_activate

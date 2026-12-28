@@ -424,7 +424,7 @@ status_json() {
     | ($en and $kind == "night" and $lb != "") as $night
     | ($clips != "on") as $paused
     | (if $cj != null and $cj.theme == $theme then $cj else null end) as $cs
-    | {v: 1, v_minor: 7, ts: $now, theme: $theme, day_theme: $day,
+    | {v: 1, v_minor: 8, ts: $now, theme: $theme, day_theme: $day,
        screens_show: ([$c.lcds[]?.path | strings | capture("/themes/(?<t>[^/]+)/").t]
                       | group_by(.) | max_by(length) | .[0]?),
        lights: $lights, screens: $screens,
@@ -564,6 +564,7 @@ eff_file() { eff_files "$1" | cut -f2; }
 # (LIGHTS_V16_JQ above).
 # v1.7 (the variations of a theme): "v_minor": 7; the rest of it is in the
 # editor view ("vary") and "theme vary --json" (editor.sh).
+# v1.8 (the app): "v_minor": 8; "schedule set" changes the night theme and its hours.
 # status --json v1.2: "v_minor": 2, "preview" (the session file
 # $CACHE/preview.json, lib/pc-lights/preview.sh, or null) and "drafts".
 # themes --json has "moving" since v1.6: the effect a theme moves with (the

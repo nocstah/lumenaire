@@ -409,7 +409,7 @@ run th vary aurora --json
 jc "a saved theme: its variations, the original first and marked" '.v == 1 and .name == "aurora" and .draft == false and .rev == 0
   and (.variations | map(.name)) == ["original", "close", "opposite", "split", "single", "swapped", "night"] and (.variations | map(.current)) == [true, false, false, false, false, false, false]
   and all(.variations[]; (.title | length > 0) and (.text | length > 0) and (.colors | length > 1 and all(.[]; test("^[0-9a-f]{6}$"))) and (.palette | has("primary")))
-  and (.variations | map(.colors) | unique | length) == 7'
+  and (.variations | map(.colors) | unique | length) == 7 and all(.variations[]; .palette.primary as $p | .lights | has("palette") and (has("screens") | not) and (.palette.primary | ltrimstr("#") | ascii_downcase) == ($p | ltrimstr("#") | ascii_downcase))'
 if [[ $was == "$(sha "$TD/aurora/theme.json") $(drafts)" ]]; then ok "listing them changes nothing"; else bad "listing them changes nothing"; fi
 run th vary aurora
 if [[ $rc == 0 && $out == "* original "* && $out == *$'\n'"  night "* && $out == *"theme duplicate aurora <new name> --vary <variation>"* ]]; then ok "in words: one a line, and what to type"; else bad "theme vary in words" "$out"; fi
@@ -599,6 +599,17 @@ jc "discard" '.discarded and .name == "racer"'
 check "draft gone" test ! -e "$C/drafts/racer.json"
 run th discard racer --json; rcis "discard again: 2 not-found" 2 not-found
 th edit glacier >/dev/null 2>&1; th set glacier /palette/primary ff0000 >/dev/null
+run th discard glacier --if-clean --json; rcis "discard --if-clean, with edits: exit 0" 0
+jc "... and they stay" '.discarded == false'
+check "... in the draft" jq -e '.theme.palette.primary == "ff0000"' "$C/drafts/glacier.json"
+th revert glacier >/dev/null
+run th discard glacier --if-clean --json
+jc "discard --if-clean, back as it was saved: gone" .discarded
+check "... really" test ! -e "$C/drafts/glacier.json"
+th new unsaved --palette primary=ff0000 >/dev/null; run th discard unsaved --if-clean --json
+jc "discard --if-clean keeps a theme that was never saved" '.discarded == false'
+th discard unsaved >/dev/null
+th edit glacier >/dev/null 2>&1; th set glacier /palette/primary ff0000 >/dev/null
 run th revert glacier --json
 jc "revert: back to saved as a new rev" ".rev == 3 and (.dirty | not) and .theme == $(jq -c . "$TD/glacier/theme.json")"
 th discard glacier >/dev/null
@@ -636,6 +647,20 @@ t_dir=$(jq -r .trash <<<"$out")
 check "moved to the trash, whole" test -f "$t_dir/theme.json" -a ! -e "$TD/aurora" -a "${t_dir%/*}" = "$C/themes.trash"
 check "draft and previews dropped" test ! -e "$C/drafts/aurora.json" -a ! -e "$K/previews/aurora.webp" -a ! -e "$K/previews/aurora.json"
 run th delete aurora --json; rcis "delete again: 2 not-found" 2 not-found
+run th undelete auror --json; rcis "undelete a name that only starts alike: 2 not-found" 2 not-found
+run th undelete aurora --json; rcis "undelete aurora: exit 0" 0
+check "back where it was, whole" test -f "$TD/aurora/theme.json" -a ! -e "$t_dir"
+run th undelete aurora --json; rcis "undelete again: 2 not-found" 2 not-found
+wall='{"kind":"file","path":"/walls/one.png"}'
+jq --argjson w "$wall" '.themes.aurora = $w' <(cat "$C/desktop.json" 2>/dev/null || echo '{}') >"$T/desktop.new" && mv "$T/desktop.new" "$C/desktop.json"
+th delete aurora >/dev/null; mkdir "$TD/aurora"
+jc "its wallpaper is forgotten" '.themes | has("aurora") | not' "$(cat "$C/desktop.json")"
+run th undelete aurora --json; rcis "undelete while the name is taken: 2 exists" 2 exists
+rmdir "$TD/aurora"
+th undelete aurora >/dev/null
+jc "undelete brings back the wallpaper chosen for it" ".themes.aurora == $wall" "$(cat "$C/desktop.json")"
+check "… and leaves no trace of that in the theme" test ! -e "$TD/aurora/.desktop.json"
+th delete aurora >/dev/null
 
 echo "# rename rewrites every reference byte for byte"
 for f in scheme day-scheme schedule.json omarchy-map.json; do cp -p "$C/$f" "$T/$f.before"; done
@@ -816,8 +841,8 @@ jc "targets: the fan list by index, pump and main their own entry; nothing share
   and all(.screens[]; .shared_with == [] and .changed == false)'
 jc "orientation: model + mount (fans 1-3 at 180, the pump and 8.8\" at 90)" '[.screens[].orientation] == [180, 180, 180, 0, 0, 90, 90]'
 jc "pump: folder-form clips expanded, rotate 300" '.screens[5].clips == {rotate: 300, shuffle: false, folder_form: true, max: 64,
-  items: [{i: 0, rel: "media/pump.mp4", from: "path", where: "root", title: "pump", thumb: .screens[5].clips.items[0].thumb, thumb_state: "ready", duration: 12},
-          {i: 1, rel: "media/pump/pump-2.mp4", from: "folder", where: "root", title: "pump 2", thumb: .screens[5].clips.items[1].thumb, thumb_state: "ready", duration: 10}]}'
+  items: [{i: 0, rel: "media/pump.mp4", from: "path", where: "root", abs: .screens[5].media.abs, title: "pump", thumb: .screens[5].clips.items[0].thumb, thumb_state: "ready", duration: 12},
+          {i: 1, rel: "media/pump/pump-2.mp4", from: "folder", where: "root", abs: (.media_root + "/media/pump/pump-2.mp4"), title: "pump 2", thumb: .screens[5].clips.items[1].thumb, thumb_state: "ready", duration: 10}]}'
 jc "main: the template (installed, preview art), modes template|media; no media" '.screens[6] | .template.id == "us88-sakura" and .template.rel == "us88/us88-sakura.template.json"
   and .template.installed and (.template.thumb | endswith("/sakura/src/preview-us88.jpg")) and .modes == {current: "template", can: ["template", "media"]} and .media == null'
 jc "media: where root, probe, exact fit, thumb ready; brightness via the role alias" '.screens[0] | .media.where == "root" and .media.probe == {kind: "video", w: 400, h: 400, duration: 12, fps: 24, bytes: 2929166}

@@ -1,6 +1,6 @@
 # Lumenaire
 
-Lumenaire for Omarchy is the Omarchy bar interface for `lumenaire` (alias
+Lumenaire is an app and an Omarchy bar panel for `lumenaire` (alias
 `pc-lights`), the engine behind the
 desktop's case lighting: Lian Li TL fans, Strimer cables, the HydroShift pump
 ring and screen, the 8.8" screen, and the GPU, board and RAM through OpenRGB.
@@ -11,9 +11,9 @@ plugin), and glance at pump and coolant readings.
 
 `lumenaire` owns everything that changes the hardware: themes and their files,
 the lock, the Lian Li daemon and OpenRGB writes, the night schedule, the
-Omarchy theme pairing and the preview images. The plugin never writes a colour,
-a daemon setting or a theme file. It starts engine commands, reads
-`lumenaire status --json` and `themes --json`, and reads telemetry from the
+Omarchy theme pairing and the preview images. Neither the app nor the plugin
+writes a colour, a daemon setting or a theme file. They start engine commands, read
+`lumenaire status --json` and `themes --json`, and read telemetry from the
 daemon's socket with a fixed whitelist of read-only methods.
 
 A theme apply takes 20 s to three minutes and can fall back to a daemon
@@ -23,6 +23,16 @@ files. Closing the panel, reloading the plugin or restarting the shell never
 interrupts it. The interface is explicit about what is happening: which step
 an apply is on and for how long, what is queued behind it, what failed and
 which devices missed it. A failure stays visible until it has been seen.
+
+The app (`lumenaire app`) is where people design: a window with their own case
+in view on the left, drawn light by light, and what they work with on the right.
+The bar panel is for a glance and a quick change. Both do the same things; the
+app also sets the night theme's hours and has an agent to ask.
+
+Asking an agent is a way to work, not a machine that decides. The person says
+what they want in their own words; the agent, one that is already on the PC,
+builds it on a draft while they watch the drawing. Their saved themes stay as
+they were until they save, and only their own click changes the case.
 
 Behaviour rules:
 

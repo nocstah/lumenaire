@@ -934,7 +934,7 @@ def ed_scr_row($R; $T; $P; $MM; $X; $info):
         folder_form: any(($e.clips | arrays // [])[] | strings; . as $c | ($X.folders // {}) | has($c)),
         max: ed_clip_max,
         items: [ed_clip_items($e; $X.folders) | to_entries[] | .key as $i | .value as $c | ed_file($c.rel; $X) as $f
-                | {i: $i, rel: $c.rel, from: $c.from, where: $f.where, title: ($c.rel | media_title),
+                | {i: $i, rel: $c.rel, from: $c.from, where: $f.where, abs: ($f.abs // null), title: ($c.rel | media_title),
                    thumb: ($f.thumb // null), thumb_state: ($f.thumb_state // "none"),
                    duration: (($f.probe | objects | .duration) // null)}]}
      else null end) as $clips

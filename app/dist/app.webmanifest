@@ -1,0 +1,10 @@
+{
+  "name": "Lumenaire",
+  "short_name": "Lumenaire",
+  "description": "The lights and screens in your PC case",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#15121a",
+  "theme_color": "#15121a",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
