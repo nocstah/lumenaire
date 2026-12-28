@@ -11,8 +11,8 @@ import type { Pose, Way, Wear } from './room/stage'
 
 const HUB = 'https://github.com/nocstah/lumenaire'
 const doc = (f: string) => `${HUB}/blob/main/docs/${f}.md`
-/** At the top of a small window, to one side, so that the window behind it is seen. */
-const top = (s: number, yaw = -.12, more: Partial<Pose> = {}): Pose => ({ x: .64, y: .255, s, yaw, pitch: .08, win: 40, ...more })
+/** At the top of a small window, on the right of it: the window has the left. */
+const top = (yaw = -.12, more: Partial<Pose> = {}): Pose => ({ x: .725, y: .255, s: .62, yaw, pitch: .08, ...more })
 /** The colour a look gives a small window, where the words are not painted on the wall. */
 const tint = ([a, b = a]: string[]) => `color-mix(in oklab, #${a} 74%, #${b})`
 const still = (id: string): Wear => ({ look: own(id).look, art: artOf(id), view: viewOf(id), tint: tint(own(id).leds) })
@@ -22,13 +22,13 @@ const ease = (t: number) => { const x = Math.max(0, Math.min(1, t)); return x * 
 const by = (fix: [number, number], ...at: [number, Pose][]): Way => (t) => {
   const i = Math.max(1, at.findIndex(([m]) => m >= t)), [[m, a], [n, b]] = [at[i - 1], at[i]], k = ease((t - m) / (n - m)), mix = (p = 0, q = 0) => p + (q - p) * k, s = Math.exp(mix(Math.log(a.s), Math.log(b.s)))
   const to = (p = 0, q = 0, f: number) => f + mix((p - f) * a.s, (q - f) * b.s) / s
-  return { x: mix(a.x, b.x), y: mix(a.y, b.y), s, yaw: mix(a.yaw, b.yaw), pitch: mix(a.pitch, b.pitch), px: to(a.px, b.px, fix[0]), py: to(a.py, b.py, fix[1]), win: mix(a.win, b.win), near: mix(a.near ?? 1, b.near ?? 1), hush: mix(a.hush, b.hush), books: mix(a.books, b.books), plant: mix(a.plant ?? 1, b.plant ?? 1), fix }
+  return { x: mix(a.x, b.x), y: mix(a.y, b.y), s, yaw: mix(a.yaw, b.yaw), pitch: mix(a.pitch, b.pitch), px: to(a.px, b.px, fix[0]), py: to(a.py, b.py, fix[1]), win: a.win === undefined || b.win === undefined ? undefined : mix(a.win, b.win), near: mix(a.near ?? 1, b.near ?? 1), hush: mix(a.hush, b.hush), books: mix(a.books, b.books), plant: mix(a.plant ?? 1, b.plant ?? 1), aside: mix(a.aside, b.aside), fix }
 }
 
 // ---- 1: the room
 const THEMES = ['sakura-moonrise', 'red-cathedral', 'tiger-river', 'aurora', 'ember', 'glacier']
 const THEME_CHOICES: Choice[] = THEMES.map((id) => { const o = own(id); return { id, name: o.name, light: { colors: o.leds.slice(0, 3) } } })
-const HERO: [Pose, Pose] = [{ x: .785, y: .58, s: .60, yaw: -.30, pitch: .07, win: 150 }, { x: .64, y: .255, s: .70, yaw: -.16, pitch: .07, win: 40 }]
+const HERO: [Pose, Pose] = [{ x: .812, y: .575, s: .51, yaw: -.24, pitch: .07 }, top(-.16, { pitch: .07 })]
 function Hero({ theme, onTheme }: { theme: string; onTheme: (id: string) => void }) {
   return (
     <Scene id="hero" label="hero-h" wide={HERO[0]} narrow={HERO[1]} wear={useMemo(() => still(theme), [theme])} className="hero">
@@ -44,7 +44,7 @@ function Hero({ theme, onTheme }: { theme: string; onTheme: (id: string) => void
 }
 
 // ---- 2: the desktop
-const DESKTOP: [Pose, Pose] = [{ x: .82, y: .70, s: .475, yaw: -.22, pitch: .08, win: 130 }, top(.70, -.3)]
+const DESKTOP: [Pose, Pose] = [{ x: .818, y: .59, s: .49, yaw: -.20, pitch: .08 }, top(-.24)]
 function Desktop() {
   const s = useStage(), here = useSeen((x) => x.active === 'desktop', false), [id, setId] = useState('tokyo-night'), [held, hold] = useState(false), o = OMARCHY.find((x) => x.id === id)!
   // It goes through a few by itself until you choose.
@@ -63,7 +63,7 @@ function Desktop() {
       <div className="after">
         <p>Switch themes in Omarchy, and the lights and screens follow by themselves. The look is made from the theme’s own colours, so all of these work, and so does the one you wrote yourself.</p>
         <figure className="pair" style={{ '--a': `#${o.desk.accent}`, '--b': `#${o.leds[0]}` } as CSSProperties}>
-          <span><i />#{o.desk.accent}<small>on your monitor</small></span><span><i />#{o.leds[0]}<small>on the LEDs</small></span>
+          <span><i />#{o.desk.accent}<small>monitor</small></span><span><i />#{o.leds[0]}<small>LEDs</small></span>
           <figcaption>An LED is no monitor: a soft colour comes out almost white. So each one is mixed again for LEDs.</figcaption>
         </figure>
       </div>
@@ -82,9 +82,9 @@ const EFFECTS = [
 ]
 const light = (e: (typeof EFFECTS)[number]) => ({ effect: e.id, colors: own(e.theme).leds, period: e.period, floor: e.floor, spread: .5 })
 const EFFECT_CHOICES: Choice[] = EFFECTS.map((e) => ({ id: e.id, name: e.name, light: light(e) }))
-const MOVING: [Pose, Pose] = [{ x: .205, y: .60, s: .60, yaw: .30, pitch: .07, win: -230, books: 1, plant: 0 }, top(.70, -.2)]
+const MOVING: [Pose, Pose] = [{ x: .37, y: .585, s: .50, yaw: .14, pitch: .07, plant: 0 }, top(-.2)]
 /** Down to the cables, along them to the pump, and back. */
-const GLIDE = by([118, -112], [0, MOVING[0]], [.12, { ...MOVING[0], hush: .5 }], [.42, { x: .25, y: .5, s: 2.5, yaw: .66, pitch: .17, px: 118, py: -112, win: -230, near: .40, hush: .97, books: 1, plant: 0 }], [.72, { x: .25, y: .52, s: 2.0, yaw: .10, pitch: .02, px: -170, py: -110, win: -230, near: .40, hush: .97, books: 1, plant: 0 }], [.93, { ...MOVING[0], yaw: .24, hush: .9 }], [1, { ...MOVING[0], yaw: .24 }])
+const GLIDE = by([118, -112], [0, MOVING[0]], [.12, { ...MOVING[0], hush: .5 }], [.42, { x: .25, y: .5, s: 2.5, yaw: .66, pitch: .17, px: 118, py: -112, near: .40, hush: .97, plant: 0 }], [.72, { x: .25, y: .52, s: 2.0, yaw: .10, pitch: .02, px: -170, py: -110, near: .40, hush: .97, plant: 0 }], [.93, { ...MOVING[0], yaw: .06, hush: .6 }], [1, { ...MOVING[0], yaw: .06 }])
 function Moving() {
   const [id, setId] = useState('aurora'), e = EFFECTS.find((x) => x.id === id)!
   return (
@@ -105,7 +105,7 @@ const ASKED = [
   { id: 'quiet-water', say: 'calmer, and nothing pink', got: 'Two blues with green on the crests, rolling slowly through each other. The screens go still with it.' },
   { id: 'sakura-moonrise', say: 'spring, just after the moon came up', got: 'Rose on the inside of the fans, violet round them, and petals falling across all seven screens.' },
 ]
-const ASK: [Pose, Pose] = [{ x: .795, y: .59, s: .60, yaw: -.24, pitch: .07, win: 90 }, top(.70, -.16)]
+const ASK: [Pose, Pose] = [{ x: .812, y: .58, s: .51, yaw: -.22, pitch: .07 }, top(-.16)]
 function Ask() {
   const s = useStage(), [id, setId] = useState('rainy-night'), a = ASKED.find((x) => x.id === id)!
   return (
@@ -125,12 +125,13 @@ function Ask() {
 }
 
 // ---- 5: the screens
-const GLASS: [Pose, Pose] = [{ x: .70, y: .5, s: 1.0, yaw: -.24, pitch: .11, px: 0, py: 100, win: 430 }, top(1.3, -.2, { px: 0, py: 170, x: .56 })]
-const NIGHT: [Pose, Pose] = [{ x: .80, y: .53, s: .52, yaw: -.18, pitch: .08, win: -20, books: 1 }, top(.70, -.12)]
+const GLASS: [Pose, Pose] = [{ x: .335, y: .5, s: .98, yaw: .16, pitch: .11, px: 0, py: 100, plant: 0 }, top(-.2, { s: 1.3, py: 170, x: .56 })]
+const NIGHT: [Pose, Pose] = [{ x: .812, y: .52, s: .50, yaw: -.20, pitch: .08 }, top()]
 /** Into the pump's screen until there is only its picture, and out again by the window, which shows the same place. */
-const PUMP: Pose = { x: .5, y: .5, s: 7.6, yaw: 0, pitch: 0, px: -183, py: -159, win: 430, near: .42 }, PANE: Pose = { x: .5, y: .5, s: 1.32, yaw: 0, pitch: 0, px: -1500, py: -425, win: -1500 }
-const CUT = .47, IN = by([-183, -159], [0, GLASS[0]], [.12, GLASS[0]], [.42, PUMP], [CUT, PUMP]), OUT = by([-1500, -425], [CUT, PANE], [.70, PANE], [1, NIGHT[0]])
-const FLY: Way = (t) => ({ ...(t < CUT ? IN : OUT)(t), cut: t < CUT ? 0 : 1, into: ease((t - .36) / .07) * (1 - ease((t - .62) / .09)), wide: ease((t - CUT) / .17) })
+const PUMP: Pose = { x: .5, y: .5, s: 7.6, yaw: 0, pitch: 0, px: -183, py: -159, near: .42, plant: 0 }
+const CUT = .47, IN = by([-183, -159], [0, GLASS[0]], [.12, GLASS[0]], [.42, PUMP], [CUT, PUMP])
+const out = (win: number) => { const pane: Pose = { x: .5, y: .5, s: 2.1, yaw: 0, pitch: 0, px: win, py: -425, win }; return by([win, -425], [CUT, pane], [.70, pane], [1, { ...NIGHT[0], win }]) }
+const FLY: Way = (t, beside) => ({ ...(t < CUT ? IN : out(beside(NIGHT[0])))(t, beside), cut: t < CUT ? 0 : 1, into: ease((t - .36) / .07) * (1 - ease((t - .62) / .09)), wide: ease((t - CUT) / .17) })
 function Glass({ theme }: { theme: string }) {
   const s = useStage(), pick = useRef<HTMLInputElement>(null), [mine, setMine] = useState(false), [over, setOver] = useState(false), [no, setNo] = useState('')
   const [away, setAway] = useState(false); useAlong('screens', (t) => setAway(t > .27))
@@ -143,7 +144,7 @@ function Glass({ theme }: { theme: string }) {
     setMine(true); s.light(true)
   }, [s])
   return (
-    <Scene id="screens" label="screens-h" wide={GLASS[0]} narrow={GLASS[1]} way={FLY} wear={useMemo(() => still(theme), [theme])} className="glass">
+    <Scene id="screens" label="screens-h" wide={GLASS[0]} narrow={GLASS[1]} way={FLY} wear={useMemo(() => still(theme), [theme])} className="right glass">
       <div onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); take(e.dataTransfer.files[0]) }} className={`drop ${over ? 'over' : ''}`} inert={away}>
         <Wall id="screens-h">The screens join in.</Wall>
         <p className="lead">On the fans, the pump and the long 8.8-inch one: a picture or a video from the theme, cropped to the shape of each screen, or a clock and your temperatures.</p>
@@ -202,9 +203,9 @@ const PARTS = [
   { name: 'Screens', text: 'TL fan screens, and the 8.8-inch Universal Screen with its ring', roles: ['screen.main.ring', 'screen.main'] },
   { name: 'Graphics card, motherboard, memory', text: 'whatever OpenRGB can drive on your PC', roles: ['gpu', 'board', 'board.argb', 'ram'] },
 ]
-const REACH: [Pose, Pose] = [{ x: .205, y: .60, s: .58, yaw: .28, pitch: .08, win: -250, books: 1, plant: 0 }, top(.70, -.12)]
+const REACH: [Pose, Pose] = [{ x: .37, y: .585, s: .50, yaw: .12, pitch: .08, plant: 0 }, top()]
 /** Round to the side as it comes apart, and back. */
-const ROUND = by([0, 0], [0, REACH[0]], [.16, { x: .25, y: .60, s: .58, yaw: .62, pitch: .18, win: -330, near: .85, hush: .4, books: 1, plant: 0 }], [.84, { x: .25, y: .60, s: .58, yaw: .48, pitch: .16, win: -260, near: .85, hush: .4, books: 1, plant: 0 }], [1, REACH[0]])
+const ROUND = by([0, 0], [0, REACH[0]], [.16, { x: .375, y: .575, s: .49, yaw: .40, pitch: .16, near: .9, hush: .3, plant: 0, aside: 230 }], [.84, { x: .375, y: .575, s: .49, yaw: .30, pitch: .15, near: .9, hush: .3, plant: 0, aside: 230 }], [1, REACH[0]])
 function Reach({ theme }: { theme: string }) {
   // It comes apart as you read on, and each part gets its turn; the one that you point at goes first.
   const [mine, setI] = useState(-1), [turn, setTurn] = useState(-1), [apart, setApart] = useState(0), i = mine >= 0 ? mine : turn, roles = i < 0 ? null : PARTS[i].roles
@@ -222,7 +223,7 @@ function Reach({ theme }: { theme: string }) {
 
 // ---- 8: having it
 const LINES = ['git clone https://github.com/nocstah/lumenaire ~/.local/share/lumenaire', '~/.local/share/lumenaire/bin/lumenaire install --all']
-const HAVE: [Pose, Pose] = [{ x: .825, y: .61, s: .54, yaw: -.36, pitch: .09, win: 270 }, top(.70, -.3)]
+const HAVE: [Pose, Pose] = [{ x: .818, y: .58, s: .49, yaw: -.24, pitch: .08 }, top(-.26)]
 function Install({ theme }: { theme: string }) {
   const [done, setDone] = useState(false)
   const copy = () => { void navigator.clipboard.writeText(LINES.join('\n')).then(() => { setDone(true); setTimeout(() => setDone(false), 2200) }).catch(() => {}) }
@@ -245,7 +246,7 @@ function Install({ theme }: { theme: string }) {
 }
 
 // ---- 9: the end
-const CLOSE: [Pose, Pose] = [{ x: .5, y: .685, s: .42, yaw: -.10, pitch: .05, win: 60, books: 1 }, top(.66, -.1)]
+const CLOSE: [Pose, Pose] = [{ x: .60, y: .69, s: .41, yaw: -.10, pitch: .05 }, top(-.1)]
 function Close({ theme }: { theme: string }) {
   return (
     <Scene id="close" label="close-h" wide={CLOSE[0]} narrow={CLOSE[1]} wear={useMemo(() => still(theme), [theme])} className="close">

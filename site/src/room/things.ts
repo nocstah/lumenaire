@@ -1,16 +1,16 @@
 import { BufferAttribute, BoxGeometry, BufferGeometry, CatmullRomCurve3, ConeGeometry, DoubleSide, GLSL3, LatheGeometry, Mesh, RawShaderMaterial, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3, type IUniform } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { FIELD } from '@stage/room/shaders'
-import { FOOT, THROUGH } from './window'
+import { FOOT, THROUGH, WALL, WINDOW } from './window'
 
-/* What else is in the room: a plant, a few books with a mug on them, and somebody on top of the case, where it is
-   warm. None of it has light of its own. You see it where the case or the window catches an edge of it. */
+/* What else is in the room: a plant, a few books with a mug on them, and somebody on the window sill, looking out.
+   None of it has light of its own. You see it where the case or the window catches an edge of it. */
 
 const VERT = /* glsl */ `
-in vec3 position; in vec3 normal; in vec4 own; uniform mat4 modelMatrix; uniform mat4 viewMatrix; uniform mat4 projectionMatrix; uniform float time; uniform vec3 place;
+in vec3 position; in vec3 normal; in vec4 own; uniform mat4 modelMatrix; uniform mat4 viewMatrix; uniform mat4 projectionMatrix; uniform float time; uniform vec3 place; uniform float across;
 out vec3 P; out vec3 N; out vec4 S;
 void main() {
-  vec3 p = position; S = own;
+  vec3 p = position; p.x *= across; S = own;
   // The tail goes slowly to and fro, the leaves hardly; now and then an ear turns.
   float w = own.z; if (own.w < .5) p.x += sin(time * .55 + w * 2.2) * w * w * 15.; else if (own.w < 1.5) { p.x += sin(time * .31 + p.y * .006 + p.z * .02) * w * w * 9.; p.y += sin(time * .23 + p.x * .01) * w * w * 4.; }
   if (own.w > 1.5 && own.w < 2.5) { float k = fract(time / 7.3); p.x -= w * 7. * exp(-pow((k - .5) * 90., 2.)) + w * 6. * exp(-pow((k - .53) * 90., 2.)); }
@@ -31,7 +31,7 @@ void main() {
   float facing = max(dot(n, v), 0.);
   c += near_ * reach * pow(max(0., dot(reflect(-v, n), to)), 18.) * S.y;
   // From behind, the window draws a line round it.
-  if (S.w > 8. || (S.w > .5 && S.w < 1.5)) c += outside * smoothstep(.70, 1., 1. - facing) * (.6 + max(0., n.y)) * step(-300., P.y);
+  if (S.w > 8. || (S.w > .5 && S.w < 1.5)) c += outside * smoothstep(.70, 1., 1. - facing) * (.6 + max(0., n.y)) * step(${WINDOW.y - WINDOW.h + 2}., P.y);
   // By day they stay dark against the window.
   c += ground * S.x * (.06 + .10 * max(0., n.y)) + beam * reaches(P, size) * max(0., dot(n, normalize(vec3(-slant.xy, -1.)))) * S.x * .45;
   float a = there;
@@ -105,23 +105,31 @@ function books() {
   return mergeGeometries(all)!
 }
 
-/** On top of the case, and beside it on both sides. */
-const AT: [number, number, number][] = [[112, 449, -26], [640, FOOT, -190], [-640, FOOT, -110]]
+/** The board under the window. */
+const sill = () => made(new BoxGeometry(1, 24, 118).translate(0, -12, 59), [.55, .12, 0, 9])
+
+const SILL = WINDOW.y - WINDOW.h
+/** On the sill, beside the case on both sides, and the sill itself. */
+const AT: [number, number, number][] = [[0, SILL, WALL + 56], [640, FOOT, -190], [-640, FOOT, -110], [0, SILL, WALL]]
 
 export class Things {
-  private shapes = [cat(), plant(), books()]
+  private shapes = [cat().scale(1.25, 1.25, 1.05), plant(), books(), sill()]
   private skins: RawShaderMaterial[]
   /** How far the plant and the books are there: each on its side of the case, when there are no words on it. */
-  readonly there = [{ value: 1 }, { value: 1 }, { value: 0 }]
+  readonly there = [{ value: 1 }, { value: 1 }, { value: 0 }, { value: 1 }]
   constructor(all: Record<string, IUniform>) {
-    this.skins = this.shapes.map((_, i) => new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: VERT, fragmentShader: FRAG, side: DoubleSide, uniforms: { ...all, there: this.there[i], place: { value: new Vector3(...AT[i]) } } }))
+    this.skins = this.shapes.map((_, i) => new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: VERT, fragmentShader: FRAG, side: DoubleSide, uniforms: { ...all, there: this.there[i], place: { value: new Vector3(...AT[i]) }, across: { value: 1 } } }))
   }
   /** `floor`: only what stands on it, for the mirror in it. */
   meshes(floor = false) {
     return this.shapes.map((g, i) => {
       const m = new Mesh(g, this.skins[i]); m.frustumCulled = false
       return m
-    }).slice(floor ? 1 : 0)
+    }).slice(floor ? 1 : 0, floor ? 3 : 4)
+  }
+  /** The window is there now: its middle, and half its width. */
+  by(middle: number, half: number) {
+    const [c, , , s] = this.skins; (c.uniforms.place.value as Vector3).x = middle + 190; (s.uniforms.place.value as Vector3).x = middle; s.uniforms.across.value = half * 2 + 90
   }
   /** What is on its way in or out is drawn as glass is; the rest is solid. */
   show(plant: number, books: number) {

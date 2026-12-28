@@ -23,14 +23,14 @@ const SHORT: Record<string, string> = { 'sakura-moonrise': 'sakura', 'red-cathed
 export const artOf = (id: string): Art => ({ colours: own(id).leds, ...ART[id], id: SHORT[id] ?? id })
 /** What is outside the window with each: paintings of Kaze's, which are live wallpapers themselves. */
 const VIEW: Record<string, Omit<View, 'id' | 'src'> & { of: string }> = {
-  'sakura-moonrise': { of: 'moonrise', at: [.41, .355], flip: true, large: 1.25, gain: .62, falls: 'petals', flecks: 'd98aa8', pump: [.443, .139, .364, .302] }, 'red-cathedral': { of: 'cathedral', gain: .42, falls: 'embers', flecks: 'ff6a3c', pump: [.469, .406, .377, .316] }, 'tiger-river': { of: 'river', gain: .20, falls: 'petals', flecks: '9c4a5a', pump: [.156, .396, .377, .316] },
-  aurora: { of: 'fjord', gain: .85, falls: 'snow', flecks: '56707c' }, ember: { of: 'lake', gain: .42 }, glacier: { of: 'peaks', at: [.565, .5], gain: .42, falls: 'snow', flecks: '6a7fa6' },
-  'rainy-night': { of: 'alley', gain: .95, falls: 'rain' }, 'banked-fire': { of: 'volcano', gain: 1.7, at: [.44, .52], flip: true, falls: 'embers', flecks: 'ff7a2c' }, 'quiet-water': { of: 'bay', gain: 1.25 }, 'deep-night': { of: 'milkyway', gain: .85 },
+  'sakura-moonrise': { of: 'moonrise', at: [.61, .56], large: 1.2, gain: .62, falls: 'petals', flecks: 'd98aa8', pump: [.443, .139, .364, .302] }, 'red-cathedral': { of: 'cathedral', at: [.64, .5], gain: .42, falls: 'embers', flecks: 'ff6a3c', pump: [.469, .406, .377, .316] }, 'tiger-river': { of: 'river', at: [.68, .5], gain: .20, falls: 'petals', flecks: '9c4a5a', pump: [.156, .396, .377, .316] },
+  aurora: { of: 'fjord', at: [.82, .5], gain: .85, falls: 'snow', flecks: '56707c' }, ember: { of: 'lake', at: [.64, .5], gain: .42 }, glacier: { of: 'peaks', at: [.64, .5], gain: .42, falls: 'snow', flecks: '6a7fa6' },
+  'rainy-night': { of: 'alley', at: [.47, .5], gain: .95, falls: 'rain' }, 'banked-fire': { of: 'volcano', gain: 1.7, at: [.66, .5], falls: 'embers', flecks: 'ff7a2c' }, 'quiet-water': { of: 'bay', at: [.55, .5], gain: 1.25 }, 'deep-night': { of: 'milkyway', at: [.68, .5], gain: .85 },
 }
 export const viewOf = (id: string): View | undefined => { const v = VIEW[id]; return v && { ...v, id: v.of, src: `/views/${v.of}.webp` } }
 /** For one of Omarchy's themes: its hills again, wide, and by night. */
 const hillsOf = new Map<string, View>()
-export const viewOfDesk = (o: Omarchy): View => { let v = hillsOf.get(o.id); if (!v) hillsOf.set(o.id, (v = { id: `desk ${o.id}`, src: () => hillside(artOfDesk(o), 1280, 720), gain: o.light ? .22 : .7 })); return v }
+export const viewOfDesk = (o: Omarchy): View => { let v = hillsOf.get(o.id); if (!v) hillsOf.set(o.id, (v = { id: `desk ${o.id}`, src: () => hillside(artOfDesk(o), 1280, 720), at: [.68, .5], gain: o.light ? .20 : .5 })); return v }
 
 /** For one of Omarchy's themes: hills in the colours of the desktop, since its own wallpapers are not ours to show. */
 export const artOfDesk = (o: Omarchy): Art => ({ kind: 'ridges', id: o.id, bg: o.desk.bg, colours: [o.desk.accent, o.desk.magenta, o.desk.blue] })

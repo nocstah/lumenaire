@@ -51,8 +51,8 @@ void main() {
   vec2 e = smoothstep(half_, half_ * .6, abs(p.xy));
   vec3 l = (textureLod(far, at(p.xy * .9), 0.).rgb * .9 + textureLod(mid, at(p.xy), 0.).rgb * .25) * e.x * e.y * exp(-max(0., p.z) / 520.) + beam * reaches(p, size) * 1.4;
   vec4 v = viewMatrix * vec4(p, 1.); gl_Position = projectionMatrix * v;
-  blur = clamp(abs(p.z - 60.) / 420., 0., 1.); float px = (1.1 + own.z * 1.5) * (1. + blur * 3.4) * scale / max(1., -v.z);
-  gl_PointSize = clamp(px, 1.4, 26.); C = l * thick * (.55 + own.y) * mix(1.25, .16, blur) * min(1., px / 1.4);
+  blur = clamp(abs(p.z - 60.) / 420., 0., 1.); float px = (1.1 + own.z * 1.5) * (1. + blur * .9) * scale / max(1., -v.z);
+  gl_PointSize = clamp(px, 1.4, 7.); C = l * thick * (.55 + own.y) * mix(1., .22, blur) * min(1., px / 1.4);
 }`
 const DUST_FRAG = /* glsl */ `
 precision highp float; in vec3 C; in float blur; out vec4 colour;

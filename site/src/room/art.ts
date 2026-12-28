@@ -30,13 +30,13 @@ const picture = (src: string) => { let p = loaded.get(src); if (!p) loaded.set(s
 
 function petal(c: Ctx, s: number) { c.beginPath(); c.moveTo(0, -s); c.bezierCurveTo(s * .9, -s * .7, s * .7, s * .6, s * .12, s); c.lineTo(0, s * .74); c.lineTo(-s * .12, s); c.bezierCurveTo(-s * .7, s * .6, -s * .9, -s * .7, 0, -s); c.fill() }
 function falling(q: Glass, what: 'petals' | 'ash'): Play {
-  const r = dice(q.seed + 77), n = Math.round(what === 'ash' ? (q.w * q.h) / 5200 : (q.w * q.h) / 12000) + 5, big = q.kind === 'fan' ? 1.3 : 1
+  const r = dice(q.seed + 77), n = Math.round((q.w * q.h) / (what === 'ash' ? 15000 : 42000)) + (what === 'ash' ? 3 : 2), big = q.kind === 'fan' ? 1.3 : 1
   const all = Array.from({ length: n }, () => ({ x: r(), y: r(), s: (what === 'ash' ? .9 + r() * 1.7 : 3.4 + r() * 5) * big, v: .035 + r() * .05, sway: .01 + r() * .03, p: r() * TAU, spin: (r() - .5) * 2.6, k: r() }))
   return (c, t) => {
     for (const f of all) {
       const x = ((((f.x - t * f.v * .55) % 1.1) + 1.1) % 1.1 - .05) * q.w + Math.sin(t * .8 + f.p) * f.sway * q.w, y = ((f.y + t * f.v * (q.kind === 'main' ? 1.8 : 1)) % 1.16 - .08) * q.h
       c.save(); c.translate(x, y); c.rotate(f.p + t * f.spin); c.scale(1, .35 + .65 * Math.abs(Math.sin(t * .9 + f.p)))
-      c.fillStyle = what === 'ash' ? css([255, 190 + f.k * 50, 170], .35 + f.k * .4) : css(mix([255, 176, 206], [255, 226, 236], f.k), .92)
+      c.fillStyle = what === 'ash' ? css([255, 190 + f.k * 50, 170], .35 + f.k * .4) : css(mix([226, 128, 166], [246, 190, 210], f.k), .85)
       if (what === 'ash') c.fillRect(-f.s, -f.s * .6, f.s * 2, f.s * 1.2); else petal(c, f.s)
       c.restore()
     }
@@ -53,8 +53,8 @@ async function painting(a: Art, q: Glass): Promise<Play> {
 }
 
 // ---- scenes in a theme's own colours
-function ridges(a: Art, q: Glass): Play {
-  const r = dice(q.seed + 3), [one, two] = a.colours.map(rgb), bg = rgb(a.bg), dark = mix(bg, BLACK, .45), pale = mix(one, WHITE, .5), near = q.kind === 'fan', x = q.w * (near ? .32 + r() * .4 : .7), y = q.h * (near ? .27 + r() * .05 : .31), R = q.h * (near ? .14 + r() * .04 : .175)
+function ridges(a: Art, q: Glass, moon = .175): Play {
+  const r = dice(q.seed + 3), [one, two] = a.colours.map(rgb), bg = rgb(a.bg), dark = mix(bg, BLACK, .45), pale = mix(one, WHITE, .5), near = q.kind === 'fan', x = q.w * (near ? .32 + r() * .4 : .7), y = q.h * (near ? .27 + r() * .05 : .31), R = q.h * (near ? .14 + r() * .04 : moon)
   const back = sheet(q.w, q.h, (c) => { sky(c, q.w, q.h, [[0, dark], [.45, mix(bg, two, .22)], [.8, mix(bg, one, .55)], [1, mix(bg, one, .3)]]); glow(c, x, y, R * 4.2, one, .6); c.fillStyle = css(pale); c.beginPath(); c.arc(x, y, R, 0, TAU); c.fill() })
   const rows = [0, 1, 2, 3].map((i) => {
     const f = hills(r), base = q.h * (.66 + i * .09), tall = q.h * (.14 - i * .018), k = mix(mix(bg, one, .42), mix(dark, BLACK, .35), (i + .4) / 3.4)
@@ -63,7 +63,7 @@ function ridges(a: Art, q: Glass): Play {
   return (c, t) => { c.drawImage(back, 0, 0); rows.forEach((s, i) => c.drawImage(s, -q.w * .08 + Math.sin(t * .09 + q.seed) * q.w * .02 * (i + 1), 0)) }
 }
 /** The same hills as one still picture. */
-export const hillside = (a: Art, w: number, h: number) => sheet(w, h, (c) => ridges(a, { role: '', kind: 'main', w, h, seed: 5 })(c, 0))
+export const hillside = (a: Art, w: number, h: number) => sheet(w, h, (c) => ridges(a, { role: '', kind: 'main', w, h, seed: 5 }, .115)(c, 0))
 function rain(a: Art, q: Glass): Play {
   const r = dice(q.seed + 9), [one, two, three] = a.colours.map(rgb), night: RGB = mix(rgb(a.bg), BLACK, .55), warm: RGB = [255, 196, 130], street = q.h * .66
   const back = sheet(q.w, q.h, (c) => {

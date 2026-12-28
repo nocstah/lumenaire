@@ -4,7 +4,7 @@ import { Painter } from '@stage/paint'
 import { planCase, type CasePlan } from '@stage/plan'
 import { Spring } from '@stage/room/rig'
 import { hand, type Art } from './art'
-import type { View } from './window'
+import { WINDOW, type View } from './window'
 import { ROLES, SCREENS } from './looks'
 import { SiteScene } from './scene'
 import { Screens } from './screens'
@@ -13,15 +13,15 @@ import { Words } from './words'
 /** Where the case stands in the window (its middle, as parts of it), how tall it is, and from where it is seen.
     `px`, `py`: the point of the case that is in that middle, from its own middle. */
 export interface Pose { x: number; y: number; s: number; yaw: number; pitch: number; px?: number; py?: number;
-  /** Where the middle of the window is, from the middle of the case; how near the eye is to what it looks at. */ win?: number; near?: number;
+  /** Where the middle of the window is on the wall. Without it: beside the case, and clear of it. How much further off it is than it need be. How near the eye is to what it looks at. */ win?: number; aside?: number; near?: number;
   /** How dark the side with the words gets, when the case fills the page behind them; whether the plant is at its right, and the books at its left. */ hush?: number; plant?: number; books?: number }
 /** What the case wears while a section is read. */
 export interface Wear { look: Look; art: Art | null; /** What is outside the window. */ view?: View; spot?: string[] | null; /** How far the case is apart, 0 to 1. */ apart?: number; /** What time it is there, in minutes; without it the room is dark. */ clock?: number; /** Its light on what is read below it, in a small window. */ tint?: string; on?: boolean }
 /** What a way has besides: `fix` is the point of the case that it goes straight at. `cut` tells apart two places that it goes between
     without passing what lies in the middle; `into` is how much of the page is the picture outside then, and `wide` how much of it is seen: 0 what the pump shows, 1 the whole window. */
 interface Trip { fix?: [number, number]; cut?: number; into?: number; wide?: number }
-/** The way of the eye through a section that stands still for a while: from 0 to 1. */
-export type Way = (t: number) => Pose & Trip
+/** The way of the eye through a section that stands still for a while: from 0 to 1. `beside` tells where the window is with a pose. */
+export type Way = (t: number, beside: (p: Pose) => number) => Pose & Trip
 interface Part { el: HTMLElement; top: number; h: number; wide: Pose; narrow: Pose; way?: Way; wear: Wear | null }
 
 export const plan: CasePlan = planCase(ROLES as never, SCREENS as never)
@@ -31,7 +31,7 @@ export const KEEPS = 0.44
 /** Where the room ends there: a little lower, since it goes out softly. */
 const FOOT = 0.485
 const smooth = (t: number) => { const x = Math.max(0, Math.min(1, t)); return x * x * (3 - 2 * x) }
-const between = (a: Pose, b: Pose, t: number): Required<Pose> => { const m = (p: number, q: number) => p + (q - p) * t; return { x: m(a.x, b.x), y: m(a.y, b.y), s: Math.exp(m(Math.log(a.s), Math.log(b.s))), yaw: m(a.yaw, b.yaw), pitch: m(a.pitch, b.pitch), px: m(a.px ?? 0, b.px ?? 0), py: m(a.py ?? 0, b.py ?? 0), win: m(a.win ?? 0, b.win ?? 0), near: m(a.near ?? 1, b.near ?? 1), hush: m(a.hush ?? 0, b.hush ?? 0), plant: m(a.plant ?? 1, b.plant ?? 1), books: m(a.books ?? 0, b.books ?? 0) } }
+const between = (a: Pose, b: Pose, t: number): Required<Pose> => { const m = (p: number, q: number) => p + (q - p) * t; return { x: m(a.x, b.x), y: m(a.y, b.y), s: Math.exp(m(Math.log(a.s), Math.log(b.s))), yaw: m(a.yaw, b.yaw), pitch: m(a.pitch, b.pitch), px: m(a.px ?? 0, b.px ?? 0), py: m(a.py ?? 0, b.py ?? 0), win: m(a.win ?? 0, b.win ?? 0), near: m(a.near ?? 1, b.near ?? 1), hush: m(a.hush ?? 0, b.hush ?? 0), plant: m(a.plant ?? 1, b.plant ?? 1), books: m(a.books ?? 0, b.books ?? 0), aside: 0 } }
 
 /** How light it is at a time of day, and how far the day has gone from sunrise to sunset. */
 export function daylight(minutes: number) {
@@ -169,6 +169,9 @@ export class Stage {
     this.frame = { w, h, vh }; this.narrow = w < NARROW
     // No more points than a middling graphics card can light in time.
     if (!this.eased) this.ratio = Math.min(1.5, devicePixelRatio || 1, Math.sqrt(3.1e6 / Math.max(1, w * h)))
+    // A page that is wide for its height has room for a wide window.
+    if (this.scene) this.scene.window.h = this.narrow ? WINDOW.low : WINDOW.h
+    if (this.scene) this.scene.window.w = Math.min(WINDOW.most, WINDOW.w + Math.max(0, w / this.unit - (this.narrow ? 1.1 : 1.62)) * 540)
     for (const p of this.parts.values()) { const r = p.el.getBoundingClientRect(); p.top = r.top + scrollY; p.h = r.height }
     // Painting letters takes a moment: once, when the page has come to rest.
     clearTimeout(this.laidOut); this.laidOut = window.setTimeout(this.paint, this.first ? 0 : 120)
@@ -189,12 +192,13 @@ export class Stage {
   private read(): Required<Pose> & Required<Trip> {
     const y = scrollY, vh = this.frame.vh, all = [...this.parts.entries()].sort((a, b) => a[1].top - b[1].top)
     const none: Required<Trip> = { fix: [0, 0], cut: 0, into: 0, wide: 0 }; let trip = none
+    const beside = (q: Pose) => this.scene?.window.beside(q, plan) ?? 0, clear = (q: Pose): Pose => (q.win === undefined ? { ...q, win: beside(q) } : q)
     const pose = (p: Part): Pose => {
       const room = p.h - vh
-      if (!p.way || this.narrow || !this.scene || this.still.matches || room < vh * .3) { if (p.way) p.el.style.removeProperty('--along'); return this.narrow ? p.narrow : p.wide }
-      const t = Math.max(0, Math.min(1, (y - p.top) / room)), at = p.way(t); trip = { ...none, fix: at.fix ?? none.fix, cut: at.cut ?? 0, into: at.into ?? 0, wide: at.wide ?? 0 }
+      if (!p.way || this.narrow || !this.scene || this.still.matches || room < vh * .3) { if (p.way) p.el.style.removeProperty('--along'); return clear(this.narrow ? p.narrow : p.wide) }
+      const t = Math.max(0, Math.min(1, (y - p.top) / room)), at = p.way(t, beside); trip = { ...none, fix: at.fix ?? none.fix, cut: at.cut ?? 0, into: at.into ?? 0, wide: at.wide ?? 0 }
       p.el.style.setProperty('--along', t.toFixed(3))
-      return at
+      return clear(at)
     }
     if (!all.length) return { ...between({ x: .5, y: .5, s: .8, yaw: 0, pitch: .06 }, { x: .5, y: .5, s: .8, yaw: 0, pitch: .06 }, 0), ...none }
     let now = all[0], out = between(pose(all[0][1]), pose(all[0][1]), 0)
@@ -209,12 +213,14 @@ export class Stage {
     // The smallest of the large windows: a smaller case, clear of the words and of the switch.
     const tight = this.narrow ? 0 : Math.max(0, Math.min(1, (1240 - this.frame.w) / 300))
     if (tight) out = { ...out, s: out.s * (1 - .09 * tight), x: out.x - (out.x > .6 ? .014 * tight : 0) }
+    // The flat drawing has no window, so the case has its room too.
+    if (!this.scene && out.s < .7) out = { ...out, s: out.s * 1.22, x: this.narrow ? .5 : out.x > .6 ? out.x - .05 : out.x }
     // In a small window the case goes up with the first page, from the place that page has for it, until it is at the top.
     const spot = this.narrow ? this.parts.get('hero')?.el.querySelector<HTMLElement>('[data-spot]') : null
     this.glued = false
     if (spot) {
       const r = spot.getBoundingClientRect(), mid = (r.top + r.height / 2) / vh
-      if (mid > out.y) { const k = Math.min(1, (mid - out.y) / Math.max(.01, mid + y / vh - out.y)); out = { ...out, y: mid, s: out.s + (Math.min(.92, (r.height / this.unit) * .82) - out.s) * k }; this.glued = true }
+      if (mid > out.y) { const k = Math.min(1, (mid - out.y) / Math.max(.01, mid + y / vh - out.y)); out = { ...out, y: mid, s: out.s + (Math.min(.92, (r.height / this.unit) * .82, this.fits()) - out.s) * k }; this.glued = true }
     }
     if (now[0] !== this.active) {
       this.active = now[0]; this.drag.yaw = this.drag.pitch = 0; this.say()
@@ -230,6 +236,8 @@ export class Stage {
     return { x: (x0 + x1) / 2 - plan.w / 2, y: (y0 + y1) / 2 - plan.h / 2, w: x1 - x0, h: y1 - y0 }
   }
 
+  /** How tall the case may be, so that there is room for the window beside it. */
+  private fits() { return ((this.frame.w * .98) / this.unit) * ((plan.h * 1.07) / (plan.w + (this.scene?.window.w ?? 0) * 1.52 + 90)) }
   /** What a height of 1 is, in points of the window. */
   private get unit() { const f = this.frame; return this.narrow ? Math.min(f.vh * KEEPS, f.w * 1.06) : Math.min(f.vh, f.w * .625) }
 

@@ -11,8 +11,9 @@ make site-build     # site/dist
 
 The app's own rule, made into a page: **the case stands in a dark room, and it is the
 lamp.** The headings are painted on the wall behind the case, and what lights them is the
-case. A big window shows the world of the theme outside, dim enough that the case stays
-the lamp, and in the room are a few dark things that only show where light catches them.
+case. Beside the case is a tall window with the world of the theme outside, dim enough
+that the case stays the lamp, and a cat on its sill. The other things in the room are
+dark, and only show where light catches them.
 The switch on the wall works: turn it off and the page goes dark, until you read on.
 
 - **It is the real thing.** The case, its LEDs and the moving light are the app's own code
@@ -35,7 +36,7 @@ The switch on the wall works: turn it off and the page goes dark, until you read
 | `src/room/scene.ts` | what the site adds to the app's room: the plaster, the paint, the sun by the window |
 | `src/room/window.ts` | the window: a picture far behind it, rain on the glass, petals, embers and snow, the sky by the clock |
 | `src/room/air.ts` | haze that takes the light of the case, and dust |
-| `src/room/things.ts` | the plant, the books and the cat, which looks round when you turn the light off |
+| `src/room/things.ts` | the plant, the books, the window sill and the cat on it, which looks round when you turn the light off |
 | `src/room/apart.ts` | the case taken apart: how far each part comes out |
 | `src/room/words.ts` | a heading of the page as paint on the wall |
 | `src/room/art.ts`, `screens.ts` | what the seven screens play |
@@ -59,8 +60,13 @@ The switch on the wall works: turn it off and the page goes dark, until you read
 - Without WebGL 2 the app's flat drawing stands in; without script a picture does. With
   reduced motion everything holds still: no flights, and those sections are as short as
   the others. In a small window and in the flat drawing there are no flights either.
-- The window has to be seen: the case covers only its lower corner, and the words stand
-  beside it. `win` in a section's pose moves the window along the wall, apart from the case.
+- **Nothing stands before the window**: from left to right it is words, window, case (or
+  window, case, words). Its place follows from where the eye is (`beside` in `window.ts`),
+  with room for the lean of the pointer, so the case never covers it. A wide page gets a
+  wider window, a small one a lower one. `at` in `looks.ts` is what of a painting is in
+  its middle: a tall window shows about a third of the width.
+- What falls outside is few and far between: some petals that turn as they come down, not
+  a shower. The same goes for snow, sparks, rain and the dust in the room.
 - What is outside must never outshine the case: each view has a `gain` in `looks.ts`. When
   the case fills the page behind words, that side goes dark (`hush`).
 - `pump` in `looks.ts` is the piece of a view that the pump's screen shows. The flight

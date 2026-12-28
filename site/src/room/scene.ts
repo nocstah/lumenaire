@@ -107,7 +107,7 @@ export class SiteScene extends CaseScene {
   constructor(canvas: HTMLCanvasElement, plan: CasePlan, leds: Leds, lost: () => void, small: boolean) {
     super(canvas, plan, leds, lost)
     // Known to everything in the room: where the window is, and how the light falls in by it.
-    this.light = { cloud: { value: this.keep(plaster()) as Texture }, time: { value: 0 }, win: { value: new Vector4(0, WINDOW.y, WINDOW.w, WINDOW.h) }, slant: { value: new Vector3(.32, -.5, 1) }, beam: { value: new Vector3() } }
+    this.light = { cloud: { value: this.keep(plaster()) as Texture }, time: { value: 0 }, win: { value: new Vector4(-1000, WINDOW.y, WINDOW.w, WINDOW.h) }, slant: { value: new Vector3(.32, -.5, 1) }, beam: { value: new Vector3() } }
     const w = (this.window = this.keep(new Window(this.shared, this.light))), all = { ...this.shared, ...this.light, outside: { value: w.outside } }
     this.wall = Object.assign(this.wall, all)
     w.changed = () => { this.dirty = true }
@@ -121,7 +121,7 @@ export class SiteScene extends CaseScene {
     const dusk = new Mesh(this.pane, this.keep(new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: 'in vec3 position; out vec2 at; void main() { at = position.xy * 2.; gl_Position = vec4(at, 0., 1.); }', fragmentShader: `precision highp float; uniform float much; uniform float side; in vec2 at; out vec4 colour;
 void main() { colour = vec4(0., 0., 0., much * smoothstep(-.36, .05, at.x * side)); }`, transparent: true, depthTest: false, depthWrite: false, uniforms: { much: this.dusk, side: this.side } })))
     dusk.frustumCulled = false; dusk.renderOrder = 6; this.world.add(dusk)
-    this.air = this.keep(new Air(all, small ? 130 : 280)); this.world.add(this.air.dust)
+    this.air = this.keep(new Air(all, small ? 60 : 120)); this.world.add(this.air.dust)
     const hook = '  // Quiet behind the words'
     if (!LAST_FRAG.includes(hook)) throw new Error('The last pass has changed')
     this.last.fragmentShader = LAST_FRAG.replace('uniform sampler2D glow;', `uniform sampler2D glow; uniform sampler2D air; uniform vec2 airBy;
@@ -168,7 +168,7 @@ ${hook}`)
   /** Moves the room behind the case, and lets the view outside go on. */
   room(dt: number, still: boolean) {
     const busy = this.window.step(dt, still), w = this.light.win.value as Vector4, b = this.light.beam.value as Vector3
-    w.x = this.window.x.x
+    w.x = this.window.x.x; w.z = this.window.w; w.w = this.window.h; w.y = WINDOW.y - WINDOW.h + w.w; this.things.by(w.x, w.z)
     // Its light keeps the colour of what is out there, and hardly any of its strength.
     const o = this.window.outside, m = Math.max(o.x, o.y, o.z, 1e-4)
     b.copy(o).multiplyScalar((.10 / m) * Math.min(1, m * 9) * (1 - Math.min(1, this.v * 3))).add(this.sun)
