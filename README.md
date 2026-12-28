@@ -219,8 +219,9 @@ explains the per-PC colour correction.
 
 ## Omarchy themes and your agent
 
-With the hook installed, switching your Omarchy theme switches the case a few
-seconds later. The case theme is the first of these that exists:
+With the hook installed, switching your Omarchy theme switches the case too. It
+starts a few seconds later and takes from about 20 seconds to a few minutes. The
+case theme is the first of these that exists:
 
 1. the one you paired with it: `lumenaire omarchy map tokyo-night glacier`
 2. the look the Omarchy theme brings, in a `lumenaire/` folder of its own

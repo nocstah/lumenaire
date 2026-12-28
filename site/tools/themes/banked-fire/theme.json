@@ -1,0 +1,13 @@
+{
+  "v": 3,
+  "_about": "A banked fire: coals, and nothing brighter.",
+  "palette": {
+    "primary": "ff3c00",
+    "secondary": "ff1400",
+    "accent": "ff7a00"
+  },
+  "scene": {
+    "effect": "ember",
+    "period": 14
+  }
+}

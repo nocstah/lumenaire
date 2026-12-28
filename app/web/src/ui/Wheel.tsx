@@ -76,7 +76,11 @@ export function Wheel({ spots, onPick, hot = '' }: { spots: Spot[]; onPick: (key
     for (const p of on) { const e = knobs.current[p.key]; if (e) e.style.translate = `${(p.x * R) / r}px ${(p.y * R) / r}px` }
   }
   useEffect(() => { run.current() }, [spots])
-  useEffect(() => { const o = new ResizeObserver(() => { if (st.current.at.size) paint() }); o.observe(canvas.current!); return () => { o.disconnect(); cancelAnimationFrame(st.current.id); st.current.id = 0 } }, [])
+  useEffect(() => {
+    const again = () => { if (st.current.at.size) paint() }, c = canvas.current!, o = new ResizeObserver(again)
+    o.observe(c); c.addEventListener('contextrestored', again) // as in Strip: a graphics card that starts over empties it
+    return () => { o.disconnect(); c.removeEventListener('contextrestored', again); cancelAnimationFrame(st.current.id); st.current.id = 0 }
+  }, [])
 
   const spot = (e: PointerEvent) => { const r = disc.current!.getBoundingClientRect(), R = (r.width / 2) * 0.88; return { x: (e.clientX - r.x - r.width / 2) / R, y: (e.clientY - r.y - r.height / 2) / R } }
   const send = (key: string, h: number, q: number) => {

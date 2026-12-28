@@ -3,11 +3,12 @@
 SHELL = /bin/bash
 BUN ?= $(shell command -v bun || echo mise exec bun -- bun)
 WEB = app/web
+SITE = site
 PREFIX ?= /usr
 DESTDIR ?=
 SHARE = $(DESTDIR)$(PREFIX)/share
 
-.PHONY: dev dev-web app app-test install
+.PHONY: dev dev-web app app-test site site-build install
 
 # The app on http://127.0.0.1:5192/, until Ctrl C. The buttons are real.
 dev:
@@ -25,6 +26,18 @@ app: $(WEB)/node_modules/.installed
 
 app-test: $(WEB)/node_modules/.installed
 	bash tests/app/run.sh
+
+# The website (site/README.md) on http://127.0.0.1:5194/, with live reload.
+site: $(SITE)/node_modules/.installed
+	cd $(SITE) && exec $(BUN) run dev
+
+# Builds site/dist, which is not committed.
+site-build: $(SITE)/node_modules/.installed
+	cd $(SITE) && $(BUN) run build
+
+$(SITE)/node_modules/.installed: $(SITE)/package.json $(SITE)/bun.lock
+	cd $(SITE) && $(BUN) install --frozen-lockfile
+	@touch $@
 
 $(WEB)/node_modules/.installed: $(WEB)/package.json $(WEB)/bun.lock
 	cd $(WEB) && $(BUN) install --frozen-lockfile

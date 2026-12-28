@@ -24,6 +24,8 @@
   theme on the case says which parts hold still, with the reason when you rest on it.
 - The window has an address of its own. Before, the launcher and window rules could take
   it for another app on this PC, or another for it.
+- The strips of light on the cards and the colour wheel come back by themselves when the
+  graphics card has started over, as it can after sleep. They stayed empty before.
 - `install` renews a unit or hook that is still as an earlier version put it there,
   without `--force`. What you changed yourself is still kept.
 - `make install` and `packaging/PKGBUILD` for an Arch package.
@@ -31,6 +33,13 @@
 - Scripts that called `omarchy-shell lumenaire …` have a command for each: `lumenaire
   status --json`, `--detach pick`, `toggle`, `clips next --nowait`, `clips pause`,
   `app`.
+
+### A website
+
+- `site/`: the website, one dark room lit by a drawn case that runs the app's own light,
+  with the world of each theme outside its window. The page flies along the cables and
+  through the pump's screen as you scroll.
+  `make site` shows it on http://127.0.0.1:5194/. It is no part of an install.
 
 ### An app of its own
 

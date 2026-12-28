@@ -1,0 +1,49 @@
+{
+  "v": 3,
+  "_about": "Red Cathedral, as made from the Omarchy theme of that name.",
+  "palette": {
+    "primary": "ff2100",
+    "secondary": "ff7200",
+    "accent": "ff2100",
+    "alert": "00d0ff"
+  },
+  "motion": {
+    "mode": "Wave",
+    "speed": 2,
+    "direction": "CounterClockwise"
+  },
+  "roles": {
+    "fans": {
+      "inner": "ff2100",
+      "outer": "ff7200"
+    },
+    "strimers": {
+      "mode": "Wave",
+      "colors": [
+        "ff2100",
+        "ff7200",
+        "ff4900",
+        "ff4d4e",
+        "ff9c00",
+        "ff5326"
+      ],
+      "speed": 2,
+      "direction": "CounterClockwise"
+    },
+    "rings": "ff2100",
+    "gpu": {
+      "gradient": [
+        "ff2100",
+        "ff7200"
+      ]
+    },
+    "board": "ff2100",
+    "ram": {
+      "gradient": [
+        "ff2100",
+        "ff7200"
+      ],
+      "span": "across"
+    }
+  }
+}

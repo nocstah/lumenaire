@@ -1,1 +1,4 @@
-{ "version": 1, "start": { "web": { "argv": ["make", "dev"] } } }
+{ "version": 1, "start": {
+  "web": { "argv": ["make", "dev"] },
+  "site": { "argv": ["make", "site"] }
+} }

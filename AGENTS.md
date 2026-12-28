@@ -21,6 +21,7 @@ drives real lights, and may be running from this very checkout: when
 | `lib/pc-lights/notify.sh` | what is told on the desktop when something goes wrong with the app closed |
 | `js/` | the app's words and colour maths. `.pragma library` and `.import` are from the time of the bar plugin; `app/web/vite.config.ts` reads them as modules, and the tests as they are |
 | `app/` | the app in its own window: `serve.py` (the server), `ask.py` (the agent in it), `open.py` (`lumenaire app`), `web/` (React; `make app` builds it into `dist/`, which is committed) |
+| `site/` | the website, lumenaire.boraan.ai (`make site`; site/README.md). It draws the case with the app's own `app/web/src/stage`, so a change there shows on both. No part of an install or a package |
 | `hooks/`, `systemd/`, `workarounds/`, `examples/`, `agents/` | what `lumenaire install` puts in place |
 | `packaging/`, `make install` | an Arch package of it |
 | `docs/`, `app/DESIGN.md`, `PRODUCT.md` | the engine's behaviour, the app's design rules, what the product does |

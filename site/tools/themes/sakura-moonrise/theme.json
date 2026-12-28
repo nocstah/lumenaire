@@ -1,0 +1,48 @@
+{
+  "v": 3,
+  "_about": "Sakura Moonrise: the last afterglow on one side, the rising moon on the other.",
+  "palette": {
+    "primary": "ff4a50",
+    "secondary": "b048e0",
+    "accent": "ff4a9a",
+    "alert": "ff0000"
+  },
+  "roles": {
+    "fans": {
+      "inner": "ff4a50",
+      "outer": "b048e0"
+    },
+    "strimers": {
+      "mode": "Drizzling",
+      "colors": [
+        "6020e0",
+        "ff4a9a",
+        "6020e0",
+        "ff6a2a",
+        "6020e0",
+        "a868ff"
+      ],
+      "speed": 0,
+      "direction": "Clockwise",
+      "brightness": 2
+    },
+    "rings": "ff4a9a",
+    "gpu": {
+      "gradient": [
+        "ff5a3a",
+        "8a2ae8",
+        "b080ff"
+      ]
+    },
+    "board": "ff2a80",
+    "ram": {
+      "gradient": [
+        "ff3a78",
+        "ff6a2a",
+        "8a2ae8",
+        "b080ff"
+      ],
+      "span": "across"
+    }
+  }
+}

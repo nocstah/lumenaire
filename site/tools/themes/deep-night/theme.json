@@ -1,0 +1,18 @@
+{
+  "v": 3,
+  "_about": "Deep night: one low blue, breathing.",
+  "palette": {
+    "primary": "00082e",
+    "secondary": "14002e",
+    "accent": "00102e"
+  },
+  "scene": {
+    "effect": "breathe",
+    "colors": [
+      "00082e",
+      "10002a"
+    ],
+    "period": 24,
+    "floor": 0.5
+  }
+}

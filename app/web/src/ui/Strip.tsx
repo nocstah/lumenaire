@@ -18,7 +18,8 @@ export const blocks = (colors: Hex[], n: number): Hex[] => Array.from({ length: 
 /** The row as one small picture, to be drawn large and soft: light behind frosted plastic. */
 let small: HTMLCanvasElement | null = null
 function soft(row: string[]) {
-  small ??= document.createElement('canvas')
+  // One that the graphics card has lost draws nothing until it is given back: take a new one.
+  if (!small || small.getContext('2d')!.isContextLost?.()) small = document.createElement('canvas')
   small.width = row.length; small.height = 1
   const x = small.getContext('2d')!
   row.forEach((c, i) => { x.fillStyle = hash(c); x.fillRect(i, 0, 1, 1) })
@@ -52,12 +53,15 @@ export function Strip({ light, n = 30, quick, lit, edge, className = '' }: { lig
   })
   useEffect(() => { draw.current() }, [light])
   useEffect(() => {
-    const f = draw.current, o = new ResizeObserver(f)
-    o.observe(ref.current!)
-    if (!moving) return () => o.disconnect()
+    const f = draw.current, c = ref.current!, o = new ResizeObserver(f)
+    o.observe(c)
+    // A graphics card that starts over hands back an empty picture, and a still strip would stay that way.
+    c.addEventListener('contextrestored', f)
+    const stop = () => { o.disconnect(); c.removeEventListener('contextrestored', f) }
+    if (!moving) return stop
     all.add(f)
     if (all.size === 1) frame = requestAnimationFrame(tick)
-    return () => { o.disconnect(); all.delete(f); if (!all.size) cancelAnimationFrame(frame) }
+    return () => { stop(); all.delete(f); if (!all.size) cancelAnimationFrame(frame) }
   }, [moving])
   return <canvas ref={ref} className={`strip${lit ? ' lit' : ''}${edge ? ' edge' : ''} ${className}`} aria-hidden />
 }

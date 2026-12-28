@@ -1,0 +1,49 @@
+{
+  "v": 3,
+  "_about": "Tiger River, as made from the Omarchy theme of that name.",
+  "palette": {
+    "primary": "00fcff",
+    "secondary": "ff7000",
+    "accent": "00fcff",
+    "alert": "ff00c0"
+  },
+  "motion": {
+    "mode": "Drizzling",
+    "speed": 2,
+    "direction": "CounterClockwise"
+  },
+  "roles": {
+    "fans": {
+      "inner": "00fcff",
+      "outer": "ff7000"
+    },
+    "strimers": {
+      "mode": "Drizzling",
+      "colors": [
+        "00fcff",
+        "ff7000",
+        "73feff",
+        "4dffe9",
+        "ff9a00",
+        "ffa966"
+      ],
+      "speed": 2,
+      "direction": "CounterClockwise"
+    },
+    "rings": "00fcff",
+    "gpu": {
+      "gradient": [
+        "00fcff",
+        "ff7000"
+      ]
+    },
+    "board": "00fcff",
+    "ram": {
+      "gradient": [
+        "00fcff",
+        "ff7000"
+      ],
+      "span": "across"
+    }
+  }
+}

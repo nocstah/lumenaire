@@ -2,25 +2,7 @@ import react from '@vitejs/plugin-react'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
-
-const shared = fileURLToPath(new URL('../../js/', import.meta.url))
-
-/** js/*.js are QML libraries. As modules they need their two dots of QML turned round, and every top-level name exported. */
-function qmlLibraries(): Plugin {
-  return {
-    name: 'qml-libraries',
-    enforce: 'pre',
-    transform(code, id) {
-      if (!id.startsWith(shared)) return null
-      const names = [...code.matchAll(/^(?:function|const|let|var)\s+([A-Za-z_$][\w$]*)/gm)].map((m) => m[1])
-      return {
-        code: code.replace(/^\.pragma .*$/gm, '').replace(/^\.import "(.+?)" as (\w+)$/gm, 'import * as $2 from "./$1"')
-          + `\nexport { ${names.join(', ')} }\n`,
-        map: null,
-      }
-    },
-  }
-}
+import { qmlLibraries, shared } from './qml'
 
 /** The font comes in through CSS, where Vite's own list of licences doesn't look. */
 function fontLicence(): Plugin {

@@ -1,0 +1,23 @@
+{
+  "v": 3,
+  "_about": "A rainy night in Tokyo: neon on wet glass.",
+  "palette": {
+    "primary": "ff1a6e",
+    "secondary": "0a3cff",
+    "accent": "00c8ff"
+  },
+  "scene": {
+    "effect": "rain",
+    "colors": [
+      "0a3cff",
+      "ff1a6e",
+      "00c8ff"
+    ],
+    "period": 9,
+    "floor": 0.22
+  },
+  "roles": {
+    "pump.ring": "0a3cff",
+    "screen.main.ring": "ff1a6e"
+  }
+}

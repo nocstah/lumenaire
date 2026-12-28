@@ -1,0 +1,18 @@
+{
+  "v": 3,
+  "_about": "Quiet water: slow waves from deep blue to pale green.",
+  "palette": {
+    "primary": "0060ff",
+    "secondary": "00ffb0",
+    "accent": "00b4ff"
+  },
+  "scene": {
+    "effect": "sea",
+    "colors": [
+      "0028c8",
+      "0090ff",
+      "00ffb0"
+    ],
+    "period": 20
+  }
+}

@@ -23,18 +23,21 @@ export class CaseScene {
   /** Turns a minute of each fan, in the plan's order; what is not known turns slowly. */
   rpm: (number | null)[] = []
   private gl: WebGLRenderer
-  private field = new Scene(); private world = new Scene(); private group = new Group(); private mirrored = new Group(); private quad = new Scene()
-  private camera = new PerspectiveCamera(); private flat: OrthographicCamera; private none = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
+  private field = new Scene(); protected world = new Scene(); protected group = new Group(); /** What the floor mirrors: it stands upside down below it. */ protected mirrored = new Group(); private quad = new Scene()
+  protected camera = new PerspectiveCamera(); private flat: OrthographicCamera; private none = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
   private full: Mesh<BufferGeometry, RawShaderMaterial>
-  private shared: U
+  /** What every surface needs to look up its light: for a surface that is added to the room (the website does). */
+  protected shared: U
   private seed: WebGLRenderTarget; private pools: [WebGLRenderTarget, WebGLRenderTarget][] = []
-  private view: WebGLRenderTarget | null = null; private mirror: WebGLRenderTarget; private down: WebGLRenderTarget[] = []
-  private blur: RawShaderMaterial; private shrink: RawShaderMaterial; private grow: RawShaderMaterial; private last: RawShaderMaterial
+  protected view: WebGLRenderTarget | null = null; private mirror: WebGLRenderTarget; protected down: WebGLRenderTarget[] = []
+  private blur: RawShaderMaterial; private shrink: RawShaderMaterial; private grow: RawShaderMaterial; protected last: RawShaderMaterial
   private tints: InstancedBufferAttribute; private tails: InstancedBufferAttribute; private lamps: Float32Array;
   /** Each piece of a bar: its LED, the one before and after it, and which stretch of the LED it is. */
   private runs: [number, number, number, number, number][] = []; private rotors: { mesh: InstancedMesh; fans: number[] }[] = []; private angle: number[]
   private lcds: { feed: Feed; uniforms: U }[] = []
-  private frame: Frame | null = null
+  protected frame: Frame | null = null
+  /** How far the eye is from what it looks at. Nearer, and near things grow faster than far ones; how large the case is stays the same. */
+  protected far = EYE
   private toCss = new Matrix4()
   private made: { dispose(): void }[] = []
   private m4 = new Matrix4(); private lost = false
@@ -129,7 +132,7 @@ export class CaseScene {
     this.camera.matrixAutoUpdate = false
   }
   dirty = true
-  private keep<T extends { dispose(): void }>(x: T) { this.made.push(x); return x }
+  protected keep<T extends { dispose(): void }>(x: T) { this.made.push(x); return x }
   private gone = (e: Event) => { e.preventDefault(); this.lost = true; this.onLost() }
 
   setTone(t: Tones) {
@@ -153,13 +156,13 @@ export class CaseScene {
     this.dirty = true
   }
   /** Points the camera, and works out where the plan lands on the page for the buttons over it. */
-  private aim() {
-    const f = this.frame!, p = this.plan, r = this.rig, e = r.eye, k = Math.min(f.box.w / (p.w * 1.07), f.box.h / (p.h * 1.07)) * r.zoom.x, c = this.camera
+  protected aim() {
+    const f = this.frame!, p = this.plan, r = this.rig, e = r.eye, k = Math.min(f.box.w / (p.w * 1.07), f.box.h / (p.h * 1.07)) * r.zoom.x, c = this.camera, away = this.far
     const at = new Vector3(r.x.x, -r.y.x, -8)
-    c.position.set(at.x + EYE * Math.sin(e.yaw) * Math.cos(e.pitch), at.y + EYE * Math.sin(e.pitch), at.z + EYE * Math.cos(e.yaw) * Math.cos(e.pitch))
+    c.position.set(at.x + away * Math.sin(e.yaw) * Math.cos(e.pitch), at.y + away * Math.sin(e.pitch), at.z + away * Math.cos(e.yaw) * Math.cos(e.pitch))
     // Not by the camera's own lookAt(): that looks from where it stood a frame ago, and in the first one it stood nowhere.
     c.matrix.lookAt(c.position, at, UP).setPosition(c.position); c.matrixWorld.copy(c.matrix); c.matrixWorldInverse.copy(c.matrix).invert()
-    const near = 200, far = 9000, sx = (2 * k * EYE) / f.w, sy = (2 * k * EYE) / f.h, ox = ((f.box.x + f.box.w / 2) / f.w) * 2 - 1, oy = 1 - ((f.box.y + f.box.h / 2) / f.h) * 2
+    const near = Math.min(200, away * 0.12), far = 9000, sx = (2 * k * away) / f.w, sy = (2 * k * away) / f.h, ox = ((f.box.x + f.box.w / 2) / f.w) * 2 - 1, oy = 1 - ((f.box.y + f.box.h / 2) / f.h) * 2
     c.projectionMatrix.set(sx, 0, -ox, 0, 0, sy, -oy, 0, 0, 0, -(far + near) / (far - near), (-2 * far * near) / (far - near), 0, 0, -1, 0)
     c.projectionMatrixInverse.copy(c.projectionMatrix).invert()
     ;(this.shared.eye.value as Vector3).copy(c.position)
@@ -173,7 +176,9 @@ export class CaseScene {
     const t = -c.position.z / d.z
     return { x: c.position.x + d.x * t, y: -(c.position.y + d.y * t) }
   }
-  private pass(m: RawShaderMaterial, to: WebGLRenderTarget | null) { this.full.material = m; this.gl.setRenderTarget(to); this.gl.render(this.quad, this.none) }
+  /** A last chance to add to the picture before it is shown. */
+  protected also(_t: number) {}
+  protected pass(m: RawShaderMaterial, to: WebGLRenderTarget | null) { this.full.material = m; this.gl.setRenderTarget(to); this.gl.render(this.quad, this.none) }
 
   /** `turn`: whether the fans go round. */
   draw(t: number, dt: number, turn: boolean) {
@@ -235,6 +240,7 @@ export class CaseScene {
       const to = this.down[n], u = this.grow.uniforms
       u.from.value = src.texture; (u.by.value as Vector2).set(1 / src.width, 1 / src.height); u.k.value = 0.85; this.pass(this.grow, to); src = to
     }
+    this.also(t)
     const u = this.last.uniforms
     u.from.value = this.view!.texture; u.glow.value = this.down[0].texture; u.time.value = t % 7
     this.pass(this.last, null)
