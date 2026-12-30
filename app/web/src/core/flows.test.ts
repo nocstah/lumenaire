@@ -202,7 +202,7 @@ describe('the night', () => {
     const m = await made(), hours = () => m.app.engine.status.schedule.night_start
     m.engine.status = { ...m.engine.status, schedule: { enabled: true, night_theme: 'abyss', night_start: '23:00', night_end: '07:00', period: 'day' } }
     await m.app.engine.refreshStatus()
-    m.app.setNight({ from: '22:00' })
+    m.app.night.set({ from: '22:00' })
     expect(hours()).toBe('22:00')
     await m.app.engine.refreshStatus()
     expect(hours()).toBe('22:00')
@@ -210,6 +210,52 @@ describe('the night', () => {
     m.engine.status = { ...m.engine.status, schedule: { ...m.engine.status.schedule, night_start: '22:00' } }
     await wait(300)
     expect(hours()).toBe('22:00')
+  })
+})
+
+describe('the morning', () => {
+  const both = { enabled: true, night_theme: 'abyss', night_start: '23:00', night_end: '07:00', period: 'morning', theme: 'sakura', next_boundary: '2026-12-30T09:00', override: false,
+    morning: { enabled: true, theme: 'sakura', start: '07:00', end: '09:00', wake: true } }
+  const morning = async (more = {}, status = {}) => {
+    const m = await made()
+    m.engine.status = { ...m.engine.status, theme: 'sakura', day_theme: 'abyss', ...status, schedule: { ...both, ...more } }
+    await m.app.engine.refreshStatus()
+    return m
+  }
+  it('is written down with its own command, and leaves the night alone', async () => {
+    const m = await morning()
+    m.app.morning.set({ from: '06:30', to: '08:30' })
+    m.app.morning.set({ wake: 'off' })
+    expect(m.app.engine.status.schedule).toMatchObject({ night_start: '23:00', night_end: '07:00', morning: { theme: 'sakura', start: '06:30', end: '08:30', wake: false } })
+    await until(() => m.engine.changes.length)
+    expect(m.engine.changes).toEqual(['schedule morning set --from 06:30 --to 08:30 --wake off'])
+  })
+  it('a first one is chosen and turned on in one go', async () => {
+    const m = await morning({ morning: null, period: 'day', theme: null })
+    await m.app.morning.use({ theme: 'sakura' })
+    expect(m.engine.changes).toEqual(['schedule morning set --theme sakura', '--detach schedule morning on'])
+  })
+  it('too long a one is refused in plain words, and goes back to what it was', async () => {
+    const m = await morning()
+    m.engine.next['schedule morning set'] = { code: 1, out: '', err: 'pc-lights: a morning from 07:00 to 21:00 is longer than 12 hours; the day theme is for the rest of the day' }
+    m.app.morning.set({ to: '21:00' })
+    await until(() => m.app.morning.error)
+    expect(m.app.morning.error).toBe("That isn't saved. A morning can last 12 hours at most.")
+    await until(() => m.app.engine.status.schedule.morning.end === '09:00')
+  })
+  it('another theme takes its place only after a question', async () => {
+    const m = await morning()
+    m.app.ui.apply('abyss')
+    expect([m.app.ui.ask?.title, m.app.ui.ask?.text]).toEqual(['Override the morning theme?', 'Sakura is on until 09:00. Put Abyss on now?'])
+    expect(m.engine.changes).toEqual([])
+  })
+  it('says which theme it is, and keeps it from being deleted', async () => {
+    const m = await morning({ period: 'day', theme: null }, { theme: 'abyss' })
+    expect([m.app.engine.themeState('sakura'), m.app.ui.inUse('sakura')]).toEqual(['morning', 'your morning theme. Choose another one for the morning first'])
+  })
+  it('tells what became of an Omarchy theme that came in its hours', async () => {
+    const m = await morning({}, { last_run: { op: 'switch', theme: 'abyss', rc: 0, skipped: true, error: 'morning: kept sakura', started: Date.now() / 1000 - 9, ended: Date.now() / 1000 - 8 } })
+    expect(m.app.engine.notice.text).toBe("Omarchy's Abyss was saved for daytime; the morning theme stays until 09:00.")
   })
 })
 

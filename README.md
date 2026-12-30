@@ -3,7 +3,7 @@
 **Your PC case lighting, in an app for Omarchy.**
 Lumenaire themes every light in your case (fans, Strimer cables, the pump ring, GPU, motherboard and RAM)
 and the Lian Li LCD screens, from one theme file, and keeps them in step with
-your Omarchy theme and a day/night schedule.
+your Omarchy theme and the hours: one look for the night, one to wake up to.
 
 ![The app: a case in a dark room, lit by the Sakura Moonrise theme, with the list of themes beside it](media/app-themes.webp)
 
@@ -95,7 +95,7 @@ git clone https://github.com/nocstah/lumenaire ~/.local/share/lumenaire
 
 This links `~/.local/bin/lumenaire` (and its old name `~/.local/bin/pc-lights`)
 to that folder and puts the app in the launcher. It installs the systemd user units
-(login re-apply, the day/night and clip timers), the Omarchy theme-set hook, the
+(login re-apply, the timers for the night, the morning and the clips), the Omarchy theme-set hook, the
 example themes and the agent skill, and enables the timers. Then open Lumenaire: it
 looks for your hardware when you press **Detect hardware**.
 
@@ -180,7 +180,9 @@ Other useful commands:
 lumenaire status               # what is set, what is running, screens on USB
 lumenaire off | on             # all lights; "off screens", "on all"
 lumenaire schedule set --night abyss --from 23:00 --to 07:00   # the night theme
-lumenaire schedule on          # day/night switching, or off
+lumenaire schedule on          # the night theme, or off
+lumenaire schedule morning set --theme sunrise --from 07:00 --to 09:00   # a theme to wake up to
+lumenaire schedule morning on  # it turns the lights on when they are off; "set --wake off" if it shouldn't
 ```
 
 ## Themes
@@ -231,7 +233,7 @@ case theme is the first of these that exists:
 `lumenaire omarchy status` says which one you have and why (`status nord`: what
 you would get there), `lumenaire omarchy list` does so for every Omarchy theme,
 and `lumenaire omarchy unmap tokyo-night` goes back to automatic. During the
-night theme's hours the new look waits until morning. `lumenaire undo` takes the
+hours of the night or morning theme the new look waits until those are over. `lumenaire undo` takes the
 last change back, the pictures on the screens included.
 
 `lumenaire omarchy scene aurora` gives every look of the fourth kind a moving
@@ -294,7 +296,8 @@ of your Omarchy theme:
   case in the window. It works on a draft with Lumenaire's own tools and nothing
   else, and asks before anything reaches the case. No extra key or account; what you
   write and the theme go to that agent's maker, as ever.
-- **Automatic**: the night theme and its hours, the pairing with Omarchy (or a look
+- **Automatic**: a theme for the night and one that lights the case in the morning, each
+  with its hours, the pairing with Omarchy (or a look
   designed by your agent), the moving light of themes made from Omarchy, the wallpaper
   of each theme, and messages when something goes wrong.
 - **Under the case**: the lights and the screens on or off, the pump's videos, and

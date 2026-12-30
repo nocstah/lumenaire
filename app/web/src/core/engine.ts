@@ -1,11 +1,12 @@
 import * as Format from '@js/Format.js'
 import type { App } from './app'
+import type { Which } from './hours'
 import { noJq, reply, type Answer } from './api'
 import { now, Timer } from './store'
 import type { Json, Notice, Theme } from './types'
 
-export type Kind = 'theme' | 'lights' | 'screens' | 'clips' | 'schedule' | 'detect'
-export const KINDS: Kind[] = ['theme', 'lights', 'screens', 'clips', 'schedule', 'detect']
+export type Kind = 'theme' | 'lights' | 'screens' | 'clips' | 'schedule' | 'morning' | 'detect'
+export const KINDS: Kind[] = ['theme', 'lights', 'screens', 'clips', 'schedule', 'morning', 'detect']
 /** A change asked for here, followed until the engine says how it went. */
 export interface Op {
   desired: Json; phase: 'launching' | 'queued' | 'applying' | 'done' | 'partial' | 'failed'
@@ -13,6 +14,8 @@ export interface Op {
 }
 
 const RUNNING = ['launching', 'queued', 'applying']
+/** The switches of the night theme and the morning theme. */
+const timed = (kind: string) => kind === 'schedule' || kind === 'morning'
 const none: Notice = { key: '', text: '', level: '', actions: [] }
 
 /** What the engine is doing, and what to tell the person about it. */
@@ -155,7 +158,7 @@ export class Engine {
       if (!String(e?.unit ?? '').startsWith('pc-lights-ui-')) return
       const kind = this.kindOf(e.op, e.target)
       if (!kind) return
-      const desired = kind === 'theme' ? e.theme : kind === 'lights' || kind === 'screens' ? e.op === 'on' : kind === 'schedule' ? e.target === 'on' : kind === 'detect' ? true : 'next'
+      const desired = kind === 'theme' ? e.theme : kind === 'lights' || kind === 'screens' ? e.op === 'on' : timed(kind) ? e.target === 'on' : kind === 'detect' ? true : 'next'
       this.ops[kind] = { desired, phase, unit: e.unit, requestedAt: Number(e.queued || e.since || this.now), error: null, goneSince: 0, doneAt: 0 }
     }
     for (const p of this.pending) take(p, 'queued')
@@ -229,7 +232,7 @@ export class Engine {
   }
   /** Nobody said how it went, as another change has been since; but it is as it was asked for. */
   private came(kind: Kind, op: Op, s: Json) {
-    return kind === 'theme' ? s.theme === op.desired : kind === 'lights' || kind === 'screens' ? s[kind] === (op.desired ? 'on' : 'off') : kind === 'schedule' && s.schedule?.enabled === op.desired
+    return kind === 'theme' ? s.theme === op.desired : kind === 'lights' || kind === 'screens' ? s[kind] === (op.desired ? 'on' : 'off') : kind === 'schedule' ? s.schedule?.enabled === op.desired : kind === 'morning' && s.schedule?.morning?.enabled === op.desired
   }
   /** Of several picks the last one counts. Nanosecond stamps don't fit a number: compared as text. */
   private superseded(s: Json, op: Op, pend: Json[]) {
@@ -268,12 +271,12 @@ export class Engine {
     const r = this.lastRun
     const kind = r ? this.kindOf(r.op, r.target) : ''
     if (!kind) return null
-    return { kind, desired: kind === 'theme' ? r.theme || this.status?.theme : kind === 'schedule' ? r.target === 'on' : kind === 'clips' ? 'next' : kind === 'detect' ? true : r.op === 'apply-openrgb' || r.op === 'on' }
+    return { kind, desired: kind === 'theme' ? r.theme || this.status?.theme : timed(kind) ? r.target === 'on' : kind === 'clips' ? 'next' : kind === 'detect' ? true : r.op === 'apply-openrgb' || r.op === 'on' }
   }
 
   // ---- what the page shows of it
-  /** active, applying, queued, saved (goes on with the lights), night, failed or nothing. */
-  themeState(name: string): '' | 'active' | 'applying' | 'queued' | 'saved' | 'night' | 'failed' {
+  /** active, applying, queued, saved (goes on with the lights), night, morning, failed or nothing. */
+  themeState(name: string): '' | 'active' | 'applying' | 'queued' | 'saved' | Which | 'failed' {
     if (!name) return ''
     const s = this.status ?? {}, b = this.busy, op = this.ops.theme
     if (b && this.kindOf(b.op, b.target) === 'theme' && b.theme === name) return 'applying'
@@ -286,7 +289,7 @@ export class Engine {
     const r = this.lastRun
     if (r && Number(r.rc) !== 0 && r.theme === name && this.kindOf(r.op, r.target) === 'theme' && !this.dismissed[`run:${this.runKey(r)}`] && s.theme !== name) return 'failed'
     if (s.theme === name) return s.lights === 'off' ? 'saved' : 'active'
-    return s.schedule?.enabled && s.schedule.night_theme === name ? 'night' : ''
+    return s.schedule?.enabled && s.schedule.night_theme === name ? 'night' : s.schedule?.morning?.enabled && s.schedule.morning.theme === name ? 'morning' : ''
   }
   opBusy(kind: Kind) { return RUNNING.includes(this.ops[kind]?.phase ?? '') }
   /** On or off as it will be: a switch moves when it is pressed, not when the case answers. */
@@ -313,7 +316,7 @@ export class Engine {
       return launchFailed || !active || active === desired ? `${Format.themeName(desired)} failed to apply: ${e}.`
         : `${Format.themeName(desired)} failed to apply: ${e}. Fans may already show it; the rest kept ${Format.themeName(active)}.`
     if (kind === 'lights' || kind === 'screens') return `Turning ${kind} ${desired ? 'on' : 'off'} failed: ${e}.`
-    if (kind === 'schedule') return `Turning the night schedule ${desired ? 'on' : 'off'} failed: ${e}.`
+    if (timed(kind)) return `Turning the ${kind === 'morning' ? 'morning theme' : 'night schedule'} ${desired ? 'on' : 'off'} failed: ${e}.`
     if (kind === 'clips') return `Skipping the video failed: ${e}.`
     if (kind === 'detect') return `Detecting hardware failed: ${e}. The lights keep their current look.`
     return `The last change failed: ${e}.`
@@ -334,16 +337,16 @@ export class Engine {
     for (const kind of KINDS) {
       const op = this.ops[kind]
       if (op?.phase !== 'failed') continue
-      const what = kind === 'theme' ? 'pick' : kind === 'clips' ? 'clips-next' : kind === 'schedule' ? 'schedule' : kind === 'detect' ? 'detect' : op.desired ? 'on' : 'off'
+      const what = kind === 'theme' ? 'pick' : kind === 'clips' ? 'clips-next' : kind === 'schedule' ? 'schedule' : kind === 'morning' ? 'morning-set' : kind === 'detect' ? 'detect' : op.desired ? 'on' : 'off'
       return { key: `op:${kind}:${op.requestedAt}`, level: 'urgent', actions: ['retry', 'log', 'dismiss'],
-        text: op.noResult ? `${Format.opPhrase(what, kind === 'schedule' ? (op.desired ? 'on' : 'off') : kind, op.desired, false)}: the request ended without a result, see the log.`
+        text: op.noResult ? `${Format.opPhrase(what, timed(kind) ? (op.desired ? 'on' : 'off') : kind, op.desired, false)}: the request ended without a result, see the log.`
           : this.failText(kind, op.desired, op.error, op.launchFailed) }
     }
     const r = this.lastRun, rk = `run:${this.runKey(r)}`
     if (r && Number(r.rc) !== 0 && t - Number(r.ended || 0) < 3600 && !this.dismissed[rk] && !s?.busy) {
       const kind = this.kindOf(r.op, r.target), why = r.error || (Number(r.rc) === 143 ? 'it was stopped' : `exit ${r.rc}`)
       return { key: rk, level: 'urgent', actions: ['retry', 'log', 'dismiss'],
-        text: r.op === 'apply-openrgb' ? `Applying OpenRGB failed: ${Format.cleanError(why)}.` : this.failText(kind, kind === 'theme' ? r.theme : kind === 'schedule' ? r.target === 'on' : r.op === 'on', why) }
+        text: r.op === 'apply-openrgb' ? `Applying OpenRGB failed: ${Format.cleanError(why)}.` : this.failText(kind, kind === 'theme' ? r.theme : timed(kind) ? r.target === 'on' : r.op === 'on', why) }
     }
     if (this.flash?.failed) return { key: this.flash.key, text: this.flash.text, level: 'urgent', actions: ['dismiss'] }
     const b = this.busy, op = this.ops.theme
@@ -369,7 +372,10 @@ export class Engine {
     }
     if (r && t - Number(r.ended) < 600 && !this.dismissed[rk]) {
       if (r.skipped && r.op === 'clips-next') return { key: rk, level: 'info', actions: ['dismiss'], text: `Nothing to skip: ${Format.cleanError(r.error) || "the rotation isn't running"}.` }
-      if (r.skipped) return { key: rk, level: 'info', actions: ['dismiss'], text: `Omarchy's ${dn(r.theme)} was saved for daytime; the night theme stays until ${s.schedule?.night_end || 'morning'}.` }
+      if (r.skipped) {
+        const which = /^morning/.test(String(r.error)) ? 'morning' : 'night', sc = s.schedule
+        return { key: rk, level: 'info', actions: ['dismiss'], text: `Omarchy's ${dn(r.theme)} was saved for daytime; the ${which} theme stays${sc?.period === which && sc.next_boundary ? ` until ${Format.clock(sc.next_boundary)}` : ' for now'}.` }
+      }
       if (r.missed_devices?.length) {
         const many = r.missed_devices.length > 1, lead = this.kindOf(r.op, r.target) === 'theme' ? `Applied ${dn(r.theme)}` : 'Done'
         const names = Format.listWords(r.missed_devices.map((m: string) => this.app.readings.label(m)))

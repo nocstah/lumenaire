@@ -1,7 +1,7 @@
 ---
 name: lumenaire
 description: >
-  Control this PC's case lighting (fans, Strimer cables, pump ring, GPU, motherboard and RAM LEDs) and the pictures on its Lian Li LCD screens with the `lumenaire` command (old name `pc-lights`), and tie both to Omarchy themes: design a case look for an Omarchy theme, choose which case theme each Omarchy theme switches to, ship a look inside an Omarchy theme, turn lights or screens on or off, make the lights move, switch or change a case theme, set the night theme, put a picture or video on a screen. Use for any request about case lights, RGB, LEDs, fan or pump screens, or making the case match the desktop. Making or switching the Omarchy theme itself, wallpapers and the keyboard backlight belong to the omarchy and omarchy-make-theme skills. Triggers: case lights, RGB, LEDs, fan lights, pump screen, LCD, go dark, match my theme, lighting for this Omarchy theme.
+  Control this PC's case lighting (fans, Strimer cables, pump ring, GPU, motherboard and RAM LEDs) and the pictures on its Lian Li LCD screens with the `lumenaire` command (old name `pc-lights`), and tie both to Omarchy themes: design a case look for an Omarchy theme, choose which case theme each Omarchy theme switches to, ship a look inside an Omarchy theme, turn lights or screens on or off, make the lights move, switch or change a case theme, set the night theme or one that lights up in the morning, put a picture or video on a screen. Use for any request about case lights, RGB, LEDs, fan or pump screens, or making the case match the desktop. Making or switching the Omarchy theme itself, wallpapers and the keyboard backlight belong to the omarchy and omarchy-make-theme skills. Triggers: case lights, RGB, LEDs, fan lights, pump screen, LCD, go dark, match my theme, lighting for this Omarchy theme.
 ---
 
 # Lumenaire
@@ -12,7 +12,7 @@ Start by looking. Neither command changes anything:
 
 ```bash
 lumenaire omarchy status    # the Omarchy theme, the case theme it pairs with and why, a change on its way
-lumenaire status            # lights and screens on or off, the night schedule, a stopped video, screens missing from USB
+lumenaire status            # lights and screens on or off, the night and morning schedule, a stopped video, screens missing from USB
 ```
 
 ## Which command
@@ -39,7 +39,7 @@ lumenaire status            # lights and screens on or off, the night schedule, 
 | Lights that move | In a case theme: [Moving light](#moving-light). In every automatic look: `lumenaire omarchy scene aurora` (`off` ends it); the case follows if it shows one |
 | A picture or video on a screen | [Screens](#screens) |
 | The next pump clip, or hold this one | `lumenaire clips next`, `lumenaire clips pause`, `lumenaire clips resume` |
-| A night theme | [Night](#night) |
+| A theme for the night, or one that lights up in the morning | [Night and morning](#night-and-morning) |
 | Fewer messages on the desktop, or another limit for hot coolant | `lumenaire notices off`, `lumenaire notices coolant 40` |
 | The newest Lumenaire | `lumenaire update` |
 
@@ -111,7 +111,7 @@ lumenaire status --json | jq '{busy, pending, last_run}'      # busy null and pe
    lumenaire omarchy status
    ```
 
-   At night (`"night": true` in the status) the night theme stays, and the new look comes on in the morning. Say so.
+   In the hours of the night or morning theme (`"period"` in the status isn't `"day"`) that theme stays, and the new look comes on after them. Say so.
 
 7. **Ask for a photo of the case**, and adjust from that: `lumenaire theme edit <name>` opens a new draft, then steps 3 to 5 again. Every save keeps the old version: `lumenaire theme history <name>`, `lumenaire theme restore <name> <stamp>` puts one back in the file, and `lumenaire pick <name>` shows it.
 
@@ -166,15 +166,15 @@ lumenaire theme media set <name> screen.pump none                               
 
 Media made for one shape doesn't go on another, so prepare the file once per kind of screen. Use loops without a visible seam, and a different one on each fan screen: people notice repeats.
 
-## Night
+## Night and morning
 
 ```bash
 lumenaire schedule set --night glacier --from 23:00 --to 07:00   # any of the three
-lumenaire schedule on        # or off
-lumenaire schedule status    # says when it switches next
+lumenaire schedule morning set --theme sunrise --from 07:00 --to 09:00
+lumenaire schedule on; lumenaire schedule morning on             # each has its own switch, or off
 ```
 
-A `pick` at night holds until the next switch.
+The day theme has the rest of the day. The morning turns on lights that are off (`--wake off` if it shouldn't). `schedule status` says what is next; a `pick` in those hours holds until then.
 
 ## Rules
 

@@ -4,7 +4,7 @@
 # PCL_TEST_OVERRIDES hook (portability plan §11). It only defines functions
 # and constants; nothing runs at source time. Globals it reads (CACHE,
 # STATE_DIR, THEME_DIR, PENDING, TMP, ...) and helpers (die, log, put_json,
-# put_text, take_lock, is_night, ...) live in bin/lumenaire.
+# put_text, take_lock, in_hours, ...) live in bin/lumenaire.
 #
 #   pc-lights omarchy pair <slug>         what Omarchy's theme-set hook runs: pair, and
 #                                         apply in 5 s
@@ -216,7 +216,7 @@ om_make() {
 }
 
 # omarchy_pair <slug>: pair and queue the apply. OM_THEME, OM_SOURCE and
-# OM_STATE (queued, night, superseded) say what came of it. The apply is
+# OM_STATE (queued, night, morning, superseded) say what came of it. The apply is
 # debounced in a transient timer, so flipping themes quickly applies only the
 # last one and never blocks.
 omarchy_pair() {
@@ -233,12 +233,12 @@ omarchy_pair() {
   [[ $(cat "$req") == "$slug" ]] || { log "omarchy: $slug superseded by $(cat "$req")"; return 0; }
   take_lock
   # Not set_day_scheme: at night that takes the night theme for a choice of the
-  # night. An Omarchy theme that goes with it wants it in the morning as well.
+  # night. An Omarchy theme that goes with it wants it by day as well.
   put_text "$DAY_SCHEME" "$name"
   mark_boundary
-  if is_night; then
-    OM_STATE=night
-    log "omarchy: $slug -> $name saved as the day theme; night theme stays until $(sched .night_end)"
+  if in_hours; then
+    OM_STATE=$HOURS
+    log "omarchy: $slug -> $name saved as the day theme; $HOURS theme stays until $(hours_end)"
     return 0
   fi
   drop_lock
@@ -419,7 +419,7 @@ om_queue_pair() {
   for v in HOME OMARCHY_PATH PCL_TEST_OVERRIDES; do
     if [[ -n ${!v:-} ]]; then env+=(--setenv="$v=${!v}"); fi
   done
-  if is_night; then OM_STATE=night; else OM_STATE=queued; fi
+  if in_hours; then OM_STATE=$HOURS; else OM_STATE=queued; fi
   systemd-run --user --quiet --collect --unit="pc-lights-omarchy-$(date +%s%N)" "${env[@]}" \
     -- "$(readlink -f "$0")" omarchy pair "$1" >&2 ||
     om_fail 1 pair-failed "the map is changed, but the case is not: systemd-run could not start it. Try: lumenaire omarchy pair $1"
@@ -449,6 +449,7 @@ OM_WORDS_JQ='
                 auto: "made from its colours"}[.] // "";
   def om_state: {queued: "The case changes in a few seconds.",
                  night: "Saved as the day theme; the night theme stays on until the morning.",
+                 morning: "Saved as the day theme; it comes on when the morning theme goes.",
                  superseded: "A newer request took over."}[.] // "";'
 
 # ---- status, list -------------------------------------------------------------------
@@ -457,7 +458,7 @@ OM_WORDS_JQ='
 # being made) counts: somebody who reads "it does not follow" a second after
 # asking for it would ask again.
 om_status() {
-  local slug cur hook=false agent=false night=false shown=null has=0 scene out
+  local slug cur hook=false agent=false night=false until='' shown=null has=0 scene out
   om_args "--json" "$@"
   (( ${#OM_ARGS[@]} <= 1 )) || om_fail 2 usage "$OM_USAGE"
   cur=$(om_current) slug=$cur
@@ -466,26 +467,26 @@ om_status() {
   if [[ -n $slug ]]; then om_row "$slug"; om_screens; else OM_ROW=null; fi
   if om_hook; then hook=true; fi
   if command -v omarchy-agent >/dev/null 2>&1; then agent=true; fi
-  if is_night; then night=true; fi
+  if in_hours; then until=$(hours_end); if [[ $HOURS == night ]]; then night=true; fi; fi
   # Whether the case has that theme as it is now: it may have been made again.
   if [[ -n $slug ]]; then
     applied_is "$(jq -r '.theme // ""' <<<"$OM_ROW")" || has=$?
     case $has in 0) shown=true ;; 1) shown=false ;; esac   # (else nobody knows)
   fi
   scene=$(om_scene_now)
-  out=$(jq -nc --argjson r "$OM_ROW" --argjson shown "$shown" --argjson hook "$hook" --argjson agent "$agent" --argjson night "$night" \
+  out=$(jq -nc --argjson r "$OM_ROW" --argjson shown "$shown" --argjson hook "$hook" --argjson agent "$agent" --argjson night "$night" --arg period "$HOURS" \
     --arg day "$(day_scheme)" --arg active "$(active_name)" --arg cur "$cur" --arg screens "$OM_SCREENS" --arg scene "$scene" \
     --slurpfile s <(status_json 2>/dev/null || echo '{}') "$nul_jq"'
     def lights: select(.op | IN("pick", "switch", "schedule-tick", "undo")) | .theme | strings;
     {v: 1, current: ($cur | n), title: $r.title, mode: $r.mode, theme: $r.theme, source: ($r.source // "none"),
-     built: ($r.built // false), paired: ($r.paired // false), day_theme: $day, active_theme: $active, night: $night,
+     built: ($r.built // false), paired: ($r.paired // false), day_theme: $day, active_theme: $active, night: $night, period: $period,
      bundled: ($r.bundled // {present: false, ok: false, reason: null}), map_entry: $r.map_entry,
      hook_installed: $hook, agent: $agent, slug: $r.slug,
      changing: ([($s[0].pending // [])[] | lights] + [$s[0].busy | objects | lights] | last),
      shown: (if $s[0].lights == "off" or $r.theme != $active then false else $shown end), lights: ($s[0].lights // null),
      generating: ($s[0].omarchy.generating == true), screens: ($screens | n), scene: ($scene | n)}')
   if [[ -n $OM_JSON ]]; then echo "$out"; return 0; fi
-  jq -r --arg nohook "$OM_NO_HOOK" "$OM_WORDS_JQ"'
+  jq -r --arg nohook "$OM_NO_HOOK" --arg until "$until" "$OM_WORDS_JQ"'
     if .slug == null then "Omarchy theme: none here", "Case theme now: \(.active_theme)", "Next: lumenaire omarchy list"
     else
       "Omarchy theme: \(.title) (\(.slug)\(if .mode then ", \(.mode)" else "" end))",
@@ -494,11 +495,12 @@ om_status() {
         + "\(.theme) (\(.source | om_from)\(if .built then "" else "; not built yet" end))",
       (if .scene and .source == "auto" then "Looks made from colours have moving light: \(.scene). To have none: lumenaire omarchy scene off" else empty end),
       (if .screens == "kept" then "It is a look for the lights alone: the screens keep what they show." else empty end),
-      (if $here | not then (if .night then "It is night: the night theme stays on, and that look comes in the morning." else empty end)
+      (if $here | not then (if .night then "It is night: the night theme stays on, and that look comes in the morning."
+                           elif .period == "morning" then "The morning theme is on until \($until); that look comes after it." else empty end)
        elif .changing then "The case is changing to \(.changing) now."
        elif .generating then "Its look is being made now; the case changes when it is ready."
        elif .paired | not then "The case does not follow it now: the day theme is \(.day_theme)."
-       elif .active_theme != .theme then "The case shows \(.active_theme) now\(if .night then ": it is night" else "" end)."
+       elif .active_theme != .theme then "The case shows \(.active_theme) now\(if .night then ": it is night" elif .period == "morning" then ": it is on until \($until)" else "" end)."
        elif .lights == "off" then "The lights are off; they have it when they come on."
        elif .shown == false then "The case still shows it as it was before its last change."
        else "The case shows it now." end),
@@ -508,7 +510,7 @@ om_status() {
       (if .hook_installed then empty else $nohook end),
       (if $here | not then "Nothing was changed. To put that look on the case now: lumenaire omarchy pair \(.slug)"
        elif .changing or .generating then empty
-       elif (.paired | not) or ((.active_theme != .theme or (.shown == false and .lights != "off")) and (.night | not)) then "Next: lumenaire omarchy pair"
+       elif (.paired | not) or ((.active_theme != .theme or (.shown == false and .lights != "off")) and .period == "day") then "Next: lumenaire omarchy pair"
        elif .source == "auto" and .agent then "To have an agent design a look for it: lumenaire omarchy design"
        else empty end)
     end' <<<"$out"
@@ -693,6 +695,7 @@ om_scene() {
                       else "To have none: lumenaire omarchy scene off" end),
                 queued: "The case changes in a few seconds.",
                 night: "Tonight the night theme stays on; the day theme has it in the morning.",
+                morning: "The morning theme stays on for now; the day theme has it after that.",
                 same: "The look on the case is like that already.",
                 edited: "\($theme) was changed by hand, so it stays as it is.",
                 other: "The case stays as it is: its look was not made from the colours of the Omarchy theme. The next one made that way will \($does)."}[$why]),

@@ -176,6 +176,9 @@ for (const code of ['usage', 'invalid', 'not-found', 'no-role', 'unfit', 'unsupp
 eq('media-pending is not an error', F.mediaEditError('media-pending'), { text: "Still preparing… Save when it's done.", level: '' })
 eq('the preview ended by the screens going off', F.previewStatus({ state: 'ended', ended: { reason: 'screens-off' } }, { enabled: true, lightsOn: true, countdown: -1, idleLeft: -1 }).text,
    'Stopped: the screens went off')
+const stoppedBy = by => F.previewStatus({ state: 'ended', ended: { reason: 'cancelled', by } }, { enabled: true, lightsOn: true, countdown: -1, idleLeft: -1 }).text
+eq('the preview ended by another change', [{ op: 'schedule', theme: 'sunrise' }, { op: 'omarchy', theme: 'sakura' }, { op: 'pick', theme: 'sakura' }, { op: 'detect' }].map(stoppedBy),
+   ['Stopped: it is time for Sunrise', 'Stopped by an Omarchy theme change', 'Stopped: Sakura was applied', 'Stopped by another change'])
 
 // ---- the main page's notice ---------------------------------------------------------------------
 const st = (job) => ({ running: 1, jobs: [job] })

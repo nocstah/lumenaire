@@ -140,12 +140,13 @@ ed_new_name() {
   [[ ! -e $THEME_DIR/$name ]] || ed_fail 2 exists "a theme called $name already exists"
   [[ ! -f $(editor_draft_file "$name") ]] || ed_fail 2 exists "there are unsaved edits for a new theme called $name (theme discard $name drops them)"
 }
-# ed_refs <name>: what points at a theme, one per line: active, day, night, map:<slug>.
+# ed_refs <name>: what points at a theme, one per line: active, day, night, morning, map:<slug>.
 ed_refs() {
   local name=$1
   [[ $(active_name) != "$name" ]] || echo active
   [[ $(cat "$DAY_SCHEME" 2>/dev/null || true) != "$name" ]] || echo day
   [[ $(jq -r '.night_theme // empty' "$SCHED" 2>/dev/null || true) != "$name" ]] || echo night
+  [[ $(jq -r '.morning_theme // empty' "$SCHED" 2>/dev/null || true) != "$name" ]] || echo morning
   jq -r --arg n "$name" 'to_entries[] | select((.key | startswith("_") | not) or .key == "_default")
     | select(.value == $n) | "map:\(.key)"' "$STATE_DIR/omarchy-map.json" 2>/dev/null || true
 }
@@ -160,7 +161,7 @@ ed_refs_json() {
   jq -nc --arg refs "$refs" --argjson draft "$2" --argjson auto "$auto" --argjson pv "${pv:-null}" '
     ($refs | split("\n") | map(select(. != ""))) as $r
     | {draft: $draft, active: ($r | index("active") != null), day: ($r | index("day") != null),
-       night: ($r | index("night") != null), mapped_slugs: [$r[] | select(startswith("map:")) | ltrimstr("map:")],
+       night: ($r | index("night") != null), morning: ($r | index("morning") != null), mapped_slugs: [$r[] | select(startswith("map:")) | ltrimstr("map:")],
        auto: $auto, preview: $pv}'
 }
 # ed_lock: the main lock, but only for 5 s: an apply holds it for 20 s or
@@ -1639,7 +1640,7 @@ ed_rename() {
     fi
   done
   mapfile -t -O "${#changed[@]}" changed < <(
-    ed_rewrite "$SCHED" "$old" "$new" 'if .night_theme == $o then .night_theme = $n else . end'
+    ed_rewrite "$SCHED" "$old" "$new" '(if .night_theme == $o then .night_theme = $n else . end) | if .morning_theme == $o then .morning_theme = $n else . end'
     ed_rewrite "$map" "$old" "$new" 'with_entries(if .value == $o then .value = $n else . end)'
     ed_rewrite "$CACHE/clips.json" "$old" "$new" 'if .theme == $o then .theme = $n else . end'
     ed_rewrite "$APPLIED" "$old" "$new" 'if .theme == $o then .theme = $n else . end'

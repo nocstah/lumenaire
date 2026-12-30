@@ -9,7 +9,7 @@ without its own tools, without the person's settings, plugins and memory, and
 in an empty folder. The tools are served to it over MCP by the app's server,
 under a key that is made for each run of it. They read the themes, and change
 a draft: nothing they do reaches the case. What would (saving, putting a theme
-on, the power switches, the night theme, a pairing) is an offer: a button the
+on, the power switches, the night or morning theme, a pairing) is an offer: a button the
 person presses, which then does it the way the rest of the app does.
 
 What it is told leaves the PC, to the company behind the agent. So the tools
@@ -45,9 +45,9 @@ BRIEF = """You are the lighting designer inside Lumenaire, an app for the lights
 How to work
 - Do it, don't ask about it. For a wish ("a rainy night in Tokyo", "calmer, less red") open or make a theme, change it with your tools, look at the answer, and correct what it warns about. Ask only when you really can't tell what is meant.
 - Start with see_case. If a theme is open, change that one; the person can take back what you do to the lights, and throw the draft away. Otherwise start a new one with open_theme and a short evocative title.
-- You only ever change a draft. Saving, putting a theme on the case, switching lights or screens, the night theme and pairings are the person's to press: use offer, and don't wait for the answer. Never say you did one of those.
+- You only ever change a draft. Saving, putting a theme on the case, switching lights or screens, the night theme, the morning theme and pairings are the person's to press: use offer, and don't wait for the answer. Never say you did one of those.
 - When a look is ready, offer to put it on.
-- Say only what your tools really did or what the button will really do. Nothing here switches lights off at a set time. For that wish, make a new theme called Lights Out, set_light "everything" to "dark", and offer it as the night theme with the hours; say that the screens stay on.
+- Say only what your tools really did or what the button will really do. Nothing here switches lights off at a set time. For that wish, make a new theme called Lights Out, set_light "everything" to "dark", and offer it as the night theme with the hours; say that the screens stay on. A morning theme does turn lights on that are off.
 - Reply in one to three short plain sentences: what they will see, light by light where it matters. No lists, headings, colour codes, tool names or file names. Write in the person's language.
 
 Making a good look
@@ -79,8 +79,8 @@ TOOLS = [
     {'name': 'see_picture', 'description': 'Look at one of the pictures find_pictures gave.', 'inputSchema': {'type': 'object', 'properties': {'id': S}, 'required': ['id'], 'additionalProperties': False}},
     {'name': 'show_picture', 'description': 'Puts a picture or video on a screen in the draft, cut to its size. id is from find_pictures, or "none" to leave the screen as it is.',
      'inputSchema': {'type': 'object', 'properties': {'screen': S, 'id': S}, 'required': ['screen', 'id'], 'additionalProperties': False}},
-    {'name': 'offer', 'description': 'Gives the person a button for something only they may do. put_on: save the open draft (or take the saved theme named) and put it on the case. save: only save it. show_live: show the draft on the case without saving. lights/screens: on or off. night: the theme that comes on at night, with its hours; it has to be one that suits what they asked for. pair: the case theme that goes with their desktop theme.',
-     'inputSchema': {'type': 'object', 'properties': {'what': {'type': 'string', 'enum': ['put_on', 'save', 'show_live', 'lights', 'screens', 'night', 'pair']}, 'theme': S, 'on': {'type': 'boolean'}, 'from': {**S, 'description': 'HH:MM'}, 'to': {**S, 'description': 'HH:MM'}}, 'required': ['what'], 'additionalProperties': False}},
+    {'name': 'offer', 'description': 'Gives the person a button for something only they may do. put_on: save the open draft (or take the saved theme named) and put it on the case. save: only save it. show_live: show the draft on the case without saving. lights/screens: on or off. night: the theme that comes on at night, with its hours; it has to be one that suits what they asked for. morning: the same for the morning; lights that are off come on for it, and after its hours the day theme follows. pair: the case theme that goes with their desktop theme.',
+     'inputSchema': {'type': 'object', 'properties': {'what': {'type': 'string', 'enum': ['put_on', 'save', 'show_live', 'lights', 'screens', 'night', 'morning', 'pair']}, 'theme': S, 'on': {'type': 'boolean'}, 'from': {**S, 'description': 'HH:MM'}, 'to': {**S, 'description': 'HH:MM'}}, 'required': ['what'], 'additionalProperties': False}},
 ]
 # What the agent may write in a theme: its light and its description. Screens have a tool of their own.
 WRITES = re.compile(r'/(palette|roles|scene|motion|led|_about)(/.*)?|/screens/@[\w.]+/brightness')
@@ -559,7 +559,8 @@ class Talk:
             out['open'] = None
         sc, om = s.get('schedule') or {}, s.get('omarchy') or {}
         out.update(on_the_case=s.get('theme'), lights=s.get('lights'), screens=s.get('screens'),
-                   night={k: sc.get(k) for k in ('enabled', 'night_theme', 'night_start', 'night_end')} if sc else None,
+                   night={k: sc.get(k) for k in ('enabled', 'night_theme', 'night_start', 'night_end')} if sc.get('night_theme') else None,
+                   morning=sc.get('morning'),
                    desktop_theme=om.get('current'), goes_with_it=om.get('maps_to'))
         try:
             v = self.engine('theme', 'screens', self.theme or str(s.get('theme')))
@@ -729,7 +730,7 @@ class Talk:
         if what not in OFFERS:
             raise Wrong('there is no such offer')
         card = {'what': what}
-        if what in ('put_on', 'night', 'pair'):
+        if what in ('put_on', 'night', 'morning', 'pair'):
             name = word(o['theme'], 'theme') if o.get('theme') else self.open()
             if name != self.theme and name not in {x.get('name') for x in self.engine('themes') if isinstance(x, dict)}:
                 raise Wrong('there is no theme by that name')
@@ -742,7 +743,7 @@ class Talk:
             raise Wrong('say on: true or false')
         else:
             card['on'] = o['on']
-        if what == 'night':
+        if what in ('night', 'morning'):
             for k in ('from', 'to'):
                 if o.get(k):
                     if not re.fullmatch(r'([01]\d|2[0-3]):[0-5]\d', str(o[k])):

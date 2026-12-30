@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Good morning
+
+- A theme for the morning. It comes on at its hour, turns the lights on when they are
+  off, and the day theme follows when it is over. In the app it is under **Automatic**,
+  *Night and morning*: choose a theme and it is on. The band from noon to noon shows both,
+  each to be dragged; where the morning follows the night they share an end. *Turn the
+  lights on* can be switched off. *Ask* can offer one too ("something bright to wake up
+  to").
+- `lumenaire schedule morning set --theme <theme> --from 07:00 --to 09:00`, with `--wake
+  off` for lights that should stay off, and `lumenaire schedule morning on` or `off`. It
+  works with a night theme or without. An Omarchy theme switched to in the morning reaches
+  the case when the morning is over, as at night.
+- Choosing a first night theme in the app turns it on. Before, it had to be switched on
+  as well.
+- On a PC without Lian Li gear the night theme never came on: the schedule waited for
+  the Lian Li daemon. It no longer does.
+- A night that ends in the hour the clocks skip in spring now ends that day too.
+- When the schedule or an Omarchy theme ends a live preview, the line in the editor says
+  which. It said "another change".
+- `status --json` is v1.10: `schedule.morning`, and `morning` as a `period`.
+
 ### The app instead of the bar
 
 - The plugin for the Omarchy bar is gone from this repo, and Lumenaire installs as an

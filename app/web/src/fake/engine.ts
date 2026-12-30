@@ -14,7 +14,7 @@ const bad = (code: number, why: string, more: Json = {}): Answer => ({ code, out
 export class FakeEngine implements Link {
   ran: string[][] = []
   asked_: AskBody[] = []
-  status: Json = { ...read('normal').status, v_minor: 9, notices: { enabled: true, coolant: 45 }, drafts: [], profile: read('profile.example-desktop') }
+  status: Json = { ...read('normal').status, v_minor: 10, notices: { enabled: true, coolant: 45 }, drafts: [], profile: read('profile.example-desktop') }
   themes: Json[] = read('themes')
   drafts: Record<string, Json> = {}
   /** What was saved, for when it is opened again. */

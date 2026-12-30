@@ -82,8 +82,9 @@ up. Sentence case everywhere.
   knob are lit; the rest stay dim, each hue as easy to see as the next, so that every
   colour can be aimed for and the wheel never shouts over the case. Beside it is a run
   of LEDs for each of the three, which opens. Both go dim when no part follows them.
-- **The night band** runs from noon to noon: a night in one piece, a quarter of an hour
-  per LED, in the colours of the theme that is on then.
+- **The day band** runs from noon to noon: the night in one piece, the morning after it, a
+  quarter of an hour per LED, each in the colours of the theme that is on then. The day
+  stays unlit. Where the two meet there is one handle, not two to miss.
 - **The finder** (Ctrl K) lies over the page and never over the case, which wears what is
   found. Nothing in it is chosen until a letter, an arrow or the pointer does: Enter alone
   must not turn the lights off.

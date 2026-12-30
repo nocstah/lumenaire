@@ -4,6 +4,7 @@ import { server, type Link, type Message } from './api'
 import { Desktop, Omarchy } from './desktop'
 import { Editor } from './editor'
 import { Engine } from './engine'
+import { Hours, type Which } from './hours'
 import { Looks } from './looks'
 import { Media } from './media'
 import { Parts } from './parts'
@@ -116,7 +117,7 @@ export class App extends Emitter {
   }
   onStatus(read: Json, ended: boolean) {
     if (this.engine.readFrom > this.noticesAt) this.noticesWant = {}
-    const s = this.engine.status = this.nightOver(read)
+    const s = this.engine.status = this.morning.over(this.night.over(read))
     if (!this.ui.selected && s.theme) this.ui.selected = String(s.theme)
     for (const n of [this.ui.selected, this.screensTheme]) this.looks.want(n)
     this.editor.onStatus(s)
@@ -229,58 +230,14 @@ export class App extends Emitter {
     this.engine.launched(kind, a)
     return a.code === 0
   }
-  async schedule(on: boolean) { this.engine.launched('schedule', await this.launch('schedule', on, ['--detach', 'schedule', on ? 'on' : 'off'])) }
-  nightError = ''
-  private nightSet: Record<string, string> = {}
-  /** What was chosen here, until a look at the engine that began after it was written down. */
-  private nightWant: Record<string, string> = {}
-  private nightAt = 0
-  private nightSending = 0
-  private nightOver(s: Json): Json {
-    const w = this.nightWant
-    if (!Object.keys(w).length) return s
-    if (!this.nightSoon.running && !this.nightSending && this.engine.readFrom > this.nightAt) { this.nightWant = {}; return s }
-    return { ...s, schedule: { enabled: false, night_start: '23:00', night_end: '07:00', ...s.schedule, ...(w.night && { night_theme: w.night }), ...(w.from && { night_start: w.from }), ...(w.to && { night_end: w.to }) } }
+  /** The night theme and the morning theme. */
+  readonly night = new Hours(this, 'night')
+  readonly morning = new Hours(this, 'morning')
+  async schedule(on: boolean, which: Which = 'night') {
+    const kind = which === 'night' ? 'schedule' : 'morning'
+    this.engine.launched(kind, await this.launch(kind, on, ['--detach', 'schedule', ...(which === 'night' ? [] : ['morning']), on ? 'on' : 'off']))
   }
-  private nightSoon = new Timer(500, () => this.sendNight())
-  /** Whoever wants to know when it is written down. */
-  private nightTold: ((ok: boolean) => void) | null = null
-  /** The night theme and its hours. They are only written down: the case changes when the night starts. */
-  setNight(o: { night?: string; from?: string; to?: string }) {
-    Object.assign(this.nightSet, o)
-    Object.assign(this.nightWant, o)
-    this.nightError = ''
-    this.nightSoon.restart()
-    if (this.engine.status) this.engine.status = this.nightOver(this.engine.status)
-    this.changed()
-  }
-  /** The same, and turned on: only once it is written down, which waits for a change that is running. */
-  async night(o: { night?: string; from?: string; to?: string }): Promise<boolean> {
-    this.setNight(Object.fromEntries(Object.entries(o).filter(([, v]) => v)))
-    this.nightSoon.stop()
-    this.nightTold?.(false)
-    const written = new Promise<boolean>((told) => { this.nightTold = told })
-    void this.sendNight()
-    if (!(await written)) return false
-    await this.schedule(true)
-    return true
-  }
-  private async sendNight() {
-    const o = this.nightSet, told = this.nightTold
-    this.nightSet = {}; this.nightTold = null
-    this.nightSending += 1
-    const a = await this.link.run(['schedule', 'set', ...Object.entries(o).flatMap(([k, v]) => [`--${k}`, v]), '--json'])
-    this.nightSending -= 1
-    this.nightAt = now()
-    if (a.code !== 0 && a.code !== 75) this.nightWant = { ...this.nightSet }
-    if (a.code === 75) { this.nightSet = { ...o, ...this.nightSet }; this.nightError = 'A change is running. This is saved when it finishes.'; this.nightSoon.restart() }
-    else this.nightError = a.code === 0 ? '' : /same time/.test(a.err) ? "The night can't start and end at the same time." : `That isn't saved. ${Format.cleanError(a.err).replace(/^(pc-lights|lumenaire): /, '')}.`
-    if (!this.nightSoon.running) this.soon.status.restart()
-    this.changed()
-    if (a.code !== 75) told?.(a.code === 0)
-    else if (this.nightTold) told?.(false)
-    else this.nightTold = told
-  }
+  statusSoon() { this.soon.status.restart() }
   async detect() { if (this.engine.canChange('detect')) this.engine.launched('detect', await this.launch('detect', true, ['--detach', 'detect'])) }
   async skipClip() {
     const e = this.engine
@@ -312,7 +269,7 @@ export class App extends Emitter {
     if (!r) return
     if (r.kind === 'theme') void this.pick(r.desired)
     else if (r.kind === 'lights' || r.kind === 'screens') void this.power(r.kind, !!r.desired)
-    else if (r.kind === 'schedule') void this.schedule(!!r.desired)
+    else if (r.kind === 'schedule' || r.kind === 'morning') void this.schedule(!!r.desired, r.kind === 'morning' ? 'morning' : 'night')
     else if (r.kind === 'clips') void this.skipClip()
     else void this.detect()
   }

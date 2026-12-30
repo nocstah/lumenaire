@@ -102,6 +102,7 @@ function offerWords(o: Offer, desk: string): { text: ReactNode; button: string; 
     case 'save': return { text: <>Keep <strong>{n}</strong> with your themes.</>, button: 'Save', done: 'Saved' }
     case 'show_live': return { text: <>See <strong>{n}</strong> on the real case. Nothing is saved.</>, button: 'Show it live', done: 'Shown' }
     case 'night': return { text: <><strong>{n}</strong> every night{HOURS(o) && ` ${HOURS(o)}`}.</>, button: 'Use at night', done: 'Night theme set' }
+    case 'morning': return { text: <><strong>{n}</strong> every morning{HOURS(o) && ` ${HOURS(o)}`}. Lights that are off come on for it.</>, button: 'Use in the morning', done: 'Morning theme set' }
     case 'pair': return { text: <><strong>{n}</strong> whenever your desktop is {desk || 'this theme'}.</>, button: 'Pair them', done: 'Paired' }
     default: return { text: `Turn the ${thing} ${o.on ? 'on' : 'off'}.`, button: o.on ? 'Turn on' : 'Turn off', done: o.on ? 'Turned on' : 'Turned off' }
   }
@@ -111,14 +112,14 @@ function Card({ o }: { o: Offer }) {
     const e = a.engine, kind = o.what === 'screens' ? 'screens' : 'lights', known = !o.theme || a.ask.knows(o.theme)
     const why = !known ? "That theme isn't there any more." : a.ask.busy ? 'It is still working on it.' : (o.what === 'lights' || o.what === 'screens') && !e.canChange(kind) ? e.waitReason
       : o.what === 'show_live' && e.power('lights') !== 'on' ? 'The lights are off.' : a.ask.saving ? 'Saving…' : o.what === 'pair' && !a.omarchy.current ? "Your desktop's theme isn't known." : ''
-    return { why, desk: Format.themeName(a.omarchy.current), night: o.what === 'night' ? a.nightError : '' }
+    return { why, desk: Format.themeName(a.omarchy.current), hours: o.what === 'night' || o.what === 'morning' ? a[o.what].error : '' }
   }, alike)
   const w = offerWords(o, v.desk)
   return (
     <div className={cx('offer', o.state)}>
       <p>{w.text}</p>
       {o.state === 'done' ? <span className="offer-done"><Check size={16} weight="bold" aria-hidden />{w.done}</span> : <Button kind="primary" disabled={!!v.why} tip={v.why} onClick={() => void app.ask.accept(o)}>{w.button}</Button>}
-      {o.state === 'open' && <Say text={v.night} level="urgent" />}
+      {o.state === 'open' && <Say text={v.hours} level="urgent" />}
     </div>
   )
 }

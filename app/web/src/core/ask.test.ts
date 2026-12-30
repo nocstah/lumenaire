@@ -131,7 +131,7 @@ describe('offers', () => {
     const m = await asking()
     m.engine.next['schedule set'] = { code: 1, out: '', err: 'pc-lights: the night starts and ends at the same time' }
     await m.app.ask.accept(offer({ what: 'night', theme: 'tokyo-rain', from: '23:00', to: '23:00' }))
-    await until(() => m.app.nightError)
+    await until(() => m.app.night.error)
     expect(m.engine.changes.some((c) => c.includes('schedule on'))).toBe(false)
     expect(answered(m)).toBe(0)
   })
@@ -139,11 +139,17 @@ describe('offers', () => {
     const m = await asking()
     m.engine.next['schedule set'] = { code: 75, out: '', err: 'busy' }
     await m.app.ask.accept(offer({ what: 'night', theme: 'tokyo-rain', from: '23:00', to: '07:00' }))
-    await until(() => m.app.nightError)
+    await until(() => m.app.night.error)
     expect(answered(m)).toBe(0)
     await until(() => answered(m))
     expect(m.engine.changes.slice(-2)).toEqual(['schedule set --night tokyo-rain --from 23:00 --to 07:00', '--detach schedule on'])
-    expect(m.app.nightError).toBe('')
+    expect(m.app.night.error).toBe('')
+  })
+  it('morning: the same, with a switch of its own', async () => {
+    const m = await asking()
+    await m.app.ask.accept(offer({ what: 'morning', theme: 'tokyo-rain', from: '07:00', to: '09:00' }))
+    await until(() => answered(m))
+    expect(m.engine.changes).toEqual(['theme save tokyo-rain --no-apply', 'schedule morning set --theme tokyo-rain --from 07:00 --to 09:00', '--detach schedule morning on'])
   })
   it('save: never puts it on the case', async () => {
     const m = await asking()

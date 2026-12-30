@@ -449,7 +449,7 @@ if ! grep -q 'install --hook' <<<"$(lum omarchy map lantern sakura; lum omarchy 
 # ---- 5. the other verbs ---------------------------------------------------------------
 fresh; omarchy_at lantern; setmap '{"lantern": "sakura", "bygone": "ember", "lost": "nosuch"}'
 v=$(lum omarchy --json)
-jcheck "status: exactly the contract keys, \"omarchy\" alone is status" 'keys == ["active_theme","agent","built","bundled","changing","current","day_theme","generating","hook_installed","lights","map_entry","mode","night","paired","scene","screens","shown","slug","source","theme","title","v"]
+jcheck "status: exactly the contract keys, \"omarchy\" alone is status" 'keys == ["active_theme","agent","built","bundled","changing","current","day_theme","generating","hook_installed","lights","map_entry","mode","night","paired","period","scene","screens","shown","slug","source","theme","title","v"]
   and .slug == "lantern" and .changing == null and .generating == false and .screens == null and .scene == null
   and .v == 1 and .title == "Lantern" and .mode == "dark" and .theme == "sakura" and .built and .paired and .map_entry == "sakura" and .night == false
   and .bundled == {present: true, ok: true, reason: null} and .hook_installed == false and .agent == true and .day_theme == "sakura" and .active_theme == "sakura"' "$v"
@@ -459,7 +459,13 @@ check "status: the missing hook is said" grep -q 'install --hook' <<<"$t"
 mkdir -p "$H/.config/omarchy/hooks/theme-set.d"; cp "$repo/hooks/omarchy/theme-set.d/pc-lights" "$H/.config/omarchy/hooks/theme-set.d/"
 jcheck "status: the hook, once it is there" '.hook_installed == true' "$(lum omarchy status --json)"
 echo '{"enabled": true, "night_theme": "arctic", "night_start": "00:00", "night_end": "23:59"}' >"$C/schedule.json"
-jcheck "status: night" '.night == true' "$(lum omarchy status --json)"; rm "$C/schedule.json"
+jcheck "status: night" '.night == true and .period == "night"' "$(lum omarchy status --json)"
+# The hours of a morning theme: from an hour ago until in an hour.
+in_h() { date -d "@$((EPOCHSECONDS + $1 * 3600))" +%H:%M; }
+morning() { jq -n --arg f "$(in_h -1)" --arg t "$(in_h 1)" '{morning_enabled: true, morning_theme: "arctic", morning_start: $f, morning_end: $t}' >"$C/schedule.json"; }
+morning
+jcheck "status: morning" '.night == false and .period == "morning"' "$(lum omarchy status --json)"
+t=$(lum omarchy status plain); check "status of another theme: when it would come" grep -q "The morning theme is on until $(in_h 1); that look comes after it." <<<"$t"; rm "$C/schedule.json"
 
 # The last line: a command only when there is something left to do.
 fresh; omarchy_at plain
@@ -518,6 +524,10 @@ echo '{"enabled": true, "night_theme": "arctic", "night_start": "00:00", "night_
 out=$(lump omarchy pair --json)
 if [[ $(jq -r .state <<<"$out") == night && $(cat "$C/day-scheme") == arctic && ! -e $H/systemd-run.log ]]; then ok "at night, a pairing with the night theme: saved for the morning"
 else bad "at night, a pairing with the night theme: day theme $(cat "$C/day-scheme")" "$out"; fi
+fresh; omarchy_at plain; setmap '{"plain": "sakura"}'; echo arctic >"$C/scheme"; morning
+out=$(lump omarchy pair --json)
+if [[ $(jq -r .state <<<"$out") == morning && $(cat "$C/day-scheme") == sakura && $(cat "$C/scheme") == arctic && ! -e $H/systemd-run.log ]]; then ok "in the morning theme's hours: saved for the day"
+else bad "in the morning theme's hours: day theme $(cat "$C/day-scheme")" "$out"; fi
 
 # build: the look a theme would get, made and left alone.
 fresh; omarchy_at sakura; cp "$P_LCD" "$C/profile.json"
@@ -939,6 +949,7 @@ fresh; rm "$CUR/theme.name"; jcheck "no Omarchy theme now: the map is written al
 fresh; omarchy_at plain; echo arctic >"$C/scheme"; lump omarchy pair >/dev/null; unqueue
 echo '{"enabled": true, "night_theme": "arctic", "night_start": "00:00", "night_end": "23:59"}' >"$C/schedule.json"
 jcheck "at night: made now, on the case in the morning" '.rebuilt == ["plain"] and (.note | test("morning"))' "$(lump omarchy scene drift --json)"
+morning; jcheck "in the morning theme's hours: made now, on the case after them" '.rebuilt == ["plain"] and (.note | test("after that"))' "$(lump omarchy scene rain --json)"
 fresh; jq '.roles |= with_entries(select(.key | IN("gpu", "board")))' "$P_LED" >"$C/profile.json"
 jcheck "a PC with nothing that could move: said" '.note | test("no fans, Strimers, rings or RAM")' "$(lump omarchy scene drift --json)"
 # A refused look gives way to the theme's colours, and those have the scene.

@@ -136,10 +136,10 @@ export class Omarchy {
     const s = this.app.engine.status ?? {}
     return theme === this.app.activeTheme && theme === s.day_theme && !this.app.engine.inFlight && this.state.generating !== true && Number(s.ts || 0) > this.askedAt
   }
-  /** Will the case change with it, right away? Not while the lights are off or the night theme is on. */
+  /** Will the case change with it, right away? Not while the lights are off or the night or morning theme is on. */
   private get follows() {
     const s = this.app.engine.status ?? {}
-    return this.app.engine.power('lights') !== 'off' && !(s.schedule?.enabled && s.schedule.period === 'night' && !s.schedule.override)
+    return this.app.engine.power('lights') !== 'off' && !(s.schedule && (s.schedule.period ?? 'day') !== 'day' && !s.schedule.override)
   }
   /** Whether they are a pair now. */
   async map(theme: string): Promise<boolean> {

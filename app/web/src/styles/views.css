@@ -204,28 +204,37 @@ button.tile:hover { background: var(--hover); }
 .choose:hover, .choose:focus-visible { background: var(--pick); outline: none; }
 .choose.on { color: var(--accent-ink); font-weight: 600; }
 .choose-list .say { padding: 12px; }
-.night-band { flex-basis: 100%; margin-top: 10px; padding: 0 2px; }
-.night-track { position: relative; touch-action: none; user-select: none; }
-.night-track .strip { height: 52px; border-radius: 12px; }
-.night-span { position: absolute; top: 0; bottom: 0; border-radius: 12px; box-shadow: inset 0 0 0 2px rgb(255 255 255 / .9); cursor: grab; transition: opacity .2s; }
-.night-span.first { border-radius: 12px 0 0 12px; clip-path: inset(-2px 0 -2px -2px); }
-.night-span.last { border-radius: 0 12px 12px 0; clip-path: inset(-2px -2px -2px 0); }
-.night-band.held .night-span, .night-band.held .night-grip { cursor: grabbing; }
-.night-grip { position: absolute; top: 0; bottom: 0; width: 30px; margin-left: -15px; cursor: ew-resize; }
-.night-grip::before { content: ''; position: absolute; left: 11px; top: 14px; bottom: 14px; width: 8px; border-radius: 4px; background: #fff; box-shadow: 0 0 0 3px #0a090d; transition: scale .15s var(--out); }
-.night-grip:hover::before { scale: 1.15; }
-.night-grip:focus-visible { outline: none; }
-.night-grip:focus-visible::before { outline: 2px solid var(--accent-ink); outline-offset: 5px; }
-.night-grip b { position: absolute; bottom: calc(100% + 6px); left: 50%; translate: -50% 0; padding: 2px 8px; border-radius: 6px; background: var(--ink); color: var(--bg); font-size: 13px; font-weight: 600; white-space: nowrap; opacity: 0; transition: opacity .14s; }
-.night-grip:hover b, .night-grip:focus-visible b, .night-band.held .night-grip b { opacity: 1; }
-.night-now { position: absolute; top: -5px; bottom: -5px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--accent); pointer-events: none; }
-.night-hours { position: relative; height: 18px; margin-top: 9px; }
-.night-hours span { position: absolute; translate: -50% 0; font-size: 12px; color: var(--dim); }
-.night-hours span:first-child { translate: 0 0; } .night-hours span:last-child { translate: -100% 0; }
-.night-track .strip { transition: filter .2s; }
-.night-band.off .strip { filter: saturate(.4) brightness(.85); }
-.night-band.off .night-span { opacity: .55; }
-.night { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+.day-band { margin-top: 12px; padding: 0 2px; }
+.day-track { position: relative; touch-action: none; user-select: none; }
+.day-track .strip { height: 52px; border-radius: 12px; }
+.day-span { position: absolute; top: 0; bottom: 0; display: grid; place-items: center; border-radius: 12px; box-shadow: inset 0 0 0 2px rgb(255 255 255 / .9); cursor: grab; transition: opacity .2s; }
+.day-span.first { border-radius: 12px 0 0 12px; clip-path: inset(-2px 0 -2px -2px); }
+.day-span.last { border-radius: 0 12px 12px 0; clip-path: inset(-2px -2px -2px 0); }
+.day-span.off { opacity: .45; }
+.day-mark { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 14px; background: rgb(10 9 13 / .82); color: #fff; pointer-events: none; }
+.day-band.held .day-span, .day-band.held .day-grip { cursor: grabbing; }
+.day-grip { position: absolute; top: 0; bottom: 0; width: 30px; margin-left: -15px; cursor: ew-resize; }
+.day-grip::before { content: ''; position: absolute; left: 11px; top: 14px; bottom: 14px; width: 8px; border-radius: 4px; background: #fff; box-shadow: 0 0 0 3px #0a090d; transition: scale .15s var(--out); }
+.day-grip.off::before { background: #a5a3ad; }
+.day-grip:hover::before { scale: 1.15; }
+.day-grip:focus-visible { outline: none; }
+.day-grip:focus-visible::before { outline: 2px solid var(--accent-ink); outline-offset: 5px; }
+.day-grip b { position: absolute; bottom: calc(100% + 6px); left: 50%; translate: -50% 0; padding: 2px 8px; border-radius: 6px; background: var(--ink); color: var(--bg); font-size: 13px; font-weight: 600; white-space: nowrap; opacity: 0; transition: opacity .14s; }
+.day-grip:hover b, .day-grip:focus-visible b, .day-band.held .day-grip b { opacity: 1; }
+.day-now { position: absolute; top: -5px; bottom: -5px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--accent); pointer-events: none; }
+.day-hours { position: relative; height: 18px; margin-top: 9px; }
+.day-hours span { position: absolute; translate: -50% 0; font-size: 12px; color: var(--dim); }
+.day-hours span:first-child { translate: 0 0; } .day-hours span:last-child { translate: -100% 0; }
+.hours { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 26px 40px; margin-top: 4px; }
+.own { display: grid; gap: 12px; align-content: start; min-width: 0; max-width: 460px; }
+.own > header { display: grid; grid-template-columns: auto 1fr auto; align-items: start; gap: 0 10px; min-height: 44px; }
+.own > header > svg { margin-top: 1px; color: var(--dim); }
+.section .own h3 { font-size: 15px; line-height: 1.5; color: var(--ink); }
+.own > header p { font-size: 13px; }
+.own > .theme-pick { width: 100%; }
+.own > .btn { justify-self: start; }
+.times { display: flex; flex-wrap: wrap; gap: 12px 16px; }
+.wake { display: flex; align-items: center; gap: 12px; min-height: 32px; }
 .time { position: relative; display: inline-flex; align-items: center; gap: 10px; color: var(--dim); }
 .time small { position: absolute; top: calc(100% + 3px); right: 0; white-space: nowrap; color: var(--danger); }
 .time .field { width: 78px; height: 42px; border-radius: 10px; }

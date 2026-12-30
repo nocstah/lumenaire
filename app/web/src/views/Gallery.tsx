@@ -12,7 +12,7 @@ import { Glide, useSettle } from '../ui/Glide'
 import { Strip } from '../ui/Strip'
 import { AppMenu, Tabs } from './Shell'
 
-const CHIP: Record<string, string> = { active: 'On the case', applying: 'Going on…', queued: 'Queued', saved: 'Goes on with the lights', failed: 'Failed', night: 'Night' }
+const CHIP: Record<string, string> = { active: 'On the case', applying: 'Going on…', queued: 'Queued', saved: 'Goes on with the lights', failed: 'Failed', night: 'Night', morning: 'Morning' }
 
 export function Gallery() {
   const { saved, omarchy, total } = useApp((a) => a.ui.groups, (x, y) => x.shown.length === y.shown.length && x.shown.every((t, i) => t === y.shown[i]) && alike(x.total, y.total))
@@ -91,7 +91,7 @@ function Run({ t }: { t: Theme }) {
 const Card = memo(function Card({ t }: { t: Theme }) {
   const v = useApp((a) => ({ on: a.ui.selected === t.name, st: a.engine.themeState(t.name), draft: a.editor.waiting(t.name), block: a.editor.blockOf(t.name), make: a.editor.blockOf(), day: a.engine.status?.day_theme === t.name }), alike)
   const name = Format.themeName(t.name)
-  const chip = v.st === 'night' || !v.st ? (v.draft ? 'Not saved' : v.st ? CHIP.night : v.day ? 'Day' : '') : CHIP[v.st], also = v.draft && chip !== 'Not saved', fit = chip ? null : fitOf(t)
+  const chip = v.st === 'night' || v.st === 'morning' || !v.st ? (v.draft ? 'Not saved' : v.st ? CHIP[v.st] : v.day ? 'Day' : '') : CHIP[v.st], also = v.draft && chip !== 'Not saved', fit = chip ? null : fitOf(t)
   return (
     <article className={cx('card', v.on && 'on')}>
       <button type="button" className="card-main" aria-pressed={v.on} aria-label={[name, chip || fit?.text, also && "has changes that aren't saved"].filter(Boolean).join(', ')} onClick={() => app.ui.look(t.name)} onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) app.ui.look(t.name) }}

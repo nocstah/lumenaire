@@ -687,6 +687,11 @@ check "previews follow" test -f "$K/previews/blossom.webp" -a -f "$K/previews/bl
 jc "result lists what changed" '.renamed and .from == "sakura" and .to == "blossom" and (.updated | length) >= 7'
 run th rename stealth midnight --json
 check "schedule.json night_theme, byte for byte" diff <(sed 's/"night_theme": "stealth"/"night_theme": "midnight"/' "$T/schedule.json.before") "$C/schedule.json"
+cp "$C/schedule.json" "$T/schedule.kept"; jq '.morning_theme = "glacier"' "$T/schedule.kept" >"$C/schedule.json"
+run th delete glacier --json; jc "delete the morning theme: in use" '[.problems[].message] | index("morning") != null'
+run th rename glacier daybreak --json
+check "schedule.json morning_theme follows, the night's stays" test "$(jq -r '"\(.morning_theme) \(.night_theme)"' "$C/schedule.json")" = "daybreak midnight"
+run th rename daybreak glacier --json; cp "$T/schedule.kept" "$C/schedule.json"
 run th rename glacier blossom --json; rcis "rename onto an existing theme: 2 exists" 2 exists
 run th rename nope x --json; rcis "rename an unknown theme: 2 not-found" 2 not-found
 th discard blossom >/dev/null; th discard blossom-copy >/dev/null

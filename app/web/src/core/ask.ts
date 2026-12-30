@@ -1,7 +1,7 @@
 import type { App } from './app'
 
 export interface Said { id: string; who: 'you' | 'agent' | 'did' | 'note' | 'trouble'; text: string }
-export interface Offer { id: string; who: 'offer'; state: 'open' | 'done'; what: 'put_on' | 'save' | 'show_live' | 'lights' | 'screens' | 'night' | 'pair'; theme?: string; on?: boolean; from?: string; to?: string }
+export interface Offer { id: string; who: 'offer'; state: 'open' | 'done'; what: 'put_on' | 'save' | 'show_live' | 'lights' | 'screens' | 'night' | 'morning' | 'pair'; theme?: string; on?: boolean; from?: string; to?: string }
 export type Item = Said | Offer
 export interface TalkState { agent: string; busy: boolean; theme: string; items: Item[] }
 export interface Agent { id: string; name: string }
@@ -138,7 +138,7 @@ export class Talk {
     else await this.after(o)
   }
   private async after(o: Offer) {
-    if (o.what === 'night') { if (!(await this.app.night({ night: o.theme, from: o.from, to: o.to }))) return }
+    if (o.what === 'night' || o.what === 'morning') { if (!(await this.app[o.what].use({ theme: o.theme, from: o.from, to: o.to }))) return }
     else if (o.what === 'pair') {
       if (!this.app.omarchy.current) { this.error = "Your desktop's theme isn't known, so there is nothing to pair with."; this.app.changed(); return }
       if (!(await this.app.omarchy.map(o.theme!))) { this.error = "They couldn't be paired."; this.app.changed(); return }

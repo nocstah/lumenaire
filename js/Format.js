@@ -115,6 +115,7 @@ function kindOf(op, target) {
     if (["pick", "switch", "scheme", "schedule-tick"].indexOf(op) >= 0) return "theme"
     if (op === "on" || op === "off") return target === "screens" ? "screens" : "lights"
     if (op === "schedule" || op === "schedule-set") return "schedule"
+    if (op === "morning-set") return "morning"
     if (op === "clips" || op === "clips-next") return "clips"
     if (op === "apply-openrgb") return "lights"
     if (op === "detect") return "detect"
@@ -128,6 +129,7 @@ function opPhrase(op, target, theme, ing) {
     if (kind === "theme") return (ing ? "Applying " : "Apply ") + themeName(theme)
     if (op === "on" || op === "off") return (ing ? "Turning " : "Turn ") + powerWhat(target) + " " + op
     if (op === "schedule" || op === "schedule-set") return (ing ? "Turning " : "Turn ") + "the night schedule " + (target || "")
+    if (op === "morning-set") return (ing ? "Turning " : "Turn ") + "the morning theme " + (target || "")
     if (op === "clips" || op === "clips-next") return ing ? "Skipping to the next clip" : "Skip the clip"
     if (op === "apply-openrgb") return ing ? "Applying OpenRGB" : "Apply OpenRGB"
     if (op === "detect") return ing ? "Detecting hardware" : "Detect hardware"
@@ -139,6 +141,7 @@ function opShort(op, target, theme) {
     if (kind === "theme") return themeName(theme)
     if (op === "on" || op === "off") { const w = powerWhat(target); return w.charAt(0).toUpperCase() + w.slice(1) + " " + op }
     if (op === "schedule" || op === "schedule-set") return "Night schedule " + (target || "")
+    if (op === "morning-set") return "Morning theme " + (target || "")
     if (op === "clips" || op === "clips-next") return "Next clip"
     if (op === "apply-openrgb") return "OpenRGB"
     if (op === "detect") return "Hardware detect"
@@ -317,8 +320,8 @@ function previewStatus(p, o) {
         if (e.reason === "reverted") return out("Showing the saved look", "", "again")
         const tip = "Your changes are kept."
         if (e.reason === "cancelled" && by) {
-            const why = by.op === "schedule-tick" ? "Stopped by the night theme"
-                : by.op === "switch" ? "Stopped by an Omarchy theme change"
+            const why = by.op === "schedule" ? "Stopped: it is time for " + themeName(by.theme)
+                : by.op === "omarchy" ? "Stopped by an Omarchy theme change"
                 : kindOf(by.op, "") === "theme" ? "Stopped: " + themeName(by.theme) + " was applied" : "Stopped by another change"
             return out(why, "", "again", tip)
         }
@@ -778,17 +781,18 @@ function omarchyLine(o) {
     return how ? themeName(o.current) + (c ? " → " + c : "") + " · " + how.charAt(0).toLowerCase() + how.slice(1) : ""
 }
 // What the case has on beside its pairing, from status --json. `on`: it wears
-// the paired theme now. `again`: the night theme is on, and the paired one is
-// back at this time. `offer`: the theme to pair instead, "" when it is paired
-// already. That is the theme on the case, but the day theme while the night
-// theme is on: the schedule put that one there, not the person.
+// the paired theme now. `held`: the night or morning theme is on. `again`: it is,
+// and the paired one is back at this time. `offer`: the theme to pair instead, ""
+// when it is paired already. That is the theme on the case, but the day theme while
+// one of those two is on: the schedule put it there, not the person.
 function omarchyNow(st) {
     const s = st || {}, o = s.omarchy || {}, sc = s.schedule || {}
     const to = String(o.maps_to || ""), active = String(s.theme || ""), day = String(s.day_theme || "")
-    const night = sc.enabled === true && sc.period === "night" && active !== "" && active === sc.night_theme
-    const picked = night && day ? day : active
-    return { on: to !== "" && active === to, night: night,
-             again: night && to !== "" && active !== to && day === to ? clock(sc.next_boundary || sc.night_end) : "",
+    const own = sc.period === "morning" ? (sc.morning || {}).theme : sc.period === "night" && sc.enabled === true ? sc.night_theme : ""
+    const held = active !== "" && active === own
+    const picked = held && day ? day : active
+    return { on: to !== "" && active === to, held: held,
+             again: held && to !== "" && active !== to && day === to ? clock(sc.next_boundary || sc.night_end) : "",
              offer: picked !== to ? picked : "" }
 }
 // The row again as its tooltip, whole, and whether the case wears it now.

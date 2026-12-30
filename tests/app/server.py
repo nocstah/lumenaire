@@ -77,7 +77,8 @@ STEPS = [
         ('list_themes', {}), ('open_theme', {'theme': 'sakura'}), ('change_theme', {'set': {'/screens/@screen.pump': {'path': '/etc/passwd'}}}), ('change_theme', {'set': {'/_roles': 1}}),
         ('open_theme', {'theme': '../../x'}), ('open_theme', {'theme': '--fresh'}), ('set_light', {'part': '--help', 'light': 'rain'}), ('set_light', {'part': 'everything', 'light': 'dark'}),
         ('find_pictures', {'screen': 'screen.pump'}), ('see_picture', {'id': '/etc/passwd'}), ('show_picture', {'screen': 'screen.pump', 'id': '/etc/passwd'}),
-        ('offer', {'what': 'lights', 'on': False}), ('offer', {'what': 'night', 'theme': 'sakura', 'from': '23:00', 'to': '07:00'}), ('offer', {'what': 'format'}), ('run', {'args': ['off', 'all']}))]],
+        ('offer', {'what': 'lights', 'on': False}), ('offer', {'what': 'night', 'theme': 'sakura', 'from': '23:00', 'to': '07:00'}), ('offer', {'what': 'morning', 'theme': 'sakura', 'from': '07:00', 'to': '09:00'}),
+        ('offer', {'what': 'morning', 'theme': 'sakura', 'from': '7 or so'}), ('offer', {'what': 'format'}), ('run', {'args': ['off', 'all']}))]],
 ]
 env = {'HOME': str(home), 'XDG_RUNTIME_DIR': str(work / 'run'), 'LANG': 'C.UTF-8', 'PATH': f'{HERE}/bin:{work}/bin:/usr/local/bin:/usr/bin:/bin', 'LUMENAIRE_PCL_BIN': str(engine), 'LUMENAIRE_AGENTS': 'claude', 'LUMENAIRE_APP_PORT': str(port),
        'TMPDIR': os.environ.get('TMPDIR') or '/tmp', 'PYTHONDONTWRITEBYTECODE': '1', 'FAKE_AGENT': json.dumps(STEPS), 'FAKE_AGENT_LOG': str(work / 'agent.log'), 'CLAUDECODE': '1', 'CLAUDE_CODE_ENTRYPOINT': 'cli', 'HERDR_PANE': 'x'}
@@ -156,12 +157,12 @@ try:
     # ---- what the page may run ---------------------------------------------------------------
     log.write_text('')
     for a in (['install'], ['install', '--force'], ['apply-openrgb'], ['on', 'all'], ['off'], ['pick', 'sakura'], ['undo'], ['detect'], ['migrate'], ['render'], ['explain', 'sakura'], ['--detach'], ['--detach', 'install'], ['theme'],
-              ['theme', 'history', 'sakura'], ['theme', 'restore', 'sakura'], ['theme', 'set', 'x', '--patch', '/etc/passwd'], ['theme', 'preview', '--measure'], ['desktop', 'sync'], ['desktop', 'watch'], ['desktop', '--json', 'sync'], ['desktop', '--theme', 'x', 'toggle'], ['theme', 'set', 'x', '--patch-json', 'a' * 130_000], ['schedule', 'tick'],
+              ['theme', 'history', 'sakura'], ['theme', 'restore', 'sakura'], ['theme', 'set', 'x', '--patch', '/etc/passwd'], ['theme', 'preview', '--measure'], ['desktop', 'sync'], ['desktop', 'watch'], ['desktop', '--json', 'sync'], ['desktop', '--theme', 'x', 'toggle'], ['theme', 'set', 'x', '--patch-json', 'a' * 130_000], ['schedule', 'tick'], ['schedule', 'morning', 'on'], ['schedule', 'morning'],
               ['omarchy', 'brief'], ['omarchy', 'pair'], ['app'], ['ram-drift', 'run'], ['update'], ['uninstall'], ['toggle'], ['notices'], [], 'status', [1], ['status', '--json', 'a\0b']):
         s, d = run(*a) if isinstance(a, list) and a != [] else (ask('POST', '/api/run', {'args': a})[0], {})
         if s != 403:
             check(f'refused: {a}', False, (s, d))
-    check('36 commands the page has no business with are refused, and none reached the engine', ran() == [], ran())
+    check('38 commands the page has no business with are refused, and none reached the engine', ran() == [], ran())
     s, d = run('status', '--json')
     check('status --json comes through', s == 200 and d['code'] == 0 and json.loads(d['out'])['theme'] == 'sakura', d)
     log.write_text('')
@@ -281,7 +282,7 @@ try:
     say('try everything')
     t = talk()['talk']
     did = [i.get('text') or i['what'] for i in t['items'][1:]]
-    check('what it may not do, it can\'t: a file of the PC, an option, another folder, a command', did == ['Looked through your themes', 'Opened Sakura', 'Made every light dark', 'Looked for pictures', 'lights', 'night']
+    check('what it may not do, it can\'t: a file of the PC, an option, another folder, a command', did == ['Looked through your themes', 'Opened Sakura', 'Made every light dark', 'Looked for pictures', 'lights', 'night', 'morning']
           and not [x for x in ran() if any('passwd' in w or w in ('../../x', '--fresh', '--help') for w in x)], (did, [x for x in ran() if 'passwd' in str(x)]))
     check('a saved theme stays as it is', (sakura / 'theme.json').read_bytes() == before)
 

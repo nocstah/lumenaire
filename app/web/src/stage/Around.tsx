@@ -45,10 +45,11 @@ const stateLine = (a: App): string => {
     if (l === 'off') return scr === 'on' && a.hasScreens ? 'The lights are off, the screens are on' : 'The case is dark'
     const now = stillness(a)
     const why = s.omarchy?.paired && s.omarchy.current && s.omarchy.maps_to === n ? `paired with ${Format.themeName(s.omarchy.current)}`
-      : sc?.enabled && sc.period === 'night' && n === sc.night_theme ? `for the night, until ${Format.clock(sc.next_boundary)}` : ''
+      : sc?.theme === n && sc.period !== 'day' ? `for the ${sc.period}, until ${Format.clock(sc.next_boundary)}` : ''
     return ['On the case', why, now.word && `${now.word.toLowerCase()} light`].filter(Boolean).join(', ')
   }
   if (st === 'night') return `Your night theme, from ${Format.clock(sc.night_start)}`
+  if (st === 'morning') return `Your morning theme, from ${Format.clock(sc.morning.start)}`
   if (n === s.day_theme) return 'Your day theme'
   const t = a.engine.byName[n]
   return t?.auto ? 'Made from your Omarchy theme' : a.hasScreens && lightOnly(t) ? 'Lights only: the screens stay as they are' : t?.moving ? `${Light.title(t.moving)}, a moving light` : 'Not on the case'

@@ -336,34 +336,18 @@ NOTICES_V19_JQ='def notices($raw): ((try ($raw | fromjson | objects) catch null)
                else ($n.coolant | numbers | select(. >= 30 and . <= 60)) // 45 end)};'
 
 status_json() {
-  local now=$EPOCHSECONDS busy='' s= e= t=() i best=0 kind=day lb= nb=0 nbs= theme day lights screens clips names=() f rot=''
+  local now=$EPOCHSECONDS busy='' lb= nbs= theme day lights screens clips names=() f rot=''
   local pf f_cfg=/dev/null f_sched=/dev/null f_boundary=/dev/null f_clipsj=/dev/null f_lastrun=/dev/null
   local f_uireq=/dev/null f_map=/dev/null f_requested=/dev/null f_current=/dev/null f_prof=/dev/null f_preview=/dev/null
   local desk='' deskc='' slug='' look='' agent='' f_look=/dev/null f_notices=/dev/null
   [[ -r $CACHE/busy.json ]] && { IFS= read -r -d '' busy <"$CACHE/busy.json" || true; }
   if ! [[ $busy =~ \"pid\":([0-9]+) ]] || ! kill -0 "${BASH_REMATCH[1]}" 2>/dev/null; then busy=; fi
-  # The last and next day/night boundary, as last_boundary/next_boundary
-  # work them out, with one date call for the six candidate times.
+  # Whose hours these are, and the boundaries around now.
   if [[ -r $SCHED ]]; then
     f_sched=$SCHED
-    IFS=$'\t' read -r s e < <(jq -r '[.night_start // "00:00", .night_end // "07:00"] | @tsv' "$SCHED" 2>/dev/null) || true
-  fi
-  if [[ -n $s && -n $e && $s != "$e" ]]; then
-    mapfile -t t < <(printf '%s\n' "today $s" "today $e" "yesterday $s" "yesterday $e" "tomorrow $s" "tomorrow $e" |
-      date -f - +%s 2>/dev/null || true)
-    if (( ${#t[@]} == 6 )); then
-      for i in 0 1 2 3; do
-        if (( t[i] <= now && t[i] > best )); then
-          best=${t[i]}
-          if (( i % 2 == 0 )); then kind=night; else kind=day; fi
-        fi
-      done
-      for i in 0 1 4 5; do
-        if (( t[i] > now && (nb == 0 || t[i] < nb) )); then nb=${t[i]}; fi
-      done
-      printf -v lb '%(%FT%H:%M)T' "$best"
-      printf -v nbs '%(%FT%H:%M)T' "$nb"
-    fi
+    sched_read
+    if (( SP_LAST )); then printf -v lb '%(%FT%H:%M)T' "$SP_LAST"; fi
+    if (( SP_NEXT )); then printf -v nbs '%(%FT%H:%M)T' "$SP_NEXT"; fi
   fi
   theme=$(active_name)
   day=''
@@ -407,7 +391,7 @@ status_json() {
   if [[ -n $has_mjobs ]]; then mjobs_text=$(media_job_raw); fi
   jq -n --argjson now "$now" --arg theme "$theme" --arg day "$day" \
     --arg lights "$lights" --arg screens "$screens" --arg clips "$clips" \
-    --arg busy "$busy" --arg lb "$lb" --arg kind "$kind" --arg nb "$nbs" --arg rot "$rot" \
+    --arg busy "$busy" --arg lb "$lb" --arg kind "$SP_KIND" --arg nb "$nbs" --arg rot "$rot" \
     --argjson usb "$(usb_screens)" --arg units "$(unit_states)" \
     --rawfile cfg "$f_cfg" --rawfile sched "$f_sched" \
     --rawfile boundary "$f_boundary" --rawfile clipsj "$f_clipsj" \
@@ -417,7 +401,7 @@ status_json() {
     --arg pend "$pend_text" --rawfile preview "$f_preview" --arg drafts "$drafts_text" --arg mjobs "$mjobs_text" \
     --arg desk "$desk" --arg deskc "$deskc" --arg look "$look" --rawfile lookrec "$f_look" --arg agent "$agent" \
     --arg loops "$LS_LOOPS" --arg ramfx "$LS_RAM" --arg ramunit "$LS_UNIT" --arg dstart "$LS_START" --rawfile notices "$f_notices" \
-    "$nul_jq$PROFILE_V11_JQ$DRAFTS_JQ$MEDIA_V13_JQ$DESKTOP_V14_JQ$OMARCHY_V15_JQ$LIGHTS_V16_JQ$NOTICES_V19_JQ"'
+    "$nul_jq$PROFILE_V11_JQ$DRAFTS_JQ$MEDIA_V13_JQ$DESKTOP_V14_JQ$OMARCHY_V15_JQ$LIGHTS_V16_JQ$NOTICES_V19_JQ$MORNING_JQ"'
     def pj: try fromjson catch null;
     def line: rtrimstr("\n") | split("\n")[0] // "";
     def on($s): $s == "active" or $s == "activating";
@@ -430,11 +414,13 @@ status_json() {
     | ($prof | profile_v11($c)) as $pv
     | ($current | line | n) as $slug
     | omarchy_pairing($m; $slug; $names; omarchy_look($look != ""; $lookrec)) as $om
+    | ($sc // {} | morning) as $morning
     | ($sc != null and $sc.enabled == true) as $en
-    | ($en and $kind == "night" and $lb != "") as $night
+    | (if ($en or $morning.enabled == true) and $lb != "" then $kind else "day" end) as $period
+    | {night: $sc.night_theme, morning: $morning.theme}[$period] as $holds
     | ($clips != "on") as $paused
     | (if $cj != null and $cj.theme == $theme then $cj else null end) as $cs
-    | {v: 1, v_minor: 9, ts: $now, theme: $theme, day_theme: $day,
+    | {v: 1, v_minor: 10, ts: $now, theme: $theme, day_theme: $day,
        screens_show: ([$c.lcds[]?.path | strings | capture("/themes/(?<t>[^/]+)/").t]
                       | group_by(.) | max_by(length) | .[0]?),
        lights: $lights, screens: $screens,
@@ -452,10 +438,10 @@ status_json() {
        alert: (($c.thermal_alert | objects | map_values(objects | {enabled, threshold})) // null),
        schedule: (if $sc == null then null else
          {enabled: $en, night_theme: ($sc.night_theme // null), night_start: ($sc.night_start // null),
-          night_end: ($sc.night_end // null), period: (if $night then "night" else "day" end),
+          night_end: ($sc.night_end // null), period: $period, theme: $holds, morning: $morning,
           last_boundary: ($lb | n), handled: ($lb != "" and ($boundary | line) == "\($lb) \($kind)"),
           next_boundary: ($nb | n),
-          override: ($en and (if $night then $theme != $sc.night_theme else $theme != $day end)),
+          override: (($en or $morning.enabled == true) and $theme != (if $period == "day" then $day else $holds end)),
           timer: ($u["pc-lights-schedule.timer"] // "inactive")} end),
        omarchy: {current: $slug, requested: ($requested | line | n), maps_to: $om.theme,
                  mapping: $om.mapping, source: $om.source, bundled: ($look != ""), agent: ($agent != ""),
@@ -576,6 +562,11 @@ eff_file() { eff_files "$1" | cut -f2; }
 # v1.7 (the variations of a theme): "v_minor": 7; the rest of it is in the
 # editor view ("vary") and "theme vary --json" (editor.sh).
 # v1.8 (the app): "v_minor": 8; "schedule set" changes the night theme and its hours.
+# v1.10 (the morning): "v_minor": 10; in status --json "schedule" has "morning"
+# ({enabled, theme, start, end, wake}, or null), "period" may be "morning", and
+# "theme" is the one whose hours it is (null by day); a schedule with a morning
+# alone has no night_theme. themes --json has "morning" beside "night", and what
+# the editor says of a saved theme as well.
 # status --json v1.2: "v_minor": 2, "preview" (the session file
 # $CACHE/preview.json, lib/pc-lights/preview.sh, or null) and "drafts".
 # themes --json has "moving" since v1.6: the effect a theme moves with (the
@@ -678,7 +669,7 @@ themes_json_once() {
            gpu: ($t.gpu | stops), board: ($t.board | stops), ram: ($t.ram | stops),
            alert: ((try ($t.alert.color // $t.alert.cpu.color) catch null) // $al.color // "ff0000" | hx)} as $colors
         | {name: $name, about: ($raw._about // null), active: ($name == $active), day: ($name == $day),
-           night: ($name == $sc.night_theme), auto: $auto,
+           night: ($name == $sc.night_theme), morning: ($name == $sc.morning_theme), auto: $auto,
            known_good: any($own[]; .p == "\($name)/theme.known-good.json"),
            omarchy_slugs: ([$m | to_entries[] | select((.key | startswith("_") | not) and .value == $name) | .key]
                            + (if $auto and ($name | startswith("omarchy-")) then ($name | ltrimstr("omarchy-")) as $own

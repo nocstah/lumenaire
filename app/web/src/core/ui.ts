@@ -88,6 +88,7 @@ export class Ui {
     if (name === a.activeTheme) return 'on the case. Put another theme on first'
     if (name === s?.day_theme) return 'your day theme. Put another one on for the day first'
     if (name === s?.schedule?.night_theme) return 'your night theme. Choose another one for the night first'
+    if (name === s?.schedule?.morning?.theme) return 'your morning theme. Choose another one for the morning first'
     return slugs?.length ? `paired with ${Format.listWords(slugs.map((x: string) => Format.themeName(x)))}. Pair another theme with ${slugs.length > 1 ? 'them' : 'it'} first` : ''
   }
 
@@ -220,7 +221,7 @@ export class Ui {
 
   // ---- asking first
   close() { this.set({ ask: null }) }
-  /** Puts a theme on the case; again, over the night theme, or without what was changed since, only after a question. */
+  /** Puts a theme on the case; again, over the night or morning theme, or without what was changed since, only after a question. */
   /** `then` hears the moment it goes to the engine: at once, or after a question. */
   apply(name: string, then?: (sent: Promise<boolean>) => void) {
     const ed = this.app.editor
@@ -241,11 +242,11 @@ export class Ui {
       this.set({ ask: { title: 'Apply again?', text: `Put ${n} on the case again?`, confirm: 'Apply again', done: go } })
     else this.over(name, go)
   }
-  /** At night the night theme is on: another one takes its place only on purpose. */
+  /** In the hours of the night or morning theme another one takes its place only on purpose. */
   private over(name: string, go: () => void) {
-    const sc = this.app.engine.status?.schedule, n = Format.themeName(name)
-    if (sc?.enabled && sc.period === 'night' && !sc.override && name !== sc.night_theme && this.app.activeTheme === sc.night_theme)
-      this.set({ ask: { title: 'Override the night theme?', text: `${Format.themeName(sc.night_theme)} is on until ${Format.clock(sc.next_boundary)}. Put ${n} on now?`, confirm: 'Put it on now', done: go } })
+    const sc = this.app.engine.status?.schedule, held = sc?.period && sc.period !== 'day' && !sc.override ? sc.theme : '', n = Format.themeName(name)
+    if (held && name !== held && this.app.activeTheme === held)
+      this.set({ ask: { title: `Override the ${sc.period} theme?`, text: `${Format.themeName(held)} is on until ${Format.clock(sc.next_boundary)}. Put ${n} on now?`, confirm: 'Put it on now', done: go } })
     else go()
   }
   askRename(name: string, done = (slug: string) => void this.app.editor.rename(name, slug)) {
@@ -286,7 +287,7 @@ export class Ui {
     const a = this.app, s = a.engine.status, q = this.search.trim().toLowerCase()
     // One that is still going on keeps its place until it is there, so that the cards move once.
     const day = s?.day_theme && a.engine.themeState(s.day_theme) !== 'applying' ? s.day_theme : ''
-    const rank = (n: string) => (n === a.activeTheme ? 0 : n === day ? 1 : n === s?.schedule?.night_theme ? 2 : 3)
+    const rank = (n: string) => (n === a.activeTheme ? 0 : n === day ? 1 : n === s?.schedule?.morning?.theme ? 2 : n === s?.schedule?.night_theme ? 3 : 4)
     const by = (x: Theme, y: Theme) => rank(x.name) - rank(y.name) || (x.name < y.name ? -1 : 1)
     const auto = (t: Theme) => t.auto === true
     const hit = (t: Theme) => !q || t.name.includes(q) || Format.themeName(t.name).toLowerCase().includes(q)
@@ -301,7 +302,7 @@ export class Ui {
     const kind = Format.kindOf(r.op, r.target), failed = r.rc !== 0, f = failed ? ' failed' : ''
     const what = kind === 'theme' ? Format.themeName(r.theme) + (failed ? ' failed' : r.skipped ? ' skipped' : r.missed_devices?.length ? ' partly applied' : ' applied')
       : r.op === 'on' || r.op === 'off' ? `${cap(Format.powerWhat(r.target))} ${r.op}${f}` : r.op === 'clips-next' ? `Next video${f}`
-      : r.op === 'schedule-set' ? `Night theme ${r.target || ''}${f}` : r.op === 'detect' ? (failed ? 'Hardware detection failed' : 'Hardware detected') : Format.opShort(r.op, r.target, r.theme) + f
+      : r.op === 'schedule-set' ? `Night theme ${r.target || ''}${f}` : r.op === 'morning-set' ? `Morning theme ${r.target || ''}${f}` : r.op === 'detect' ? (failed ? 'Hardware detection failed' : 'Hardware detected') : Format.opShort(r.op, r.target, r.theme) + f
     const took = r.ended && r.started ? r.ended - r.started : null
     return `Last change: ${what} at ${Format.hhmm(r.ended)}${took !== null && !failed ? ` · ${took < 60 ? `${took} s` : Format.mmss(took)}` : ''}`
   }

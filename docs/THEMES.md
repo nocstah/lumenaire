@@ -538,7 +538,7 @@ an old version back in the file and leaves the case alone: `lumenaire pick <name
 shows it. What an old theme had already may be saved again, even a mode that this
 PC's lights haven't got; the draft says so in a note. `delete`
 moves the folder to `~/.config/pc-lights/themes.trash/` and refuses a theme
-that is active, the day or night theme, or mapped to an Omarchy theme, and one
+that is active, the day, night or morning theme, or mapped to an Omarchy theme, and one
 whose pictures a screen still shows (it would go dark; `--force` deletes that
 one all the same). `undelete` brings the one deleted last under that name back, with
 the wallpaper settings it had; changes that weren't saved are gone;

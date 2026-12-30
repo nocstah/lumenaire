@@ -3,7 +3,7 @@ import { made, until, wait } from '../fake/engine'
 import { hueAt, place } from '../ui/Wheel'
 import { blocks } from '../ui/Strip'
 import { finds, rank } from './Finder'
-import { along, bandRow, clock, inNight, minutes } from './NightBand'
+import { along, bandRow, clock, cut, minutes, within } from './DayBand'
 
 describe('the colour wheel', () => {
   it('finds the hue and strength of every place, and back', () => {
@@ -14,18 +14,30 @@ describe('the colour wheel', () => {
   })
 })
 
-describe('the night on a band from noon to noon', () => {
+describe('the day on a band from noon to noon', () => {
+  const at = (row: string[], t: string) => row[(minutes(t) - 720 + 1440) % 1440 / 15]
   it('reads and writes the time', () => {
     expect([minutes('21:30'), minutes('00:00'), clock(1290), clock(-15), clock(1455)]).toEqual([1290, 0, '21:30', '23:45', '00:15'])
   })
   it('starts and ends at noon', () => { expect([along(720), along(0), along(1080), along(705)]).toEqual([0, 0.5, 0.25, 1425 / 1440]) })
   it('knows a night that goes past midnight, and one that does not', () => {
-    expect([inNight(0, 1290, 420), inNight(720, 1290, 420), inNight(420, 1290, 420), inNight(100, 60, 300), inNight(400, 60, 300)]).toEqual([true, false, false, true, false])
+    expect([within(0, 1290, 420), within(720, 1290, 420), within(420, 1290, 420), within(100, 60, 300), within(400, 60, 300)]).toEqual([true, false, false, true, false])
   })
   it('gives each quarter of an hour its theme', () => {
-    const row = bandRow(minutes('21:00'), minutes('07:00'), ['ff0000'], ['0000ff'])
+    const row = bandRow(['ff0000'], [{ from: minutes('21:00'), to: minutes('07:00'), colours: ['0000ff'] }])
     expect([row.length, row.filter((c) => c === '0000ff').length, row[35], row[36], row[75], row[76]]).toEqual([96, 40, 'ff0000', '0000ff', '0000ff', 'ff0000'])
-    expect(bandRow(600, 840, [], []).every(Boolean)).toBe(true)
+    expect(bandRow([], [{ from: 600, to: 840, colours: [] }]).every(Boolean)).toBe(true)
+    expect(bandRow(['ff0000'], []).every((c) => c === 'ff0000')).toBe(true)
+  })
+  it('has the morning after the night, and the day in one run from there', () => {
+    const night = { from: minutes('23:00'), to: minutes('07:00') }, morning = { from: minutes('07:00'), to: minutes('09:00') }
+    const row = bandRow(['ff0000', '00ff00'], [{ ...morning, colours: ['ffaa00'] }, { ...night, colours: ['0000ff'] }])
+    expect(['22:45', '23:00', '06:45', '07:00', '08:45', '09:00'].map((t) => at(row, t).replace('#', ''))).toEqual(['00ff00', '0000ff', '0000ff', 'ffaa00', 'ffaa00', 'ff0000'])
+    expect(row.every(Boolean)).toBe(true)
+  })
+  it('ends the night where a morning begins before it is over', () => {
+    const night = { from: minutes('23:00'), to: minutes('07:00') }, hours = (a: string, b: string) => cut(night, { from: minutes(a), to: minutes(b) }).to
+    expect([hours('05:30', '06:00'), hours('07:00', '09:00'), hours('08:00', '10:00'), hours('22:00', '02:00'), cut(night, null).to].map(clock)).toEqual(['05:30', '07:00', '07:00', '07:00', '07:00'])
   })
 })
 

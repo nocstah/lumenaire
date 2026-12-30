@@ -80,6 +80,7 @@ Up to four at once is fine; they use scratch homes.
 | `tests/effects/run.sh` | the maths of the effects, the loops and that none flashes, `js/Effects.js` against `effects.py` | 6 s |
 | `tests/lianli/run.sh` | daemon helpers, screen templates, sending the loops and bringing them back, a screen whose video stopped | 40 s |
 | `tests/e2e/run.sh` | detect, render, JSON and `install` on three made-up PCs; the agent skill; from the old plugin, `update`, `uninstall` | 5 s |
+| `tests/schedule/run.sh` | the night, the morning and the day: boundaries, waking the lights, the clocks changing | 6 s |
 | `tests/detect/run.sh`, `tests/migrate/run.sh` | the hardware profile; v2 to v3 themes | 5 s each |
 | `tests/omarchy/run.sh` | the Omarchy pairing, `lumenaire omarchy`, looks that come with a theme, `undo` | 90 s |
 | `tests/desktop/run.sh` | the desktop wallpaper | 10 s |

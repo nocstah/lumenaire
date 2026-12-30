@@ -21,7 +21,7 @@ export function finds(a: App): Find[] {
     ...power('lights', Lightbulb), ...power('screens', Monitor),
     ...(a.editor.blockOf() ? [] : [{ key: 'new', label: 'New theme', hint: '', words: 'make create colour', icon: Plus, run: () => a.ui.startNew() }]),
     ...(a.editor.open || a.editor.blockOf(a.ui.selected) ? [] : [{ key: 'edit', label: `Edit ${Format.themeName(a.ui.selected)}`, hint: '', words: 'change colours', icon: PencilSimple, run: () => a.ui.edit(a.ui.selected) }]),
-    ...go('themes', 'Go to Themes', 'gallery', SquaresFour), ...go('ask', 'Ask for a look', 'agent claude talk', ChatCircleText), ...go('automatic', 'Go to Automatic', 'night theme schedule hours omarchy pair wallpaper', MoonStars),
+    ...go('themes', 'Go to Themes', 'gallery', SquaresFour), ...go('ask', 'Ask for a look', 'agent claude talk', ChatCircleText), ...go('automatic', 'Go to Automatic', 'night morning theme schedule hours wake omarchy pair wallpaper', MoonStars),
   ]
 }
 /** The best first: what starts with the words, then what has them somewhere, then what has all their letters in order. */
