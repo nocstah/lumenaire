@@ -77,8 +77,8 @@ STEPS = [
         ('list_themes', {}), ('open_theme', {'theme': 'sakura'}), ('change_theme', {'set': {'/screens/@screen.pump': {'path': '/etc/passwd'}}}), ('change_theme', {'set': {'/_roles': 1}}),
         ('open_theme', {'theme': '../../x'}), ('open_theme', {'theme': '--fresh'}), ('set_light', {'part': '--help', 'light': 'rain'}), ('set_light', {'part': 'everything', 'light': 'dark'}),
         ('find_pictures', {'screen': 'screen.pump'}), ('see_picture', {'id': '/etc/passwd'}), ('show_picture', {'screen': 'screen.pump', 'id': '/etc/passwd'}),
-        ('offer', {'what': 'lights', 'on': False}), ('offer', {'what': 'night', 'theme': 'sakura', 'from': '23:00', 'to': '07:00'}), ('offer', {'what': 'morning', 'theme': 'sakura', 'from': '07:00', 'to': '09:00'}),
-        ('offer', {'what': 'morning', 'theme': 'sakura', 'from': '7 or so'}), ('offer', {'what': 'format'}), ('run', {'args': ['off', 'all']}))]],
+        ('offer', {'what': 'lights', 'on': False}), ('offer', {'what': 'time', 'time': 'night', 'theme': 'sakura', 'from': '23:00', 'to': '07:00'}), ('offer', {'what': 'time', 'time': 'Gaming', 'theme': 'sakura', 'from': '19:00', 'to': '22:00', 'wake': True}),
+        ('offer', {'what': 'time', 'time': 'morning', 'theme': 'sakura', 'from': '7 or so'}), ('offer', {'what': 'time', 'theme': 'sakura'}), ('offer', {'what': 'time', 'time': '--off', 'theme': 'sakura'}), ('offer', {'what': 'time', 'time': 'x' * 25, 'theme': 'sakura'}), ('offer', {'what': 'format'}), ('run', {'args': ['off', 'all']}))]],
 ]
 env = {'HOME': str(home), 'XDG_RUNTIME_DIR': str(work / 'run'), 'LANG': 'C.UTF-8', 'PATH': f'{HERE}/bin:{work}/bin:/usr/local/bin:/usr/bin:/bin', 'LUMENAIRE_PCL_BIN': str(engine), 'LUMENAIRE_AGENTS': 'claude', 'LUMENAIRE_APP_PORT': str(port),
        'TMPDIR': os.environ.get('TMPDIR') or '/tmp', 'PYTHONDONTWRITEBYTECODE': '1', 'FAKE_AGENT': json.dumps(STEPS), 'FAKE_AGENT_LOG': str(work / 'agent.log'), 'CLAUDECODE': '1', 'CLAUDE_CODE_ENTRYPOINT': 'cli', 'HERDR_PANE': 'x'}
@@ -156,18 +156,34 @@ try:
 
     # ---- what the page may run ---------------------------------------------------------------
     log.write_text('')
-    for a in (['install'], ['install', '--force'], ['apply-openrgb'], ['on', 'all'], ['off'], ['pick', 'sakura'], ['undo'], ['detect'], ['migrate'], ['render'], ['explain', 'sakura'], ['--detach'], ['--detach', 'install'], ['theme'],
-              ['theme', 'history', 'sakura'], ['theme', 'restore', 'sakura'], ['theme', 'set', 'x', '--patch', '/etc/passwd'], ['theme', 'preview', '--measure'], ['desktop', 'sync'], ['desktop', 'watch'], ['desktop', '--json', 'sync'], ['desktop', '--theme', 'x', 'toggle'], ['theme', 'set', 'x', '--patch-json', 'a' * 130_000], ['schedule', 'tick'], ['schedule', 'morning', 'on'], ['schedule', 'morning'],
-              ['omarchy', 'brief'], ['omarchy', 'pair'], ['app'], ['ram-drift', 'run'], ['update'], ['uninstall'], ['toggle'], ['notices'], [], 'status', [1], ['status', '--json', 'a\0b']):
+    no = (['install'], ['install', '--force'], ['apply-openrgb'], ['on', 'all'], ['off'], ['pick', 'sakura'], ['undo'], ['detect'], ['migrate'], ['render'], ['explain', 'sakura'], ['--detach'], ['--detach', 'install'], ['theme'],
+              ['theme', 'history', 'sakura'], ['theme', 'restore', 'sakura'], ['theme', 'set', 'x', '--patch', '/etc/passwd'], ['theme', 'preview', '--measure'], ['desktop', 'sync'], ['desktop', 'watch'], ['desktop', '--json', 'sync'], ['desktop', '--theme', 'x', 'toggle'], ['theme', 'set', 'x', '--patch-json', 'a' * 130_000], ['schedule', 'tick'], ['schedule', 'morning', 'on'], ['schedule', 'morning'], ['schedule', 'twilight', 'off'], ['schedule', 'day', 'remove'], ['schedule', 'day'], ['--detach', 'schedule', 'day', 'off'], ['--detach', 'schedule', 'tick', 'on'], ['--detach', 'schedule', 'twilight'], ['--detach', 'schedule', 'twilight', 'remove'], ['--detach', 'schedule', 'Night', 'on'], ['schedule', 'tick', 'set'], ['schedule', '--json', 'remove'],
+              ['omarchy', 'brief'], ['omarchy', 'pair'], ['app'], ['ram-drift', 'run'], ['update'], ['uninstall'], ['toggle'], ['notices'], [], 'status', [1], ['status', '--json', 'a\0b'])
+    for a in no:
         s, d = run(*a) if isinstance(a, list) and a != [] else (ask('POST', '/api/run', {'args': a})[0], {})
         if s != 403:
             check(f'refused: {a}', False, (s, d))
-    check('38 commands the page has no business with are refused, and none reached the engine', ran() == [], ran())
+    check(f'{len(no)} commands the page has no business with are refused, and none reached the engine', ran() == [], ran())
     s, d = run('status', '--json')
     check('status --json comes through', s == 200 and d['code'] == 0 and json.loads(d['out'])['theme'] == 'sakura', d)
+    # The terminal here is a stand-in that only writes down what it was asked (above).
+    (work / 'opened.log').unlink(missing_ok=True)
+    got = [ask('POST', '/api/open', {'what': w})[0] for w in ('hook', 'bash', None)]
+    check('a terminal opens for the Omarchy hook, and for nothing that has no name here', got == [200, 404, 404] and until(lambda: (work / 'opened.log').exists() and '"$0" install --hook;' in (work / 'opened.log').read_text())
+          and len((work / 'opened.log').read_text().splitlines()) == 1, got)
     log.write_text('')
     got = [run('theme', 'show', 'sync', '--json')[0], run('desktop', '--theme', 'watch', '--json')[0], run('desktop', '--json')[0]]
     check('a theme may be called "sync" or "watch"', got == [200] * 3 and len(ran()) == 3, got)
+    s, d = run('schedule', 'add', 'twilight', '--theme', 'sakura', '--off', '--json')
+    got = [json.loads(d['out'] or '{}').get('id'), run('schedule', 'twilight', 'set', '--from', '18:15', '--json')[1]['code'], [t['start'] for t in json.loads(run('status', '--json')[1]['out'])['schedule']['times'] if t['id'] == 'twilight'],
+           run('schedule', 'twilight', 'remove', '--json')[1]['code'], 'twilight' in run('status', '--json')[1]['out']]
+    check('a time of the day is added, changed and removed', s == 200 and got == ['twilight', 0, ['18:15'], 0, False], (got, d))
+    s, d = run('schedule', 'day', 'set', '--theme', 'aurora', '--json')
+    got = json.loads(run('status', '--json')[1]['out'])
+    check('… and so is the day theme, while the case keeps what it has', s == 200 and json.loads(d['out'] or '{}').get('theme') == 'aurora' and (got['day_theme'], got['theme']) == ('aurora', 'sakura'), d)
+    run('schedule', 'day', 'set', '--theme', 'sakura', '--json')
+    s, d = run('schedule', 'day', 'set', '--theme', 'sakura', '--json')
+    check('and so is the theme of the day itself', s == 200 and json.loads(d['out'] or '{}') == {'v': 1, 'id': 'day', 'theme': 'sakura'}, d)
     s, d = run('theme', 'show', 'nope', '--json')
     check("an engine's no is passed on, with its reason", s == 200 and d['code'] != 0 and 'nope' in d['out'] + d['err'], d)
 
@@ -281,8 +297,8 @@ try:
     ask('POST', '/api/ask', {'do': 'clear'})
     say('try everything')
     t = talk()['talk']
-    did = [i.get('text') or i['what'] for i in t['items'][1:]]
-    check('what it may not do, it can\'t: a file of the PC, an option, another folder, a command', did == ['Looked through your themes', 'Opened Sakura', 'Made every light dark', 'Looked for pictures', 'lights', 'night', 'morning']
+    did = [i.get('text') or i.get('time') or i['what'] for i in t['items'][1:]]
+    check('what it may not do, it can\'t: a file of the PC, an option, another folder, a command', did == ['Looked through your themes', 'Opened Sakura', 'Made every light dark', 'Looked for pictures', 'lights', 'night', 'Gaming']
           and not [x for x in ran() if any('passwd' in w or w in ('../../x', '--fresh', '--help') for w in x)], (did, [x for x in ran() if 'passwd' in str(x)]))
     check('a saved theme stays as it is', (sakura / 'theme.json').read_bytes() == before)
 

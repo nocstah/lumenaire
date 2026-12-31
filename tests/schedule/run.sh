@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The night, the morning and the day: whose hours it is at any time of the day,
-# what "schedule" and "schedule morning" write, and what the timer does when one
-# of them begins. The clock is made up, and nothing here reaches the lights.
+# The times of the day: whose hours it is at any time, what "schedule" and its
+# verbs write, and what the timer does when one of them begins. The clock is made
+# up, and nothing here reaches the lights.
 #   tests/schedule/run.sh [--engine <path>]
 # shellcheck disable=SC2016 # jq, not shell
 set -uo pipefail
@@ -65,8 +65,8 @@ fresh; at '2026-12-30 08:00'
 is "without a schedule there is nothing to turn on" 1 "$(eng schedule morning on >/dev/null; echo $?)"
 is "... nor in the background" 2 "$(eng --detach schedule morning on >/dev/null; echo $?)"
 is "a first one needs a theme" "1 no" "$(eng schedule morning set --from 07:00 >/dev/null; echo $?) $([[ -e $C/schedule.json ]] && echo yes || echo no)"
-is "a first one: off, 07:00 to 09:00, and the lights come on for it" '{"v":1,"enabled":false,"theme":"sunrise","start":"07:00","end":"09:00","wake":true}' "$(eng schedule morning set --theme sunrise --json)"
-is "status --json: a morning without a night" '[10,false,null,"day",null,{"enabled":false,"theme":"sunrise","start":"07:00","end":"09:00","wake":true}]' "$(sj '[.v_minor, (.schedule | .enabled, .night_theme, .period, .theme, .morning)]')"
+is "a first one: off, 07:00 to 09:00, and the lights come on for it" '{"v":1,"id":"morning","name":"Morning","icon":"morning","theme":"sunrise","start":"07:00","end":"09:00","enabled":false,"wake":true}' "$(eng schedule morning set --theme sunrise --json)"
+is "status --json: a morning without a night" '[11,false,null,"day",null,{"enabled":false,"theme":"sunrise","start":"07:00","end":"09:00","wake":true}]' "$(sj '[.v_minor, (.schedule | .enabled, .night_theme, .period, .theme, .morning)]')"
 is "there is still no night to turn on" 1 "$(eng schedule on >/dev/null; echo $?)"
 is "a later start moves the end along" '["08:30","10:30"]' "$(eng schedule morning set --from 08:30 --json | jq -c '[.start,.end]')"
 is "an end by itself" '["08:30","09:15"]' "$(eng schedule morning set --to 09:15 --json | jq -c '[.start,.end]')"
@@ -83,7 +83,6 @@ done <<'A'
 --from 7:00
 --to 24:00
 --to 06:00
---to 05:00
 --wake maybe
 --night abyss
 --theme
@@ -120,8 +119,8 @@ m=$(with '.morning_enabled = false')
 is "without the morning" "day null 30T07:00 30T23:00" "$(hours "$m" '30 08:00')"
 is "neither: it is day" "day" "$(sched "$(with '.enabled = false | .morning_enabled = false')"; sj .schedule.period | tr -d '"')"
 m=$(with '.morning_start = "22:00" | .morning_end = "02:00"')
-is "a morning over midnight goes first" "morning sunrise 30T22:00 31T02:00" "$(hours "$m" '30 23:30')"
-is "... and the night after it" "night abyss 30T02:00 30T07:00" "$(hours "$m" '30 03:00')"
+is "one over midnight" "morning sunrise 30T22:00 30T23:00" "$(hours "$m" '30 22:30')"
+is "... until the night begins" "night abyss 30T23:00 31T07:00" "$(hours "$m" '30 23:30')"
 is "a theme but no times: 07:00 to 09:00" "morning sunrise 30T07:00 30T09:00" "$(hours '{"morning_enabled":true,"morning_theme":"sunrise"}' '30 08:00')"
 is "times that are none: no morning" "day null 30T07:00 30T23:00" "$(hours "$(with '.morning_start = "early"')" '30 08:00')"
 sched "$(with '.night_end = "02:30"')"; at '2026-03-29 06:00'
@@ -176,9 +175,90 @@ at '2026-12-30 12:00'; eng pick sunrise; is "by day it is one like any other" su
 at '2026-12-30 08:00'; fresh sunrise
 eng switch day-two; is "a pairing that comes in the morning waits for the day" 'sunrise on on|[true,"morning: kept sunrise"]' "$(now)|$(jq -c '[.skipped,.error]' "$K/last-run.json")"
 
+# ---- more of them
+rm "$C/schedule.json"; at '2026-12-30 10:00'; fresh
+short() { jq -c '[.id,.name,.icon,.start,.end,.enabled,.wake]' 2>/dev/null; }
+ids() { sj '[.schedule.times[].id] | join(" ")' | tr -d '"'; }
+is "add a preset: its name, icon and hours, and it is on" '["twilight","Twilight","twilight","18:00","20:00",true,false]' "$(eng schedule add twilight --theme abyss --json | short)"
+is "each preset has hours of its own" '["midday","Midday","midday","11:00","14:00",true,false]|["afternoon","Afternoon","afternoon","14:00","17:00",true,false]|["night","Night","night","23:00","07:00",true,false]' \
+  "$(for n in Midday " afternoon" NIGHT; do eng schedule add "$n" --theme day-two --json | short; done | paste -sd'|')"
+is "a morning after that night, with the lights" '["morning","Morning","morning","07:00","09:00",true,true]' "$(eng schedule add morning --theme sunrise --json | short)"
+is "a name of one's own" '["game-night","Game night","clock","20:00","22:00",true,false]' "$(eng schedule add "Game  night " --theme day-two --json | short)"
+is "six is the most" "1 6" "$(eng schedule add Films --theme day-two >/dev/null; echo $?) $(sj '.schedule.times | length')"
+is "status has them all, and the night and the morning where they always were" '["twilight midday afternoon night morning game-night",true,"day-two","23:00","sunrise"]' \
+  "$(sj '.schedule | [([.times[].id] | join(" ")), .enabled, .night_theme, .night_start, .morning.theme]')"
+is "remove: one less, and the answer has all of it" '{"v":1,"removed":{"id":"game-night","name":"Game night","icon":"clock","theme":"day-two","start":"20:00","end":"22:00","enabled":true,"wake":false}}' "$(eng schedule game-night remove --json)"
+is "... it is gone" "twilight midday afternoon night morning|1" "$(ids)|$(eng schedule game-night remove >/dev/null; echo $?)"
+eng schedule twilight remove >/dev/null
+is "back as it was, switched off" '["twilight","Dusk","film","17:30","19:00",false,true]' "$(eng schedule add twilight --name Dusk --icon film --theme abyss --from 17:30 --to 19:00 --wake on --off --json | short)"
+is "its id stays with another name" '["twilight","Blue hour","film","17:30","19:00",false,true]' "$(eng schedule twilight set --name "Blue hour" --json | short)"
+is "a later start moves the end along" '["20:00","21:30"]' "$(eng schedule twilight set --from 20:00 --json | jq -c '[.start,.end]')"
+is "... but a night keeps its end" '["22:00","07:00"]' "$(eng schedule night set --from 22:00 --json | jq -c '[.start,.end]')"
+is "a switch is a run of its own" '["time-set","twilight on",0,true]' "$(eng schedule twilight on >/dev/null; jq -c '[.op,.target,.rc]' "$K/last-run.json" | jq -c --argjson e "$(sj '.schedule.times[] | select(.id == "twilight").enabled')" '. + [$e]')"
+is "in the background: only what is there" "2 2 2 2" "$(for a in "nowhere on" "twilight" "twilight maybe" "--json on"; do eng --detach schedule $a >/dev/null; echo $?; done | paste -sd' ')"
+for t in midday afternoon; do eng schedule $t remove >/dev/null; done
+eng schedule night remove >/dev/null
+is "names that say nothing to a file, or something to the command" "time time-2 set-2 day-2" "$(for n in "夕方" "…" set Day; do eng schedule add "$n" --theme abyss --json | jq -r .id; done | paste -sd' ')"
+for t in time time-2 set-2 day-2; do eng schedule $t remove >/dev/null; done; eng schedule add night --theme abyss >/dev/null
+was=$(cat "$C/schedule.json")
+while IFS='|' read -r a b c d e; do
+  w=("$a" "$b"); for x in "$c" "$d" "$e"; do [[ -z $x ]] || w+=("$x"); done
+  eng schedule "${w[@]}" >/dev/null; rc=$?
+  is "refused, and nothing written: $a $b $c $d $e" "1 same" "$rc $([[ $(cat "$C/schedule.json") == "$was" ]] && echo same || echo changed)"
+done <<'A'
+add|night|--theme|abyss
+add|--theme|abyss
+add|Blue hour|--theme|abyss
+night|set|--name|MORNING
+night|set|--name|a name that is far too long
+night|set|--icon|skull
+night|set|--off
+gone|set|--theme|abyss
+gone|on
+night|dance
+../x|on
+A
+is "a preset by \"set\" is made switched off, as the morning always was" '["midday","Midday","midday","11:00","14:00",false,false]' "$(eng schedule midday set --theme abyss --json | short)"
+sched "$both"; eng schedule add twilight --theme abyss >/dev/null
+is "a file from before the list becomes one, and keeps what it had" '[2,["night","morning","twilight"],["times","v"]]' "$(jq -c '[.v,[.times[].id],keys]' "$C/schedule.json")"
+is "... with the same hours" '["23:00","07:00",true,"07:00","09:00",true,true]' "$(jq -c '[.times[0] | .start,.end,.enabled] + [.times[1] | .start,.end,.enabled,.wake]' "$C/schedule.json")"
+# The day theme: written down, and the case stays as it is.
+at '2026-12-30 12:00'; echo day-one >"$C/scheme"; echo day-one >"$C/day-scheme"; : >"$K/calls" 2>/dev/null || true
+is "the day theme by itself: the answer says which" '{"v":1,"id":"day","theme":"day-two"}' "$(eng schedule day set --theme day-two --json)"
+is "... the case still has the one it had, and it is told apart" "day-one day-two true" "$(cat "$C/scheme") $(cat "$C/day-scheme") $(sj '.schedule.override')"
+is "... in words" "day theme: day-two" "$(eng schedule day)"
+is "... no theme, one that isn't there, or another verb: nothing changes" "1 1 1 1 day-two" "$(for a in "set" "set --theme nope" "remove" "set --from 07:00"; do eng schedule day $a >/dev/null; echo $?; done | paste -sd' ') $(cat "$C/day-scheme")"
+is "... no switch: the day is there anyway" 2 "$(eng --detach schedule day off >/dev/null; echo $?)"
+echo day-one >"$C/day-scheme"
+for n in night morning twilight; do eng schedule $n remove >/dev/null; done
+is "none left: it is day" '["day",[],null,null,null,false]' "$(sj '.schedule | [.period, .times, .morning, .night_theme, .next_boundary, .override]')"
+
+# ---- where they overlap
+t() { printf '{"id":"%s","theme":"%s","start":"%s","end":"%s","enabled":%s}' "$1" "$2" "$3" "$4" "${5:-true}"; }
+list() { local IFS=,; echo "{\"v\":2,\"times\":[$*]}"; }
+l=$(list "$(t twilight abyss 18:00 23:00)" "$(t games day-two 20:00 22:00)")
+is "the one that began last has the hour" "games day-two 30T20:00 30T22:00" "$(hours "$l" '30 21:00')"
+is "... and the other goes on after it" "twilight abyss 30T22:00 30T23:00" "$(hours "$l" '30 22:30')"
+is "two that begin together: the shorter one first" "games day-two 30T18:00 30T19:00" "$(hours "$(list "$(t twilight abyss 18:00 23:00)" "$(t games day-two 18:00 19:00)")" '30 18:30')"
+is "one that is off has no hours" "twilight abyss 30T18:00 30T23:00" "$(hours "$(list "$(t twilight abyss 18:00 23:00)" "$(t games day-two 20:00 22:00 false)")" '30 21:00')"
+is "one after the other, without a day in between" "games day-two 30T20:00 30T23:00" "$(hours "$(list "$(t twilight abyss 18:00 20:00)" "$(t games day-two 20:00 23:00)")" '30 20:00')"
+is "what is no time of the day is passed over" "twilight abyss 30T18:00 30T23:00" "$(hours '{"times":[3,{"id":"x"},{"id":"","theme":"abyss"},'"$(t twilight abyss 18:00 23:00)"','"$(t twilight day-two 01:00 02:00)"']}' '30 21:00')"
+sched "$l"; fresh; at '2026-12-30 18:00'; eng schedule tick; a=$(cat "$C/scheme"); at '2026-12-30 20:00'; eng schedule tick; a+=" $(cat "$C/scheme")"; at '2026-12-30 22:00'; eng schedule tick; a+=" $(cat "$C/scheme")"
+at '2026-12-30 23:00'; eng schedule tick; is "an evening of four themes" "abyss day-two abyss day-one" "$a $(cat "$C/scheme")"
+at '2026-12-30 21:00'; fresh day-two; eng switch sunrise; is "a pairing waits, whatever the time is called" 'day-two on on|[true,"games: kept day-two"]' "$(now)|$(jq -c '[.skipped,.error]' "$K/last-run.json")"
+eng pick day-two; is "its theme in its hours is no new day theme" day-one "$(cat "$C/day-scheme")"
+sched "$(list "$(t games day-two 20:00 22:00 | jq -c '.wake = true')")"; fresh; echo off >"$C/lights"; at '2026-12-30 20:00'
+eng schedule tick; is "any of them can turn the lights on" "day-two on on|lights on day-two" "$(now)|$(did)"
+sched "$both"; fresh; at '2026-12-30 08:00'; eng schedule morning off >/dev/null; is "switching one off leaves the case alone, and says who has the hour" "day-one day true" "$(cat "$C/scheme") $(sj '.schedule | "\(.period) \(.handled)"' | tr -d '"')"
+sched "$both"; fresh sunrise
+
 # ---- in words, and in the lists
 out=$(eng schedule)
 is "schedule: the night, the morning, whose hours it is and what comes next" 5 "$(grep -cE '^(schedule: enabled, night 23:00-07:00 -> abyss|morning: enabled, 07:00-09:00 -> sunrise, and turns the lights on|now: morning \(.*|next boundary: 2026-12-30 09:00|day theme: day-one; active: sunrise; lights: on)$' <<<"$out")"
+eng schedule add "Game night" --theme sunrise >/dev/null
+is "... one of your own by its id and its name" 1 "$(eng schedule | grep -c '^game-night "Game night": enabled, 20:00-22:00 -> sunrise$')"
+is "... and it answers to either, however it is written" "21:00|0|1" "$(eng schedule "GAME night" set --from 21:00 --json | jq -r .start)|$(eng schedule Morning >/dev/null; echo $?)|$(eng schedule Midday remove >/dev/null; echo $?)"
+is "themes --json: the times a theme is for" '[["night"],["morning","game-night"]]' "$(eng themes --json | jq -c '[.[] | select(.times != []) | .times]')"
 is "themes --json: which is which" '["abyss","sunrise"]' "$(eng themes --json | jq -c '[(.[] | select(.night) | .name), (.[] | select(.morning) | .name)]')"
 
 echo "$pass passed, $fail failed"

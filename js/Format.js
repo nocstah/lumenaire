@@ -91,6 +91,9 @@ function themeName(name) {
         .map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ")
 }
 
+// A time of the day by its id, for where its name isn't known: "the twilight theme".
+function timeName(id) { return "the " + (/^(morning|midday|afternoon|twilight|night)$/.test(id) ? id : themeName(id)) + " theme" }
+
 function step(s) {
     const names = { "openrgb": "OpenRGB", "lian li": "Lian Li", "waiting": "waiting",
                     "retrying wireless": "retrying wireless", "restarting daemon": "restarting the daemon",
@@ -114,8 +117,9 @@ function screenName(where) {
 function kindOf(op, target) {
     if (["pick", "switch", "scheme", "schedule-tick"].indexOf(op) >= 0) return "theme"
     if (op === "on" || op === "off") return target === "screens" ? "screens" : "lights"
-    if (op === "schedule" || op === "schedule-set") return "schedule"
-    if (op === "morning-set") return "morning"
+    if (op === "schedule-set") return "time:night"
+    if (op === "morning-set") return "time:morning"
+    if (op === "time-set") return "time:" + String(target).split(" ")[0]
     if (op === "clips" || op === "clips-next") return "clips"
     if (op === "apply-openrgb") return "lights"
     if (op === "detect") return "detect"
@@ -128,8 +132,7 @@ function opPhrase(op, target, theme, ing) {
     const kind = kindOf(op, target)
     if (kind === "theme") return (ing ? "Applying " : "Apply ") + themeName(theme)
     if (op === "on" || op === "off") return (ing ? "Turning " : "Turn ") + powerWhat(target) + " " + op
-    if (op === "schedule" || op === "schedule-set") return (ing ? "Turning " : "Turn ") + "the night schedule " + (target || "")
-    if (op === "morning-set") return (ing ? "Turning " : "Turn ") + "the morning theme " + (target || "")
+    if (kind.indexOf("time:") === 0) return (ing ? "Turning " : "Turn ") + timeName(kind.slice(5)) + " " + String(target).split(" ").pop()
     if (op === "clips" || op === "clips-next") return ing ? "Skipping to the next clip" : "Skip the clip"
     if (op === "apply-openrgb") return ing ? "Applying OpenRGB" : "Apply OpenRGB"
     if (op === "detect") return ing ? "Detecting hardware" : "Detect hardware"
@@ -140,8 +143,7 @@ function opShort(op, target, theme) {
     const kind = kindOf(op, target)
     if (kind === "theme") return themeName(theme)
     if (op === "on" || op === "off") { const w = powerWhat(target); return w.charAt(0).toUpperCase() + w.slice(1) + " " + op }
-    if (op === "schedule" || op === "schedule-set") return "Night schedule " + (target || "")
-    if (op === "morning-set") return "Morning theme " + (target || "")
+    if (kind.indexOf("time:") === 0) { const n = timeName(kind.slice(5)).replace(/^the /, ""); return n.charAt(0).toUpperCase() + n.slice(1) + " " + String(target).split(" ").pop() }
     if (op === "clips" || op === "clips-next") return "Next clip"
     if (op === "apply-openrgb") return "OpenRGB"
     if (op === "detect") return "Hardware detect"
@@ -291,7 +293,7 @@ function groupLabel(g) {
     return ({ fans: "All fans", strimers: "All Strimers", rings: "All rings" })[g] || "All " + String(g || "")
 }
 function editBlockText(block) {
-    if (block === "v2") return "This theme uses the old format. Run “lumenaire migrate” in a terminal, and it can be edited."
+    if (block === "v2") return "This theme was made for other hardware, in the old format. Duplicate it, and the copy can be changed."
     if (block === "no-profile") return "Editing needs to know your hardware. Let Lumenaire detect it first."
     if (block === "engine") return "This engine can't edit themes yet. Update Lumenaire."
     return ""
@@ -781,14 +783,14 @@ function omarchyLine(o) {
     return how ? themeName(o.current) + (c ? " → " + c : "") + " · " + how.charAt(0).toLowerCase() + how.slice(1) : ""
 }
 // What the case has on beside its pairing, from status --json. `on`: it wears
-// the paired theme now. `held`: the night or morning theme is on. `again`: it is,
-// and the paired one is back at this time. `offer`: the theme to pair instead, ""
-// when it is paired already. That is the theme on the case, but the day theme while
-// one of those two is on: the schedule put it there, not the person.
+// the paired theme now. `held`: the theme of a time of the day is on, such as the
+// night's. `again`: it is, and the paired one is back at this time. `offer`: the
+// theme to pair instead, "" when it is paired already. That is the theme on the case,
+// but the day theme while it is held: the schedule put that one there, not the person.
 function omarchyNow(st) {
     const s = st || {}, o = s.omarchy || {}, sc = s.schedule || {}
     const to = String(o.maps_to || ""), active = String(s.theme || ""), day = String(s.day_theme || "")
-    const own = sc.period === "morning" ? (sc.morning || {}).theme : sc.period === "night" && sc.enabled === true ? sc.night_theme : ""
+    const own = sc.period && sc.period !== "day" ? sc.theme || (sc.period === "night" ? sc.night_theme : "") : ""
     const held = active !== "" && active === own
     const picked = held && day ? day : active
     return { on: to !== "" && active === to, held: held,

@@ -4,7 +4,7 @@ import { server, type Link, type Message } from './api'
 import { Desktop, Omarchy } from './desktop'
 import { Editor } from './editor'
 import { Engine } from './engine'
-import { Hours, type Which } from './hours'
+import { DAY, Times, word } from './hours'
 import { Looks } from './looks'
 import { Media } from './media'
 import { Parts } from './parts'
@@ -18,6 +18,7 @@ const STATUS = new Set(['scheme', 'day-scheme', 'lights', 'screens', 'clips', 's
   'ui-requested', 'schedule-boundary', 'omarchy-requested', 'theme.name', 'profile.json', 'preview.json', 'notices.json'])
 const THEMES = new Set(['scheme', 'day-scheme', 'schedule.json', 'omarchy-map.json', 'profile.json'])
 
+interface Before { theme: string; of?: { id: string; had: string } }
 /** The app's state: one object, one signal. Readings tick every second, so what
  *  draws them reads only the numbers it shows. */
 export class App extends Emitter {
@@ -37,8 +38,14 @@ export class App extends Emitter {
   private build = ''
   palette: { name: string; colors: string } | null = null
   private clipsWant: { paused: boolean; until: number } | null = null
-  /** The theme that was on the case before the last one that was put on here. */
-  private before = ''
+  /** The theme that was on the case before the last one that was put on here. When a time of the day got the new one
+   *  with it, that one and what it had. */
+  private before: Before | null = null
+  /** The same once it is on, for as long as nothing else went on the case: the way back. */
+  back: (Before & { to: string }) | null = null
+  /** The theme on the case, and the one before it while nobody has said yet that it is on. */
+  private lastOn = ''
+  private moved = ''
   private previewsAt = 0
   private autoPreviewsAt = 0
   private clipSig = ''
@@ -117,9 +124,10 @@ export class App extends Emitter {
   }
   onStatus(read: Json, ended: boolean) {
     if (this.engine.readFrom > this.noticesAt) this.noticesWant = {}
-    const s = this.engine.status = this.morning.over(this.night.over(read))
+    const s = this.engine.status = this.times.over(read)
     if (!this.ui.selected && s.theme) this.ui.selected = String(s.theme)
     for (const n of [this.ui.selected, this.screensTheme]) this.looks.want(n)
+    this.follow(s)
     this.editor.onStatus(s)
     this.desktop.onStatus(s)
     this.omarchy.onStatus()
@@ -128,6 +136,20 @@ export class App extends Emitter {
     if (this.clipSig && sig !== this.clipSig) this.link.wakeDaemon(false)
     this.clipSig = sig
     if (ended) this.soon.themes.restart()
+  }
+  /** A theme that came on the case by another way than Put on the case, such as a save or a pairing, is told and can be
+   *  taken back like any. Not one that came because its hours began: that is nobody's change. */
+  private follow(s: Json) {
+    const is = String(s.theme || ''), r = s.last_run
+    if (is !== this.lastOn) {
+      if (this.back && is !== this.back.to) this.back = null
+      this.moved = this.lastOn; this.lastOn = is
+    }
+    // One that was put on here says so by itself.
+    if (this.engine.ops.theme) { if (!this.engine.opBusy('theme')) this.moved = ''; return }
+    if (!this.moved || s.busy || r?.theme !== is) return
+    if (r.op !== 'schedule-tick' && Number(r.rc) === 0 && !r.missed_devices?.length && !r.fallback && this.engine.kindOf(r.op, r.target) === 'theme') { this.before = this.engine.byName[this.moved] ? { theme: this.moved } : null; this.onPicked(is) }
+    this.moved = ''
   }
   /** Pictures of the themes that are missing or old are made once the list is known. */
   onThemes() {
@@ -213,29 +235,32 @@ export class App extends Emitter {
     this.soon.status.restart()
     return this.link.run(args)
   }
-  async pick(name: string): Promise<boolean> {
+  /** `of`: the time of the day that has it from now on, and the theme it had; none when it was just made. */
+  async pick(name: string, of?: { id: string; had: string }): Promise<boolean> {
     const was = this.activeTheme, a = await this.launch('theme', name, ['--detach', 'pick', name])
-    if (a.code === 0) this.before = was !== name && this.engine.byName[was] ? was : ''
+    if (!this.editor.open && this.ui.page !== 'new') this.ui.settleOn(name)                  // what goes on the case is what the drawing shows
+    if (a.code === 0) this.before = was !== name && this.engine.byName[was] ? { theme: was, of } : null
     this.engine.launched('theme', a)
     return a.code === 0
   }
   /** What was asked for here is on: the way back is one press, for a moment. */
   onPicked(name: string) {
-    const on = this.engine.power('lights') !== 'off'
-    this.engine.say('put-on', `${Format.themeName(name)} is ${on ? 'on the case' : 'chosen. It goes on with the lights'}.`, false, this.before ? { action: 'before', about: this.before } : {})
-    this.before = ''
+    const on = this.engine.power('lights') !== 'off', b = this.before, n = Format.themeName(name), t = b?.of && (b.of.id === DAY ? 'day' : word(this.times.find(b.of.id) ?? { id: b.of.id, name: b.of.id }))
+    this.engine.say('put-on', t ? `${n} is your ${t} theme now${on ? ', and on the case' : '. It goes on with the lights'}.` : `${n} is ${on ? 'on the case' : 'chosen. It goes on with the lights'}.`, false, b ? { action: 'before', about: b.theme } : {})
+    this.back = b && { ...b, to: name }
+    this.before = null
+    this.moved = ''
   }
   async power(kind: 'lights' | 'screens', on: boolean): Promise<boolean> {
+    if (kind === 'lights') this.engine.say('put-on', '')                                      // "It goes on with the lights"
     const a = await this.launch(kind, on, ['--detach', on ? 'on' : 'off', kind])
     this.engine.launched(kind, a)
     return a.code === 0
   }
-  /** The night theme and the morning theme. */
-  readonly night = new Hours(this, 'night')
-  readonly morning = new Hours(this, 'morning')
-  async schedule(on: boolean, which: Which = 'night') {
-    const kind = which === 'night' ? 'schedule' : 'morning'
-    this.engine.launched(kind, await this.launch(kind, on, ['--detach', 'schedule', ...(which === 'night' ? [] : ['morning']), on ? 'on' : 'off']))
+  readonly times = new Times(this)
+  /** The switch of a time of the day. */
+  async turn(id: string, on: boolean) {
+    this.engine.launched(`time:${id}`, await this.launch(`time:${id}`, on, ['--detach', 'schedule', id, on ? 'on' : 'off']))
   }
   statusSoon() { this.soon.status.restart() }
   async detect() { if (this.engine.canChange('detect')) this.engine.launched('detect', await this.launch('detect', true, ['--detach', 'detect'])) }
@@ -269,9 +294,24 @@ export class App extends Emitter {
     if (!r) return
     if (r.kind === 'theme') void this.pick(r.desired)
     else if (r.kind === 'lights' || r.kind === 'screens') void this.power(r.kind, !!r.desired)
-    else if (r.kind === 'schedule' || r.kind === 'morning') void this.schedule(!!r.desired, r.kind === 'morning' ? 'morning' : 'night')
     else if (r.kind === 'clips') void this.skipClip()
-    else void this.detect()
+    else if (r.kind === 'detect') void this.detect()
+    else void this.turn(r.kind.slice(5), !!r.desired)
+  }
+  /** The case as it was before the last theme went on it: its theme, the day's theme and every screen, as the engine wrote
+   *  them down. The time of the day gets back what it had first; one that was only made for it goes. */
+  async goBack() {
+    const b = this.back
+    if (!b) return
+    this.back = null
+    this.engine.say('put-on', '')
+    const now = b.of && this.times.theme(b.of.id)
+    if (b.of?.had) { if (!(await this.times.one(b.of.id).write({ theme: b.of.had }))) return } else if (b.of) await this.times.remove(b.of.id, true)
+    const was = this.activeTheme
+    if (!this.editor.open && this.ui.page !== 'new') this.ui.settleOn(b.theme)               // the drawing goes back with it
+    const a = await this.launch('theme', b.theme, ['--detach', 'undo'])
+    if (a.code === 0) this.before = { theme: was, of: b.of?.had ? { id: b.of.id, had: now! } : undefined }
+    this.engine.launched('theme', a)
   }
   notice(action: string) {
     if (action === 'retry') this.retry()
@@ -281,14 +321,11 @@ export class App extends Emitter {
     else if (action === 'edit') this.ui.edit(String(this.editor.preview?.theme ?? ''))
     else if (action === 'endpreview') this.editor.endPreview('closed')
     else if (action === 'reload') this.link.reload()
-    else if (action === 'before') {
-      const n = this.engine.flash?.about
-      if (!n) return
-      this.engine.say(this.engine.flash!.key, '')
-      if (!this.editor.open && this.ui.page !== 'new') this.ui.look(n)                       // the drawing goes back with it
-      void this.pick(n)
-    }
+    else if (action === 'before') void this.goBack()
     else if (action === 'undelete') { const n = this.engine.flash?.about; if (n) { this.engine.say(this.engine.flash!.key, ''); void this.editor.undelete(n) } }
+    else if (action === 'copy') this.ui.duplicate(this.engine.flash?.about ?? '')
+    else if (action === 'untime') { this.engine.say(this.engine.flash?.key ?? '', ''); void this.ui.untime() }
+    else if (action === 'putback') { this.engine.say(this.engine.flash?.key ?? '', ''); void this.times.putBack() }
     else if (action === 'dismiss') this.engine.dismiss()
   }
 }

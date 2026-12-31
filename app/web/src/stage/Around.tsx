@@ -1,11 +1,13 @@
-import { CopySimple, DotsThree, Image, PencilSimple, Pause, Play, Palette, SkipForward, TextT, Trash, Monitor } from '@phosphor-icons/react'
+import { ArrowsClockwise, Clock, CopySimple, DotsThree, Image, PencilSimple, Pause, Play, Palette, SkipForward, TextT, Trash, Monitor } from '@phosphor-icons/react'
 import { useState } from 'react'
 import * as Format from '@js/Format.js'
 import * as Light from '@js/Light.js'
 import { app, useApp, type App } from '../core/app'
+import { spoken, word } from '../core/hours'
 import { alike } from '../core/store'
 import type { Json, Notice } from '../core/types'
 import { Button, CopyButton, cx, IconButton, Menu, Roll, Switch, Tip, type MenuItem } from '../ui/kit'
+import { iconOf } from '../views/DayBand'
 import { fitOf, lightOnly } from '../views/Gallery'
 import { useSaving } from '../views/Saving'
 
@@ -13,13 +15,15 @@ import { useSaving } from '../views/Saving'
 export function themeMenu(a: App, name: string): MenuItem[] {
   const t = a.engine.byName[name], block = a.editor.blockOf(name), make = a.editor.blockOf(), why = (b: string) => (b ? Format.editBlockText(b) : undefined)
   if (!t) return []
-  const o = a.omarchy, pair = o.available && o.current && o.state.maps_to !== name
+  const o = a.omarchy, times = a.ui.timesFor(name), again = name === a.activeTheme && a.engine.themeState(name) === 'active' && !block, pair = o.available && o.current && o.state.maps_to !== name
   return [
     { key: 'edit', label: 'Edit', icon: PencilSimple, off: !!block, note: why(block), run: () => a.ui.edit(name) },
     { key: 'copy', label: 'Duplicate…', icon: CopySimple, off: !!make, note: why(make), run: () => a.ui.duplicate(name) },
     ...(a.editor.available && !block ? [{ key: 'vary', label: 'Variations…', icon: Palette, off: !!make, run: () => a.ui.variations(name) }] : []),
+    ...(times.length ? [{ key: 'time', label: 'For a time of day', icon: Clock, line: true, more: () => times.map((x, i): MenuItem => ({ key: x.id, label: x.name, note: x.note, icon: iconOf(x.icon), on: x.has, off: x.has, line: i > 0 && !x.set && times[i - 1].set, run: () => void a.ui.giveTime(name, x.id) })) }] : []),
     ...(pair ? [{ key: 'pair', label: `Pair with desktop theme ${Format.themeName(o.current)}`, icon: Monitor, off: !!o.busy, note: name === a.activeTheme ? undefined : 'Puts it on the case too', run: () => o.map(name) }] : []),
     ...(a.desktop.available ? [{ key: 'wall', label: 'Wallpaper…', icon: Image, run: () => { a.ui.go('automatic'); a.desktop.open(name) } }] : []),
+    ...(again ? [{ key: 'again', label: 'Apply again…', icon: ArrowsClockwise, note: 'When a light or a screen looks wrong', run: () => a.ui.apply(name) }] : []),
     { key: 'rename', label: 'Rename…', icon: TextT, off: t.auto || !!block, note: t.auto ? 'Themes made from Omarchy keep their name' : undefined, line: true, run: () => a.ui.askRename(name) },
     { key: 'delete', label: 'Delete…', icon: Trash, danger: true, run: () => a.ui.askDelete(name) },
   ]
@@ -33,7 +37,7 @@ const about = (a: App): { line: string; tip: string } => {
   return n !== a.activeTheme && fit ? { line: `${line}. ${fit.text}.`, tip: fit.tip } : { line, tip: String(a.engine.byName[n]?.about ?? '').split(/(?<=[.!?])\s/)[0] }
 }
 const stateLine = (a: App): string => {
-  const s = a.engine.status, n = a.ui.selected, st = a.engine.themeState(n), sc = s?.schedule
+  const s = a.engine.status, n = a.ui.selected, st = a.engine.themeState(n), sc = s?.schedule, now = a.times.now
   if (!s) return ''
   if (st === 'applying') return `Going on the case… ${Format.mmss(a.engine.busyElapsed, true)}`
   if (st === 'queued') return 'Goes on after the running change'
@@ -43,13 +47,12 @@ const stateLine = (a: App): string => {
     if (a.engine.daemonDown) return 'On the case, as far as Lumenaire knows'
     const l = a.engine.power('lights'), scr = a.engine.power('screens')
     if (l === 'off') return scr === 'on' && a.hasScreens ? 'The lights are off, the screens are on' : 'The case is dark'
-    const now = stillness(a)
+    const still = stillness(a)
     const why = s.omarchy?.paired && s.omarchy.current && s.omarchy.maps_to === n ? `paired with ${Format.themeName(s.omarchy.current)}`
-      : sc?.theme === n && sc.period !== 'day' ? `for the ${sc.period}, until ${Format.clock(sc.next_boundary)}` : ''
-    return ['On the case', why, now.word && `${now.word.toLowerCase()} light`].filter(Boolean).join(', ')
+      : now?.theme === n ? `for ${spoken(now)}, until ${Format.clock(sc.next_boundary)}` : ''
+    return ['On the case', why, still.word && `${still.word.toLowerCase()} light`].filter(Boolean).join(', ')
   }
-  if (st === 'night') return `Your night theme, from ${Format.clock(sc.night_start)}`
-  if (st === 'morning') return `Your morning theme, from ${Format.clock(sc.morning.start)}`
+  if (st === 'timed') { const [t, ...more] = a.times.of(n); return `Your ${word(t)} theme, from ${Format.clock(t.start)}${more.length ? `, and ${Format.listWords(more.map(word))}` : ''}` }
   if (n === s.day_theme) return 'Your day theme'
   const t = a.engine.byName[n]
   return t?.auto ? 'Made from your Omarchy theme' : a.hasScreens && lightOnly(t) ? 'Lights only: the screens stay as they are' : t?.moving ? `${Light.title(t.moving)}, a moving light` : 'Not on the case'
@@ -72,10 +75,10 @@ export function StageHead() {
       {v.known && (
         <div className={cx('stage-acts', !!v.idea && 'away')} inert={!!v.idea}>
           {v.st === 'saved' && !v.waiting ? <Button kind="primary" disabled={!v.power} onClick={() => void app.power('lights', true)}>Turn on the lights</Button>
-            : <Button kind={on ? 'plain' : 'primary'} className={cx(v.st === 'applying' && 'going')} disabled={wait} onClick={() => app.ui.apply(v.name)} tip={on ? 'Puts it on again' : undefined}>
+            : (!on || v.block) && <Button kind={on ? 'plain' : 'primary'} className={cx(v.st === 'applying' && 'going')} disabled={wait} onClick={() => app.ui.apply(v.name)} tip={on ? 'Puts it on again' : undefined}>
               {on ? 'Apply again' : v.st === 'applying' ? 'Going on…' : v.st === 'queued' ? 'Queued' : v.st === 'failed' ? 'Try again' : 'Put on the case'}
             </Button>}
-          {v.waiting && !v.block ? <Button icon={PencilSimple} tip="Edit  E" onClick={() => app.ui.edit(v.name)}>Keep editing</Button>
+          {(v.waiting || on) && !v.block ? <Button icon={PencilSimple} tip="Edit  E" onClick={() => app.ui.edit(v.name)}>{v.waiting ? 'Keep editing' : 'Edit'}</Button>
             : <IconButton icon={PencilSimple} label="Edit this theme" tip={v.block ? Format.editBlockText(v.block) : 'Edit  E'} disabled={!!v.block} onClick={() => app.ui.edit(v.name)} />}
           <Menu items={() => themeMenu(app, v.name)}><IconButton icon={DotsThree} label="More for this theme" size={22} /></Menu>
         </div>
@@ -113,7 +116,7 @@ function Check() {
     : <Button kind="quiet" tip="Your changes can appear on the real case as you make them. That needs a check, once: it opens a terminal, takes a few minutes, asks before each step, and puts your look back." onClick={() => void app.link.open('check').then((ok) => setNone(!ok))}>Set up live changes…</Button>
 }
 
-const NOTICE: Record<string, string> = { undelete: 'Undo', reload: 'Update now', retry: 'Try again', log: 'Show log', edit: 'Edit', endpreview: 'End preview', detect: 'Detect hardware', refresh: 'Refresh' }
+const NOTICE: Record<string, string> = { undelete: 'Undo', putback: 'Undo', untime: 'Undo', copy: 'Duplicate…', reload: 'Update now', retry: 'Try again', log: 'Show log', edit: 'Edit', endpreview: 'End preview', detect: 'Detect hardware', refresh: 'Refresh' }
 export function Console() {
   return <footer className="console"><div className="line"><Now /><Clips /></div><div className="console-row"><Power kind="lights" /><Power kind="screens" /><Values /></div></footer>
 }

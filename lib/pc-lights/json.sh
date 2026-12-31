@@ -401,7 +401,7 @@ status_json() {
     --arg pend "$pend_text" --rawfile preview "$f_preview" --arg drafts "$drafts_text" --arg mjobs "$mjobs_text" \
     --arg desk "$desk" --arg deskc "$deskc" --arg look "$look" --rawfile lookrec "$f_look" --arg agent "$agent" \
     --arg loops "$LS_LOOPS" --arg ramfx "$LS_RAM" --arg ramunit "$LS_UNIT" --arg dstart "$LS_START" --rawfile notices "$f_notices" \
-    "$nul_jq$PROFILE_V11_JQ$DRAFTS_JQ$MEDIA_V13_JQ$DESKTOP_V14_JQ$OMARCHY_V15_JQ$LIGHTS_V16_JQ$NOTICES_V19_JQ$MORNING_JQ"'
+    "$nul_jq$PROFILE_V11_JQ$DRAFTS_JQ$MEDIA_V13_JQ$DESKTOP_V14_JQ$OMARCHY_V15_JQ$LIGHTS_V16_JQ$NOTICES_V19_JQ$TIMES_JQ"'
     def pj: try fromjson catch null;
     def line: rtrimstr("\n") | split("\n")[0] // "";
     def on($s): $s == "active" or $s == "activating";
@@ -414,13 +414,14 @@ status_json() {
     | ($prof | profile_v11($c)) as $pv
     | ($current | line | n) as $slug
     | omarchy_pairing($m; $slug; $names; omarchy_look($look != ""; $lookrec)) as $om
-    | ($sc // {} | morning) as $morning
-    | ($sc != null and $sc.enabled == true) as $en
-    | (if ($en or $morning.enabled == true) and $lb != "" then $kind else "day" end) as $period
-    | {night: $sc.night_theme, morning: $morning.theme}[$period] as $holds
+    | ($sc // {} | times) as $times
+    | first($times[] | select(.id == "night")) // null | . as $night
+    | any($times[]; .enabled) as $any
+    | (if $any and $lb != "" then $kind else "day" end) as $period
+    | (first($times[] | select(.id == $period) | .theme) // null) as $holds
     | ($clips != "on") as $paused
     | (if $cj != null and $cj.theme == $theme then $cj else null end) as $cs
-    | {v: 1, v_minor: 10, ts: $now, theme: $theme, day_theme: $day,
+    | {v: 1, v_minor: 11, ts: $now, theme: $theme, day_theme: $day,
        screens_show: ([$c.lcds[]?.path | strings | capture("/themes/(?<t>[^/]+)/").t]
                       | group_by(.) | max_by(length) | .[0]?),
        lights: $lights, screens: $screens,
@@ -437,11 +438,11 @@ status_json() {
        screens_on_usb: {have: $usb, want: $pv.want},
        alert: (($c.thermal_alert | objects | map_values(objects | {enabled, threshold})) // null),
        schedule: (if $sc == null then null else
-         {enabled: $en, night_theme: ($sc.night_theme // null), night_start: ($sc.night_start // null),
-          night_end: ($sc.night_end // null), period: $period, theme: $holds, morning: $morning,
+         {enabled: ($night.enabled == true), night_theme: $night.theme, night_start: $night.start,
+          night_end: $night.end, period: $period, theme: $holds, morning: ($times | morning), times: $times,
           last_boundary: ($lb | n), handled: ($lb != "" and ($boundary | line) == "\($lb) \($kind)"),
           next_boundary: ($nb | n),
-          override: (($en or $morning.enabled == true) and $theme != (if $period == "day" then $day else $holds end)),
+          override: ($any and $theme != (if $period == "day" then $day else $holds end)),
           timer: ($u["pc-lights-schedule.timer"] // "inactive")} end),
        omarchy: {current: $slug, requested: ($requested | line | n), maps_to: $om.theme,
                  mapping: $om.mapping, source: $om.source, bundled: ($look != ""), agent: ($agent != ""),
@@ -547,8 +548,8 @@ eff_file() { eff_files "$1" | cut -f2; }
 #    missing: [<role> with no value]}
 # "foreign": a v2 theme whose screen serials match none of the profile's.
 # v1.2 (the theme editor) adds "draft" ({rev, updated} of its unsaved draft,
-# or null), "editable" (a v3 theme and a valid profile) and "edit_block"
-# (null, "no-profile" or "v2"; no profile wins: detect comes before migrate).
+# or null), "editable" and "edit_block" (null, "no-profile", or "v2": one in the
+# old format that was made for other hardware. No profile wins: detect comes first).
 # status --json v1.3 (the screen media pipeline): "v_minor": 3 and "media"
 # (media_job_raw above).
 # status --json v1.4 (the desktop wallpaper): "v_minor": 4 and "desktop"
@@ -567,6 +568,10 @@ eff_file() { eff_files "$1" | cut -f2; }
 # "theme" is the one whose hours it is (null by day); a schedule with a morning
 # alone has no night_theme. themes --json has "morning" beside "night", and what
 # the editor says of a saved theme as well.
+# v1.11 (the times of the day): "v_minor": 11; "schedule" has "times", all of them
+# ({id, name, icon, theme, start, end, enabled, wake}), and "period" may be the id
+# of any. What was there for the night and the morning stays. themes --json has
+# "times", the ids of those that a theme is for, and so has the editor.
 # status --json v1.2: "v_minor": 2, "preview" (the session file
 # $CACHE/preview.json, lib/pc-lights/preview.sh, or null) and "drafts".
 # themes --json has "moving" since v1.6: the effect a theme moves with (the
@@ -628,7 +633,7 @@ themes_json_once() {
         -o -path '*/src/preview-us88.jpg' -o -path "$THEME_DIR/*/media/*" -o -path "$THEME_DIR/*/us88/*" \) \
         -type f -printf '%P\t%T@\n' 2>/dev/null || true) \
     --rawfile pv <(find "$PREVIEWS" -maxdepth 1 -type f \( -name '*.webp' -o -name '*.json' \) \
-        -printf '%f\t%T@\n' 2>/dev/null || true) "$inc$DRAFTS_JQ$OMARCHY_V15_JQ"'
+        -printf '%f\t%T@\n' 2>/dev/null || true) "$inc$DRAFTS_JQ$OMARCHY_V15_JQ$TIMES_JQ"'
     def pj: try fromjson catch null;
     def hx: if type == "string" and test("^#?[0-9a-fA-F]{6}$") then "#" + (ltrimstr("#") | ascii_downcase) else empty end;
     def stops: (if type == "string" then [.] elif type == "array" then .
@@ -637,18 +642,18 @@ themes_json_once() {
     def lit($t; $role; $part; $v): (first(($t._paint // {}) | to_entries[] | select(.key | test($role)) | .value[]
       | select(.part == "all" or .part == $part) | .colors) // $v) | stops;
     def uniq: reduce .[] as $x ([]; if any(.[]; . == $x) then . else . + [$x] end);
-    def times: split("\n") | map(select(length > 0) | split("\t") | {p: .[0], t: (.[1] | tonumber)});
+    def stamps: split("\n") | map(select(length > 0) | split("\t") | {p: .[0], t: (.[1] | tonumber)});
     (reduce inputs as $l ({f: {}, c: null};
        if $l | startswith("\u001e") then .c = ($l | ltrimstr("\u001e")) | .f[.c] = ""
        else .f[.c] += $l + "\n" end) | .f) as $files
     | ($effl | split("\n") | map(select(length > 0) | split("\t") | {(.[0]): .[1]}) | add // {}) as $effs
     | ($map | pj | objects // {}) as $m
-    | ($sched | pj | objects // {}) as $sc
+    | ($sched | pj | objects // {} | times) as $times
     | ($alerts | pj | objects // {}) as $al
     | [$files | keys[] | select(endswith("/theme.json")) | split("/")[-2]] as $names
     | ($looks | split(" ")) as $looks | ($checked | split(" ")) as $checked
-    | ($mt | times) as $mtimes
-    | ($pv | times | map({(.p): .t}) | add // {}) as $pvt
+    | ($mt | stamps) as $mtimes
+    | ($pv | stamps | map({(.p): .t}) | add // {}) as $pvt
     | (($prof | pj | objects | select(.v == 1 and (.devices | type) == "object")) // null) as $p
     | (($models | pj | objects) // {}) as $M
     | (drafts($drafts) | map({(.name): {rev, updated}}) | add // {}) as $dr
@@ -669,7 +674,8 @@ themes_json_once() {
            gpu: ($t.gpu | stops), board: ($t.board | stops), ram: ($t.ram | stops),
            alert: ((try ($t.alert.color // $t.alert.cpu.color) catch null) // $al.color // "ff0000" | hx)} as $colors
         | {name: $name, about: ($raw._about // null), active: ($name == $active), day: ($name == $day),
-           night: ($name == $sc.night_theme), morning: ($name == $sc.morning_theme), auto: $auto,
+           night: any($times[]; .id == "night" and .theme == $name), morning: any($times[]; .id == "morning" and .theme == $name),
+           times: [$times[] | select(.theme == $name) | .id], auto: $auto,
            known_good: any($own[]; .p == "\($name)/theme.known-good.json"),
            omarchy_slugs: ([$m | to_entries[] | select((.key | startswith("_") | not) and .value == $name) | .key]
                            + (if $auto and ($name | startswith("omarchy-")) then ($name | ltrimstr("omarchy-")) as $own
@@ -689,8 +695,8 @@ themes_json_once() {
            coverage: (if $p == null then null
                       elif $raw.v == 3 then (try coverage_of($t) catch null)
                       else (try coverage_v2($raw; $p) catch null) end),
-           draft: ($dr[$name] // null),
-           editable: ($p != null and $raw.v == 3),
-           edit_block: (if $p == null then "no-profile" elif $raw.v != 3 then "v2" else null end)} ]
+           draft: ($dr[$name] // null)}
+        | .edit_block = (if $p == null then "no-profile" elif .schema == 2 and (.coverage.summary // "foreign") == "foreign" then "v2" else null end)
+        | .editable = (.edit_block == null) ]
     | sort_by(.auto, .name)'
 }

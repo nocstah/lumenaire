@@ -528,6 +528,13 @@ fresh; omarchy_at plain; setmap '{"plain": "sakura"}'; echo arctic >"$C/scheme";
 out=$(lump omarchy pair --json)
 if [[ $(jq -r .state <<<"$out") == morning && $(cat "$C/day-scheme") == sakura && $(cat "$C/scheme") == arctic && ! -e $H/systemd-run.log ]]; then ok "in the morning theme's hours: saved for the day"
 else bad "in the morning theme's hours: day theme $(cat "$C/day-scheme")" "$out"; fi
+fresh; omarchy_at plain; setmap '{"plain": "sakura"}'; echo arctic >"$C/scheme"
+jq -n --arg f "$(in_h -1)" --arg t "$(in_h 1)" '{v: 2, times: [{id: "game-night", name: "Game night", theme: "arctic", start: $f, end: $t, enabled: true}]}' >"$C/schedule.json"
+out=$(lump omarchy pair --json)
+if [[ $(jq -r .state <<<"$out") == time && $(cat "$C/day-scheme") == sakura && $(cat "$C/scheme") == arctic && ! -e $H/systemd-run.log ]]; then ok "in the hours of a time of one's own: saved for the day"
+else bad "in the hours of a time of one's own: day theme $(cat "$C/day-scheme")" "$out"; fi
+jcheck "... and the status has its id" '.period == "game-night" and .night == false' "$(lum omarchy status --json)"
+t=$(lum omarchy status harbour); check "... and its name in the words" grep -q "The game night theme is on until $(in_h 1); that look comes after it." <<<"$t"
 
 # build: the look a theme would get, made and left alone.
 fresh; omarchy_at sakura; cp "$P_LCD" "$C/profile.json"

@@ -60,7 +60,7 @@ function Kinds({ p, u, tag, s }: { p: Parts; u: Unit; tag: string; s: Slot }) {
       <M.RadioItem key={o.value} value={o.value} className="menu-item kind" closeOnClick>
         <span className="kind-mark"><M.RadioItemIndicator><Check size={15} weight="bold" /></M.RadioItemIndicator></span>
         <span>{o.label}{o.text && <small>{o.text}</small>}</span>
-        {o.effect && <Strip light={{ ...e?.defaults, effect: o.effect, colors: own }} n={14} quick />}
+        {o.effect && <Strip lit light={{ ...e?.defaults, effect: o.effect, colors: own }} n={14} quick />}
       </M.RadioItem>
     )
   }
@@ -92,7 +92,7 @@ export function Controls({ p, u, s, tag, strip = true }: { p: Parts; u: Unit; s:
   const move = (i: number, d: number) => { const to = [...list]; to.splice(i + d, 0, to.splice(i, 1)[0]); p.change(u, tag, { colours: to }); setOpen(i + d) }
   return (
     <div className="controls">
-      {strip && (s.kind === 'effect' || s.kind === 'gradient') && <Strip light={l} n={u.kind === 'ram' ? 16 : 39} />}
+      {strip && (s.kind === 'effect' || s.kind === 'gradient') && <Strip lit light={l} n={u.kind === 'ram' ? 16 : 39} />}
       {faint && <Say text={`${Light.title(s.name)} hardly shows here: the colours are nearly alike.`} />}
       {hi > 0 && list.length > 0 && (
         <div className="ctl">
@@ -143,7 +143,7 @@ function Strands({ p, u, s }: { p: Parts; u: Unit; s: Slot }) {
         if (!one) return null
         return (
           <li key={i}>
-            <button type="button" className="strand" aria-expanded={open === i} onClick={() => setOpen(open === i ? -1 : i)}><span>Strand {i + 1}</span><small>{Light.modeTitle(one.name)}</small><Strip light={{ colors: one.colours.value }} n={18} /><CaretDown size={13} weight="bold" aria-hidden /></button>
+            <button type="button" className="strand" aria-expanded={open === i} onClick={() => setOpen(open === i ? -1 : i)}><span>Strand {i + 1}</span><small>{Light.modeTitle(one.name)}</small><Strip lit light={{ colors: one.colours.value }} n={18} /><CaretDown size={13} weight="bold" aria-hidden /></button>
             {open === i && <div className="strand-in"><div className="ctl"><span className="ctl-name">Light</span><Kinds p={p} u={u} tag={`s${i}`} s={one} /></div><Controls p={p} u={u} s={one} tag={`s${i}`} strip={false} /></div>}
           </li>
         )

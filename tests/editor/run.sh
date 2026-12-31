@@ -152,8 +152,8 @@ echo "engine:  $PCL"
 echo "fixture: $T"
 
 echo "# the frozen fixture (tests/fixtures/editor.sakura.json)"
-# The fixture may be from before a light could move: what that added is left out here.
-OLD='del(.roles[].light, .groups[].light, .scene, .limits.effects, .limits.light, .limits.modes, .warnings)'
+# The fixture may be from before a light could move, and before the times of the day: what those added is left out here.
+OLD='del(.roles[].light, .groups[].light, .scene, .limits.effects, .limits.light, .limits.modes, .warnings, .saved.morning, .saved.times)'
 jq '.theme' "$FX/editor.sakura.json" >"$T/fx-theme.json"
 if out=$(ej --slurpfile t "$T/fx-theme.json" --arg modes "$MODES" '
     editor_view({v: 1, name: "sakura-2", mode: "duplicate", from: "sakura", rev: 3, created: 1790000000, updated: 1790000400,
@@ -177,10 +177,31 @@ jc "saved view: 12 lighting roles, profile order within kinds, no mouse/screens/
 jc "saved view: groups fans/strimers/rings from the theme" '[.groups[] | [.group, .set, (.roles | length)]] == [["fans", true, 3], ["strimers", true, 2], ["rings", true, 2]]'
 jc "saved view: screens summary, editable (v3 + screen roles), sig of screens + templates" '.screens.editable == true and .screens.coverage == "full"
   and .screens.summary == "5 fan videos, pump video, main template" and (.screens.sig | test("^[0-9a-f]{16}$"))'
+v2sum=$(sha "$TD/sakura2/theme.json")
 run th show sakura2 --json
-rcis "show a v2 theme: 5 not-v3" 5 not-v3
+rcis "show a v2 theme: exit 0" 0
+jc "... in parts, as a v3 one" '.mode == "saved" and .draft == false and .dirty == false and (.roles | length) == 11 and .screens.editable and .theme.v == 3'
+run th screens sakura2 --json
+jc "... and with what is on its screens" '.draft == false and ([.screens[] | select(.source != "none")] | length) > 0 and all(.screens[]; .changed != true)'
 run th edit sakura2 --json
-rcis "edit a v2 theme: 5 not-v3" 5 not-v3
+rcis "edit a v2 theme: exit 0" 0
+jc "... nothing has changed yet" '.mode == "edit" and .dirty == false and .conflict == false and .theme.v == 3'
+if [[ $(sha "$TD/sakura2/theme.json") == "$v2sum" ]]; then ok "... and its file is as it was"; else bad "... and its file is as it was"; fi
+run th set sakura2 /palette/primary 00ff88 --json; jc "... a change is one" '.dirty == true'
+run th revert sakura2 --json; jc "... revert goes back to it as it was saved" '.dirty == false and .theme.v == 3'
+run th set sakura2 /palette/primary 00ff88 --json
+cp -r "$TD/sakura/media" "$TD/sakura/us88" "$TD/sakura2/"
+run th save sakura2 --no-apply --json; rcis "saving it: exit 0" 0
+jc "... makes it a v3 theme" '.v == 3 and .palette.primary == "00ff88"' "$(cat "$TD/sakura2/theme.json")"
+jc "... and the v2 file is kept" '(.v // 2) == 2' "$(cat "$(jq -r .history <<<"$out")")"
+if [[ $(sha "$(jq -r .history <<<"$out")") == "$v2sum" ]]; then ok "... byte for byte"; else bad "... byte for byte"; fi
+rm -r "$TD/sakura2" "$C/theme-history/sakura2"; mkdir "$TD/sakura2"
+jq 'del(._roles)' "$FX/eff.sakura.json" >"$TD/sakura2/theme.json"
+mkdir -p "$TD/away" && jq 'del(._roles) | .screens |= map(.serial = "f0f0f0f0f0f0" + (.serial[-2:]))' "$FX/eff.sakura.json" >"$TD/away/theme.json"
+run th edit away --json
+rcis "edit a v2 theme for other hardware: 5 not-v3" 5 not-v3
+jc "themes --json says which of them can be edited" '[.[] | select(.name == "sakura2" or .name == "away") | [.name, .schema, .editable, .edit_block]] == [["away", 2, false, "v2"], ["sakura2", 2, true, null]]' "$(HOME=$H "$PCL" themes --json 2>/dev/null)"
+rm -r "${TD:?}/away"
 run th show nope --json
 rcis "show an unknown theme: 2 not-found" 2 not-found
 mv "$C/profile.json" "$C/profile.away"
@@ -691,6 +712,12 @@ cp "$C/schedule.json" "$T/schedule.kept"; jq '.morning_theme = "glacier"' "$T/sc
 run th delete glacier --json; jc "delete the morning theme: in use" '[.problems[].message] | index("morning") != null'
 run th rename glacier daybreak --json
 check "schedule.json morning_theme follows, the night's stays" test "$(jq -r '"\(.morning_theme) \(.night_theme)"' "$C/schedule.json")" = "daybreak midnight"
+run th rename daybreak glacier --json
+jq -n '{v: 2, times: [{id: "night", theme: "midnight", start: "23:00", end: "07:00"}, {id: "twilight", theme: "glacier", start: "18:00", end: "20:00", enabled: true}, {id: "games", theme: "glacier", start: "20:00", end: "22:00"}]}' >"$C/schedule.json"
+run th delete glacier --json; jc "delete the theme of a time of the day: in use" '[.problems[].message] | index("twilight") != null and index("games") != null'
+run th show glacier --json; jc "the view says which times it is for" '.saved | .night == false and .morning == false and .times == ["twilight", "games"]'
+run th rename glacier daybreak --json
+check "every time of the day with it follows, the others stay" test "$(jq -c '[.times[].theme]' "$C/schedule.json")" = '["midnight","daybreak","daybreak"]'
 run th rename daybreak glacier --json; cp "$T/schedule.kept" "$C/schedule.json"
 run th rename glacier blossom --json; rcis "rename onto an existing theme: 2 exists" 2 exists
 run th rename nope x --json; rcis "rename an unknown theme: 2 not-found" 2 not-found

@@ -1,7 +1,7 @@
 ---
 name: lumenaire
 description: >
-  Control this PC's case lighting (fans, Strimer cables, pump ring, GPU, motherboard and RAM LEDs) and the pictures on its Lian Li LCD screens with the `lumenaire` command (old name `pc-lights`), and tie both to Omarchy themes: design a case look for an Omarchy theme, choose which case theme each Omarchy theme switches to, ship a look inside an Omarchy theme, turn lights or screens on or off, make the lights move, switch or change a case theme, set the night theme or one that lights up in the morning, put a picture or video on a screen. Use for any request about case lights, RGB, LEDs, fan or pump screens, or making the case match the desktop. Making or switching the Omarchy theme itself, wallpapers and the keyboard backlight belong to the omarchy and omarchy-make-theme skills. Triggers: case lights, RGB, LEDs, fan lights, pump screen, LCD, go dark, match my theme, lighting for this Omarchy theme.
+  Control this PC's case lighting (fans, Strimer cables, pump ring, GPU, motherboard and RAM LEDs) and the pictures on its Lian Li LCD screens with the `lumenaire` command (old name `pc-lights`), and tie both to Omarchy themes: design a case look for an Omarchy theme, choose which case theme each Omarchy theme switches to, ship a look inside an Omarchy theme, turn lights or screens on or off, make the lights move, switch or change a case theme, set a theme for the night, the morning or another time of the day, put a picture or video on a screen. Use for any request about case lights, RGB, LEDs, fan or pump screens, or making the case match the desktop. Making or switching the Omarchy theme itself, wallpapers and the keyboard backlight belong to the omarchy and omarchy-make-theme skills. Triggers: case lights, RGB, LEDs, fan lights, pump screen, LCD, go dark, match my theme, lighting for this Omarchy theme.
 ---
 
 # Lumenaire
@@ -12,7 +12,7 @@ Start by looking. Neither command changes anything:
 
 ```bash
 lumenaire omarchy status    # the Omarchy theme, the case theme it pairs with and why, a change on its way
-lumenaire status            # lights and screens on or off, the night and morning schedule, a stopped video, screens missing from USB
+lumenaire status            # lights and screens on or off, the times of the day, a stopped video, screens missing from USB
 ```
 
 ## Which command
@@ -39,7 +39,7 @@ lumenaire status            # lights and screens on or off, the night and mornin
 | Lights that move | In a case theme: [Moving light](#moving-light). In every automatic look: `lumenaire omarchy scene aurora` (`off` ends it); the case follows if it shows one |
 | A picture or video on a screen | [Screens](#screens) |
 | The next pump clip, or hold this one | `lumenaire clips next`, `lumenaire clips pause`, `lumenaire clips resume` |
-| A theme for the night, or one that lights up in the morning | [Night and morning](#night-and-morning) |
+| A theme for the night, the morning or another time of the day | [Times of the day](#times-of-the-day) |
 | Fewer messages on the desktop, or another limit for hot coolant | `lumenaire notices off`, `lumenaire notices coolant 40` |
 | The newest Lumenaire | `lumenaire update` |
 
@@ -111,7 +111,7 @@ lumenaire status --json | jq '{busy, pending, last_run}'      # busy null and pe
    lumenaire omarchy status
    ```
 
-   In the hours of the night or morning theme (`"period"` in the status isn't `"day"`) that theme stays, and the new look comes on after them. Say so.
+   In the hours of a time of the day (`"period"` in the status isn't `"day"`) that theme stays, and the new look comes on after them. Say so.
 
 7. **Ask for a photo of the case**, and adjust from that: `lumenaire theme edit <name>` opens a new draft, then steps 3 to 5 again. Every save keeps the old version: `lumenaire theme history <name>`, `lumenaire theme restore <name> <stamp>` puts one back in the file, and `lumenaire pick <name>` shows it.
 
@@ -166,15 +166,15 @@ lumenaire theme media set <name> screen.pump none                               
 
 Media made for one shape doesn't go on another, so prepare the file once per kind of screen. Use loops without a visible seam, and a different one on each fan screen: people notice repeats.
 
-## Night and morning
+## Times of the day
 
 ```bash
-lumenaire schedule set --night glacier --from 23:00 --to 07:00   # any of the three
-lumenaire schedule morning set --theme sunrise --from 07:00 --to 09:00
-lumenaire schedule on; lumenaire schedule morning on             # each has its own switch, or off
+lumenaire schedule add morning --theme sunrise                       # or midday, afternoon, twilight, night: they know their hours
+lumenaire schedule add "Gaming" --theme neon --from 19:00 --to 22:00  # any name; six at most; it is on
+lumenaire schedule night set --from 22:30; lumenaire schedule night off   # each by its name: on, off, status, set, remove
 ```
 
-The day theme has the rest of the day. The morning turns on lights that are off (`--wake off` if it shouldn't). `schedule status` says what is next; a `pick` in those hours holds until then.
+The day theme has the rest of the day (`lumenaire schedule day set --theme <theme>` changes it and leaves the case alone); where two overlap, the one that began last is on. The morning turns on lights that are off, others with `--wake on`. `schedule` says what is next; a `pick` in those hours holds until then.
 
 ## Rules
 
@@ -189,7 +189,7 @@ The day theme has the rest of the day. The morning turns on lights that are off 
 ## When something fails
 
 - Exit 2: the request is wrong or a value is invalid. The message names it; with `--json` it is one object holding the code, the text and, for a theme, `problems` with the path of each. Fix the value, don't force it.
-- Exit 5: the theme is an old v2 one (`lumenaire theme duplicate <old> <new>` makes a copy you can edit), or there is no hardware profile (`lumenaire detect` writes one and changes no light).
+- Exit 5: the theme is an old v2 one made for other hardware (`lumenaire theme duplicate <old> <new>` makes a copy you can edit), or there is no hardware profile (`lumenaire detect` writes one and changes no light).
 - Exit 75: an apply is running. Wait for `busy` to clear in `lumenaire status --json` and run it again.
 - "lianli-daemon must be running": `systemctl --user status lianli-daemon`, and ask before you start it.
 - The case didn't follow a theme switch: `lumenaire omarchy status` says whether the hook is installed (`lumenaire install --hook` adds it), and `journalctl --user -t pc-lights -n 50` what happened.

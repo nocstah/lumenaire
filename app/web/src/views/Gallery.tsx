@@ -1,5 +1,5 @@
 import { CopySimple, DotsThree, MagnifyingGlass, PencilSimple, Plus, X } from '@phosphor-icons/react'
-import { memo, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import * as Format from '@js/Format.js'
 import * as Light from '@js/Light.js'
 import { app, useApp } from '../core/app'
@@ -12,7 +12,7 @@ import { Glide, useSettle } from '../ui/Glide'
 import { Strip } from '../ui/Strip'
 import { AppMenu, Tabs } from './Shell'
 
-const CHIP: Record<string, string> = { active: 'On the case', applying: 'Going on…', queued: 'Queued', saved: 'Goes on with the lights', failed: 'Failed', night: 'Night', morning: 'Morning' }
+const CHIP: Record<string, string> = { active: 'On the case', applying: 'Going on…', queued: 'Queued', saved: 'Goes on with the lights', failed: 'Failed' }
 
 export function Gallery() {
   const { saved, omarchy, total } = useApp((a) => a.ui.groups, (x, y) => x.shown.length === y.shown.length && x.shown.every((t, i) => t === y.shown[i]) && alike(x.total, y.total))
@@ -23,8 +23,10 @@ export function Gallery() {
   useLayoutEffect(() => {
     const e = grid.current!
     e.scrollTop = app.ui.scrolled
-    if (document.activeElement === document.body || !document.activeElement) e.querySelector<HTMLElement>('.card.on .card-main')?.focus({ preventScroll: true })
   }, [])
+  const here = useApp((a) => a.engine.themesReady && !!a.ui.selected)
+  // The arrows work from the start: the first cards come a moment after the page.
+  useEffect(() => { const f = document.activeElement; if (here && (!f || f === document.body || f.classList.contains('pane'))) grid.current!.querySelector<HTMLElement>('.card.on .card-main')?.focus({ preventScroll: true }) }, [here])
   const there = [v.block, v.drafts.join(), saved.map((t) => t.name).join(), omarchy.map((t) => t.name).join()].join('|'), at = useApp((a) => a.ui.selected)
   useSettle(grid, '.card, .group', there)
   // The arrows go the way they point, however wide the window is.
@@ -89,9 +91,9 @@ function Run({ t }: { t: Theme }) {
   return light.colors.length ? <Strip edge light={light.colors.length > 1 ? light : { ...light, effect: undefined }} n={44} className="run" /> : null
 }
 const Card = memo(function Card({ t }: { t: Theme }) {
-  const v = useApp((a) => ({ on: a.ui.selected === t.name, st: a.engine.themeState(t.name), draft: a.editor.waiting(t.name), block: a.editor.blockOf(t.name), make: a.editor.blockOf(), day: a.engine.status?.day_theme === t.name }), alike)
+  const v = useApp((a) => ({ on: a.ui.selected === t.name, st: a.engine.themeState(t.name), draft: a.editor.waiting(t.name), block: a.editor.blockOf(t.name), make: a.editor.blockOf(), day: a.engine.status?.day_theme === t.name, times: a.times.of(t.name).map((x) => x.name).join(', ') }), alike)
   const name = Format.themeName(t.name)
-  const chip = v.st === 'night' || v.st === 'morning' || !v.st ? (v.draft ? 'Not saved' : v.st ? CHIP[v.st] : v.day ? 'Day' : '') : CHIP[v.st], also = v.draft && chip !== 'Not saved', fit = chip ? null : fitOf(t)
+  const chip = v.st === 'timed' || !v.st ? v.times || (v.day ? 'Day' : v.draft ? 'Not saved' : '') : CHIP[v.st], also = v.draft && chip !== 'Not saved', fit = chip ? null : fitOf(t)
   return (
     <article className={cx('card', v.on && 'on')}>
       <button type="button" className="card-main" aria-pressed={v.on} aria-label={[name, chip || fit?.text, also && "has changes that aren't saved"].filter(Boolean).join(', ')} onClick={() => app.ui.look(t.name)} onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) app.ui.look(t.name) }}

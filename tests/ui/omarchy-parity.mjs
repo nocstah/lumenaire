@@ -77,7 +77,7 @@ eq('night: the pairing waits for the morning', now(night(map)), [false, '07:00',
 eq('night: another day theme is offered, never the night theme', now(night(map, { day_theme: 'hellfire' })), [false, '', 'hellfire'])
 eq('night: a pick over the night theme', now(night(map, { theme: 'hellfire' })), [false, '', 'hellfire'])
 eq('night: paired with the night theme itself', now(night({ ...map, maps_to: 'stealth' })), [true, '', 'sakura-light'])
-eq('night: the schedule is off', now(night(map, { schedule: { enabled: false, night_theme: 'stealth', period: 'day' } })), [false, '', 'stealth'])
+eq('night: the schedule is off', now(day(map, { theme: 'stealth', schedule: { enabled: false, night_theme: 'stealth', period: 'day' } })), [false, '', 'stealth'])
 // The morning's hours, with the night theme's switched off as well: they are the morning's all the same.
 const morning = (o, more) => { const s = day(o, { theme: 'sunrise', ...more }); s.schedule = { ...s.schedule, enabled: false, period: 'morning', theme: 'sunrise', next_boundary: '2026-09-25T09:00', morning: { enabled: true, theme: 'sunrise', start: '07:00', end: '09:00', wake: true } }; return s }
 eq('morning: the pairing waits for the day', now(morning(map)), [false, '09:00', ''])
@@ -85,6 +85,9 @@ eq('morning: another day theme is offered, never the morning theme', now(morning
 eq('morning: a pick over the morning theme', now(morning(map, { theme: 'hellfire' })), [false, '', 'hellfire'])
 eq('morning: paired with the morning theme itself', now(morning({ ...map, maps_to: 'sunrise' })), [true, '', 'sakura-light'])
 eq('nothing read yet', [null, {}, { theme: 'x' }].map(now), [[false, '', ''], [false, '', ''], [false, '', 'x']])
+// A time of one's own, as v1.11 tells it.
+const game = (o, more) => { const s = day(o, { theme: 'neon', ...more }); s.schedule = { ...s.schedule, period: 'game-night', theme: 'neon', next_boundary: '2026-09-25T22:00' }; return s }
+eq('a time of one\'s own: the pairing waits for its end', [now(game(map)), now(game(map, { theme: 'hellfire' }))], [[false, '22:00', ''], [false, '', 'hellfire']])
 eq('the tooltip', [day(map), day(map, { theme: 'hellfire' }), night(map), night(map, { day_theme: 'hellfire' }), day({ source: 'auto', ...other }, { theme: 'omarchy-sakura-ink-pagoda' }),
   day({ source: 'none', maps_to: null }), day({ source: 'map', current: 'sakura', maps_to: 'sakura' }, { theme: 'sakura' })].map(st => F.omarchyTip(st).split('\n')),
   [['Sakura Ink Pagoda', 'Goes with Sakura Light · your pairing'], ['Sakura Ink Pagoda', 'Goes with Sakura Light · your pairing', "The case doesn't wear it now"],

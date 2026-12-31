@@ -4,7 +4,7 @@ import { Switch as W } from '@base-ui/react/switch'
 import { Toggle } from '@base-ui/react/toggle'
 import { ToggleGroup } from '@base-ui/react/toggle-group'
 import { Tooltip } from '@base-ui/react/tooltip'
-import type { Icon } from '@phosphor-icons/react'
+import { CaretRight, Check, type Icon } from '@phosphor-icons/react'
 import { useEffect, useState, type ComponentProps, type ReactElement, type ReactNode } from 'react'
 import { Glide } from './Glide'
 
@@ -46,17 +46,23 @@ export function IconButton({ icon: I, label, tip, className, disabled, onClick, 
   )
 }
 
-export interface MenuItem { key: string; label: string; icon?: Icon; off?: boolean; note?: string; danger?: boolean; line?: boolean; run: () => void }
+/** `more`: opens a menu of its own beside it. `on`: it is so already. */
+export interface MenuItem { key: string; label: string; icon?: Icon; off?: boolean; note?: string; danger?: boolean; line?: boolean; on?: boolean; more?: () => MenuItem[]; run?: () => void }
 function MenuList({ items }: { items: () => MenuItem[] }) {
-  return items().map((i) => (
-    <div key={i.key} className="menu-row">
-      {i.line && <M.Separator className="menu-line" />}
-      <M.Item className={cx('menu-item', i.danger && 'danger')} disabled={i.off} onClick={i.run}>
-        {i.icon ? <i.icon size={17} aria-hidden /> : <span className="menu-gap" />}
-        <span>{i.label}{i.note && <small>{i.note}</small>}</span>
-      </M.Item>
-    </div>
-  ))
+  return items().map((i) => {
+    const what = <>{i.icon ? <i.icon size={17} aria-hidden /> : <span className="menu-gap" />}<span>{i.label}{i.note && <small>{i.note}</small>}</span>{i.on && <Check size={15} weight="bold" className="menu-end" aria-label="Chosen" />}</>
+    return (
+      <div key={i.key} className="menu-row">
+        {i.line && <M.Separator className="menu-line" />}
+        {i.more ? (
+          <M.SubmenuRoot>
+            <M.SubmenuTrigger className="menu-item">{what}<CaretRight size={13} weight="bold" className="menu-end" aria-hidden /></M.SubmenuTrigger>
+            <M.Portal><M.Positioner className="layer" sideOffset={2} collisionPadding={12}><M.Popup className="menu"><MenuList items={i.more} /></M.Popup></M.Positioner></M.Portal>
+          </M.SubmenuRoot>
+        ) : <M.Item className={cx('menu-item', i.danger && 'danger')} disabled={i.off} onClick={i.run}>{what}</M.Item>}
+      </div>
+    )
+  })
 }
 /** `items` is asked when the menu opens. */
 export function Menu({ items, children, align = 'end' }: { items: () => MenuItem[]; children: ReactElement<Record<string, unknown>>; align?: 'start' | 'end' }) {

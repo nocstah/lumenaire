@@ -1,26 +1,26 @@
-import { ArrowRight, MoonStars, Sparkle, SunHorizon } from '@phosphor-icons/react'
-import { useMemo, type ReactNode } from 'react'
+import { Menu as M } from '@base-ui/react/menu'
+import { ArrowRight, CaretDown, Check, Plus, Sparkle, Trash, X } from '@phosphor-icons/react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as Format from '@js/Format.js'
 import * as LedColor from '@js/LedColor.js'
 import * as Light from '@js/Light.js'
 import * as Palette from '@js/Palette.js'
 import { app, useApp } from '../core/app'
-import type { Change, Which } from '../core/hours'
+import { DAY, MOST, PRESETS, spoken, type Change } from '../core/hours'
 import { alike } from '../core/store'
 import type { Json, Theme } from '../core/types'
-import { Button, CopyButton, Row, Say, Segmented, Slider, Switch, TimeField, Tip } from '../ui/kit'
-import { Glide } from '../ui/Glide'
+import { Button, CopyButton, cx, IconButton, Menu, Row, Say, Segmented, Slider, Switch, TimeField, Tip, type MenuItem } from '../ui/kit'
 import { DARK, Strip } from '../ui/Strip'
 import { ThemePicker } from '../ui/ThemePicker'
-import { clock, DayBand, lasts, minutes, type Stretch } from './DayBand'
+import { along, clock, DayBand, iconOf, ICONS, joints, lasts, minutes, start, type Stretch } from './DayBand'
 import { AppMenu, Tabs } from './Shell'
 
-/** What changes by itself: at night and in the morning, with the desktop's theme, and on the desktop. And what is told while no window is open. */
+/** What changes by itself: at a time of the day, with the desktop's theme, and on the desktop. And what is told while no window is open. */
 export function Automatic() {
   return (
     <section tabIndex={-1} className="pane" aria-label="Automatic">
       <div className="bar"><Tabs /><AppMenu /></div>
-      <div className="scroll"><div className="body"><Hours /><Pairing /><Wallpaper /><Notices /></div></div>
+      <div className="scroll"><div className="body two"><Hours /><div className="col"><Pairing /></div><div className="col"><Wallpaper /><Notices /></div></div></div>
     </section>
   )
 }
@@ -29,51 +29,115 @@ function Part({ id, title, text, children, end }: { id: string; title: string; t
 }
 
 const colours = (t?: Theme) => (t?.swatch ?? []).slice(0, 4).map((c) => c.replace('#', ''))
-const ends = { night: 'the night', morning: 'the morning' }
+/** One that is being added: a preset, or one with a name of its own. */
+interface Fresh { id: string; name: string; text: string }
+const OWN: Fresh = { id: '', name: '', text: 'Give it a name, then choose its theme.' }
 
-/** The day on a band, and the two themes that come and go on it by themselves. */
+/** The day on a band, and the themes that come and go on it by themselves. */
 function Hours() {
   const v = useApp((a) => {
-    const e = a.engine, s = e.status?.schedule, m = s?.morning, own = (n?: string) => colours(e.byName[n ?? ''])
-    const on = (k: 'schedule' | 'morning', is: Json) => (e.opBusy(k) ? e.ops[k]?.desired === true : is === true)
-    const span = (from: Json, to: Json, theme: string, lit: boolean): Stretch | null => (theme && from && to ? { from: minutes(String(from)), to: minutes(String(to)), colours: own(theme), on: lit } : null)
-    return { ready: !!e.status, set: e.minor >= 10, now: Math.floor(((e.now - new Date().getTimezoneOffset() * 60) % 86400) / 60), day: own(e.status?.day_theme ?? a.activeTheme),
-      night: span(s?.night_start, s?.night_end, s?.night_theme, on('schedule', s?.enabled)), morning: span(m?.start, m?.end, m?.theme, on('morning', m?.enabled)) }
+    const e = a.engine
+    return { ready: !!e.status && e.minor >= 11, now: Math.floor(((e.now - new Date().getTimezoneOffset() * 60) % 86400) / 60), day: colours(e.byName[a.times.theme(DAY)]),
+      times: a.times.list.map((t): Stretch => ({ id: t.id, name: t.name, icon: t.icon, from: minutes(t.start), to: minutes(t.end), colours: colours(e.byName[t.theme]), on: e.opBusy(`time:${t.id}`) ? e.ops[`time:${t.id}`]?.desired === true : t.enabled })) }
   }, alike)
-  if (!v.ready || !v.set) return null
+  const [open, setOpen] = useState(''), [fresh, setFresh] = useState<Fresh | null>(null), was = useRef(-1)
+  if (!v.ready) return null
+  const begins = (was.current = start(v.times.filter((t) => t.on), was.current, v.times.filter((t) => !t.on))), left = PRESETS.filter((p) => !v.times.some((t) => t.id === p.id)), none = !v.times.length
+  // Without any there are two to begin with.
+  const offered: Fresh[] = fresh ? [fresh] : none ? [PRESETS[4], PRESETS[0]] : [], full = v.times.length >= MOST
+  // Where one is cut short by another: when, and by which.
+  const lit = v.times.filter((t) => t.on), ends = joints(lit), then = (t: Stretch) => { const n = lit.find((x) => x.id === ends.find((j) => j.from === t.id)?.to); return n && n.from !== t.to ? `${Format.clock(clock(n.from))}, then ${n.name}` : '' }
+  const add = (f: Fresh | null) => { app.times.error = ''; setFresh(f); setOpen('') }
+  // What is opened is what the case in the drawing wears.
+  const show = (id: string) => { setOpen(id); if (id) app.ui.settleOn(app.times.theme(id)); if (id === DAY) document.getElementById('at-day')?.scrollIntoView({ block: 'nearest' }) }
+  const more = (): MenuItem[] => [...left.map((p) => ({ key: p.id, label: p.name, icon: iconOf(p.id), note: p.text, run: () => add(p) })), { key: 'own', label: 'Another time…', icon: iconOf('clock'), line: left.length > 0, run: () => add(OWN) }]
+  // The button that was pressed may be gone with what it removed: the keyboard goes on from here.
+  const take = (what: string) => setTimeout(() => { if (document.activeElement === document.body) document.querySelector<HTMLElement>(what)?.focus({ preventScroll: true }) }, 60)
+  useEffect(() => { take(open ? '.hour.open .hour-name' : '#at-hours header button') }, [v.times.length, open, fresh])
   return (
-    <Part id="hours" title="Night and morning" text="Two themes that come and go by themselves, around your day theme.">
-      {(v.night || v.morning) && <DayBand now={v.now} day={v.day} night={v.night} morning={v.morning} onChange={(o) => { if (o.night) app.night.set(o.night); if (o.morning) app.morning.set(o.morning) }} />}
-      <div className="hours"><Own which="night" /><Own which="morning" /></div>
+    <Part id="hours" title="Times of day" text={none ? 'A theme can come on by itself, and go again when its hours are over.' : 'Each has a theme of its own. The day has all other hours.'}
+      end={full ? <Button icon={Plus} disabled tip={`${MOST} is the most. Remove one first.`}>Add a time</Button> : <Menu items={more}><Button icon={Plus}>Add a time</Button></Menu>}>
+      {!none && <DayBand now={v.now} day={v.day} times={v.times} begins={begins} onOpen={show} onRest={(id) => app.ui.peek(id && app.times.theme(id))} onChange={(o) => { for (const { id, ...h } of o) app.times.one(id).set(h) }} />}
+      <div className="hours">
+        {[...v.times].sort((a, b) => along(a.from, begins) - along(b.from, begins)).map((t) => <Hour key={t.id} id={t.id} then={then(t)} open={open === t.id} onOpen={(o) => show(o ? t.id : '')} />)}
+        {offered.map((f) => <Adding key={f.id || 'own'} f={f} now={!!fresh} onDone={(id) => { setFresh(null); setOpen(id) }} onDrop={fresh ? () => add(null) : undefined} />)}
+        {!none && <Day any={lit.length > 0} />}
+      </div>
     </Part>
   )
 }
-/** One of the two: its switch, its theme and its hours. */
-function Own({ which }: { which: Which }) {
-  const morning = which === 'morning', kind = morning ? 'morning' as const : 'schedule' as const, I = morning ? SunHorizon : MoonStars, name = morning ? 'Morning' : 'Night'
+/** One of them: its hours in words, its theme and its switch. It opens for everything else. */
+function Hour({ id, then, open, onOpen }: { id: string; then: string; open: boolean; onOpen: (o: boolean) => void }) {
+  const kind = `time:${id}` as const, box = useRef<HTMLElement>(null)
   const v = useApp((a) => {
-    const e = a.engine, s = e.status?.schedule, m = s?.morning, h: Json = morning ? m && { theme: m.theme, from: m.start, to: m.end, on: m.enabled, wake: m.wake } : s?.night_theme ? { theme: s.night_theme, from: s.night_start, to: s.night_end, on: s.enabled } : null
-    return { h: h?.theme ? h : null, want: e.opBusy(kind) ? e.ops[kind]?.desired === true : h?.on === true, busy: e.opBusy(kind), can: e.canChange(kind), why: e.waitReason, error: a[which].error,
-      mine: s?.period === which, until: s?.next_boundary, override: s?.override === true, active: a.activeTheme }
-  }, alike), h = v.h, set = (o: Change) => app[which].set(o)
-  const instead = !!h && v.want && v.mine && v.override, theme = Format.themeName(h?.theme ?? '')
-  const text = !h ? (morning ? 'One to wake up to, with the lights on.' : 'A darker or dimmer one, for when the case should be quiet.')
-    : !v.want ? 'Off'
-    : instead ? `Not ${morning ? 'this morning' : 'tonight'}: ${Format.themeName(v.active)} is on. ${theme} comes on at ${Format.clock(h.from)}.`
-    : v.mine ? `On now, until ${Format.clock(v.until)}` : h.from ? `Comes on at ${Format.clock(h.from)}` : ''
-  // A later start keeps the morning as long as it is.
-  const from = (t: string) => set(morning ? { from: t, to: clock(minutes(t) + lasts(minutes(h.from), minutes(h.to))) } : { from: t })
+    const e = a.engine, s = e.status?.schedule
+    return { t: a.times.find(id), want: e.opBusy(kind) ? e.ops[kind]?.desired === true : a.times.find(id)?.enabled === true, busy: e.opBusy(kind), can: e.canChange(kind), why: e.waitReason, error: a.times.one(id).error,
+      mine: s?.period === id, until: s?.next_boundary, override: s?.override === true, active: a.activeTheme, going: ['applying', 'queued'].includes(e.themeState(a.times.theme(id))) }
+  }, alike), t = v.t
+  // Opened from the band it may be out of sight.
+  useEffect(() => { if (open) box.current?.scrollIntoView({ block: 'nearest' }) }, [open])
+  if (!t) return null
+  const set = (o: Change) => app.times.one(id).set(o), I = iconOf(t.icon), instead = v.want && v.mine && v.override && v.active !== t.theme && !v.going, hours = `${Format.clock(t.start)} to ${Format.clock(t.end)}`
+  const text = !v.want ? `Off. ${hours}` : instead ? `${Format.themeName(v.active)} is on instead, until ${Format.clock(v.until)}` : v.mine && v.going ? 'Going on the case…' : v.mine ? `On now, until ${Format.clock(v.until)}` : `${then ? `${Format.clock(t.start)} to ${then}` : hours}${t.wake ? `${then ? '. T' : ', t'}urns the lights on` : ''}`
+  // A later start keeps it as long as it is.
+  const from = (at: string) => set({ from: at, to: clock(minutes(at) + lasts(minutes(t.start), minutes(t.end))) })
   return (
-    <section className="own" aria-label={`${name} theme`}>
-      <header><I size={20} weight="fill" aria-hidden /><div><h3>{name}</h3><p>{text}</p></div>
-        {h && <Tip text={v.can ? '' : v.why}><span><Switch label={`${name} theme`} on={v.want} busy={v.busy} disabled={!v.can} onChange={(on) => void app.schedule(on, which)} /></span></Tip>}</header>
-      <ThemePicker value={h?.theme ?? ''} label={`Theme for ${ends[which]}`} onPick={(n) => void (h ? set({ theme: n }) : app[which].use({ theme: n }))} />
-      {h?.from && h.to && <div className="times"><TimeField label="From" value={Format.clock(h.from)} onChange={from} /><TimeField label="to" value={Format.clock(h.to)} onChange={(t) => set({ to: t })} /></div>}
-      {h && morning && <div className="wake"><Switch label="Turn the lights on for the morning" on={h.wake !== false} onChange={(on) => set({ wake: on ? 'on' : 'off' })} /><span>Turn the lights on when they are off</span></div>}
-      {instead && <Button onClick={() => app.ui.apply(h.theme)}>Put it on now</Button>}
+    <section ref={box} className={cx('hour', open && 'open', !v.want && 'off')} aria-label={t.name}>
+      <header>
+        <button type="button" className="hour-name" aria-expanded={open} onClick={() => onOpen(!open)}><I size={20} weight="fill" aria-hidden /><span><strong>{t.name}<CaretDown size={12} weight="bold" aria-hidden /></strong><small>{text}</small></span></button>
+        <ThemePicker value={t.theme} label={`Theme for ${spoken(t)}`} onPick={(n) => void app.times.choose(id, n)} />
+        <Tip text={v.can ? '' : v.why}><span><Switch label={t.name} on={v.want} busy={v.busy} disabled={!v.can} onChange={(on) => void app.turn(id, on)} /></span></Tip>
+      </header>
+      {instead && <Button small onClick={() => app.ui.apply(t.theme)}>Put {Format.themeName(t.theme)} on now</Button>}
+      <Say text={v.error} level="urgent" />
+      {open && (
+        <div className="hour-in">
+          <div className="ctl"><span className="ctl-name">Hours</span><div className="times"><TimeField label="From" value={Format.clock(t.start)} onChange={from} /><TimeField label="to" value={Format.clock(t.end)} onChange={(at) => set({ from: t.start, to: at })} /></div></div>
+          <div className="ctl"><span className="ctl-name">Lights</span><label className="wake"><Switch label={`Turn the lights on for ${spoken(t)}`} on={t.wake} onChange={(on) => set({ wake: on ? 'on' : 'off' })} />Turn them on when they are off</label></div>
+          <div className="ctl"><span className="ctl-name">Name</span><NameField value={t.name} label="Name" onChange={(name) => set({ name })} /></div>
+          <div className="ctl"><span className="ctl-name">Icon</span><Segmented label="Icon" value={t.icon} options={Object.entries(ICONS).map(([value, i]) => ({ value, label: '', icon: i.icon, tip: i.name }))} onChange={(icon) => set({ icon })} /></div>
+          <Button small kind="quiet" icon={Trash} onClick={() => void app.times.remove(id)}>Remove {t.name}</Button>
+        </div>
+      )}
+    </section>
+  )
+}
+/** The day: what is left when the others have their hours. Its theme is always there, so there is nothing to switch. */
+function Day({ any }: { any: boolean }) {
+  const v = useApp((a) => { const theme = a.times.theme(DAY); return { theme, now: a.times.holds(DAY), active: a.activeTheme, until: a.engine.status?.schedule?.next_boundary, going: ['applying', 'queued'].includes(a.engine.themeState(theme)), error: a.times.one(DAY).error, follows: a.omarchy.available && a.omarchy.detail?.hook_installed === true } }, alike)
+  const I = iconOf(DAY), instead = v.now && v.active !== v.theme && !v.going
+  const text = instead ? `${Format.themeName(v.active)} is on instead` : v.now && v.going ? 'Going on the case…' : v.now ? `On now${any ? `, until ${Format.clock(v.until)}` : ''}` : 'All other hours'
+  return (
+    <section className="hour" id="at-day" aria-label="Day">
+      <header>
+        <div className="hour-name"><I size={20} weight="fill" aria-hidden /><span><strong>Day</strong><small>{text}{v.follows && `. A new desktop theme changes it too`}</small></span></div>
+        <ThemePicker value={v.theme} label="Theme for the day" onPick={(n) => void app.times.choose(DAY, n)} />
+      </header>
+      {instead && <Button small onClick={() => app.ui.apply(v.theme)}>Put {Format.themeName(v.theme)} on now</Button>}
       <Say text={v.error} level="urgent" />
     </section>
   )
+}
+/** One more. It is there, and on, once it has a theme, and on the case when it is its hour. `now`: asked for just now, so its themes are open. */
+function Adding({ f, now, onDone, onDrop }: { f: Fresh; now: boolean; onDone: (id: string) => void; onDrop?: () => void }) {
+  const [name, setName] = useState(''), error = useApp((a) => a.times.error), [sent, setSent] = useState(false), I = iconOf(f.id || 'clock'), own = !f.id, [open, setOpen] = useState(false)
+  useEffect(() => { if (!now || own) return; const t = setTimeout(() => setOpen(true), 60); return () => clearTimeout(t) }, [])
+  const pick = async (theme: string) => { setSent(true); const id = await app.times.add(own ? name.trim() || 'My time' : f.id, { theme }); setSent(false); if (id) { onDone(id); void app.times.begin(id) } }
+  return (
+    <section className="hour fresh" aria-label={own ? 'Another time' : f.name}>
+      <header>
+        <div className="hour-name"><I size={20} weight="fill" aria-hidden /><span>{own ? <span className="field"><input autoFocus value={name} maxLength={24} placeholder="Name, such as Gaming" aria-label="Name" spellCheck={false} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && name.trim()) { e.preventDefault(); setOpen(true) } }} /></span> : <><strong>{f.name}</strong><small>{f.text}</small></>}</span></div>
+        <ThemePicker value="" label={own ? 'Theme for it' : `Theme for ${spoken(f)}`} disabled={sent} open={open} onOpen={setOpen} onPick={(n) => void pick(n)} />
+        {onDrop && <IconButton icon={X} label="Don't add it" onClick={onDrop} />}
+      </header>
+      {(onDrop || sent) && <Say text={error} level="urgent" />}
+    </section>
+  )
+}
+/** A name that is kept with Enter, or by going on. Esc takes it back. */
+function NameField({ value, label, onChange }: { value: string; label: string; onChange: (v: string) => void }) {
+  const [typed, setTyped] = useState<string | null>(null), done = () => { const v = typed?.trim(); setTyped(null); if (v && v !== value) onChange(v) }
+  return <span className="field"><input value={typed ?? value} maxLength={24} aria-label={label} spellCheck={false} onChange={(e) => setTyped(e.target.value)} onBlur={done} onKeyDown={(e) => { if (e.key === 'Enter') done(); else if (e.key === 'Escape' && typed !== null) { e.stopPropagation(); setTyped(null) } }} /></span>
 }
 
 const HOOK = 'lumenaire install --hook'
@@ -87,41 +151,48 @@ function Pairing() {
   const inTheme = o.bundled === true, ours = inTheme && !!to && v.added === to, can = v.on && Format.omarchyCanBundle(v.entry, theme) && !(v.done?.verb === 'bundle' && v.done.theme === to)
   const how = v.busy === 'map' ? 'Changing…' : v.busy === 'unmap' ? 'Getting its look ready…' : ({ map: 'Your choice', bundled: 'The look this theme brings', default: 'Your default', auto: "Made from the theme's colours", none: 'Nothing goes with it yet' } as Record<string, string>)[src]
   const hookless = v.on && v.detail?.hook_installed === false
-  const b = v.detail?.bundled, choices = Light.effectOptions(v.effects?.effects ?? [], 'Off', 'They hold still') as Json[], usual = v.effects?.effects?.find((e: Json) => e.name === v.scene)
+  const b = v.detail?.bundled, choices = Light.effectOptions(v.effects?.effects ?? [], 'Off', 'They hold still') as Json[]
   const autoOn = Object.values(v.themes).find((t) => t.auto && t.palette), dance = (theme?.auto && theme.palette) || autoOn?.palette
   return (
-    <>
-      <Part id="omarchy" title="With your Omarchy theme" text={hookless ? "The case can follow the desktop's theme. To turn that on, run this once in a terminal." : "When you change the desktop's theme, the case changes with it."}>
-        {hookless && <div className="strip-row"><code>{HOOK}</code><CopyButton small text={HOOK}>Copy</CopyButton></div>}
+      <Part id="omarchy" title="With your Omarchy theme" text={hookless ? "The case can change with the desktop's theme. That has to be set up once." : "When you change the desktop's theme, the case changes with it."}>
+        {hookless && <Hook />}
         <div className="pairing">
           <div className="desk"><small>Desktop</small><span className="desk-dots" aria-hidden>{desk.slice(0, 7).map((c) => <i key={c} style={{ background: `#${c}` }} />)}</span><strong>{name}</strong></div>
           <span className="link-run" aria-hidden>{v.on && !hookless ? <Strip lit light={link} n={14} quick /> : <ArrowRight size={18} weight="bold" />}</span>
           <div className="goes"><small>Case</small><ThemePicker value={to} like={desk.slice(0, 6).map((c) => `#${c}`)} label={`Case theme for ${name}`} disabled={!v.on || !!v.busy} onPick={(n) => app.omarchy.map(n)} first={src === 'map' ? { text: 'Back to automatic', note: 'The look the theme brings, or one made from its colours', run: () => app.omarchy.unmap() } : undefined} />
-            <small className="how">{how}{wears.on && !v.busy ? ', on the case now' : wears.again ? `, on again at ${wears.again}` : ''}</small></div>
+            <small className="how">{how}{v.busy || !to ? '' : wears.on ? ', on the case now' : wears.again ? `, on again at ${wears.again}` : ', not on the case now'}</small></div>
         </div>
         {v.error ? <Say text={v.error} level="urgent" tip={v.tip} /> : v.done ? <Say text={v.done.text} level={v.done.caution ? 'warn' : ''} />
           : !v.on ? <Say text="Update the Lumenaire engine to change this here." />
           : b?.present && b.ok === false && src !== 'map' ? <Say level="warn" text={`The look this theme brings can't be used. ${Format.cleanError(b.reason)}.`} /> : null}
         <div className="acts">
-          {v.on && wears.offer && <Button disabled={!!v.busy} onClick={() => app.omarchy.map(wears.offer)} tip={wears.held ? 'Your day theme' : 'The theme on the case now'}>Pair with {Format.themeName(wears.offer)}</Button>}
+          {v.on && wears.offer && <Button disabled={!!v.busy} onClick={() => app.omarchy.map(wears.offer)} tip={wears.held ? 'Your day theme' : 'The theme on the case now'}>Use {Format.themeName(wears.offer)} for this desktop theme</Button>}
           {src === 'map' && <Button kind="quiet" disabled={!!v.busy} onClick={() => app.omarchy.unmap()} tip="The look the theme brings, or one made from its colours">Back to automatic</Button>}
           {can && <Button kind="quiet" disabled={!!v.busy} onClick={() => (inTheme && !ours ? app.ui.askReplace(to) : app.omarchy.bundle(to, ours))} tip="The look then travels with the Omarchy theme, to anyone who installs it">{ours ? "Update the theme's copy" : inTheme ? "Replace the theme's own look" : 'Add it to the Omarchy theme'}</Button>}
           {v.agent && <Button kind="quiet" icon={Sparkle} onClick={() => void app.link.open('design').then((ok) => { if (!ok) app.engine.say('design-failed', "Your agent didn't open. In a terminal: lumenaire omarchy design", true) })} tip={`Opens Omarchy's agent in a terminal, with ${name}'s colours and wallpaper and what your case has`}>Design a look with your agent</Button>}
         </div>
+        {v.scene !== '' && <Row title="Moving light" text={v.busy === 'scene' ? 'Making the looks again…' : 'For every look that is made from an Omarchy theme'}><Scenes value={v.scene} choices={choices} effects={v.effects?.effects ?? []} colours={dance ? LedColor.moving(dance) : ['7a6cff', '00c2ff', 'ff5ea8']} /></Row>}
       </Part>
-      {(v.scene !== '' || (v.on && !v.effects)) && (
-        <Part id="auto-scene" title="Moving light for themes made from Omarchy" text={v.busy === 'scene' ? 'Making the looks again…' : 'All of them get it.'}>
-          <div className="tiles wide" role="radiogroup" aria-label="Moving light for themes made from Omarchy">
-            <Glide on="[aria-checked=true]" at={v.scene} className="tile-on" />
-            {!v.effects && Array.from({ length: 7 }, (_, i) => <div key={i} className="tile"><Strip lit light={DARK} n={22} /><strong>&nbsp;</strong><small>&nbsp;<br />&nbsp;<br />&nbsp;</small></div>)}
-            {v.scene !== '' && choices.map((c) => { const e = v.effects.effects.find((x: Json) => x.name === c.value); return (
-              <button key={c.value} type="button" role="radio" aria-checked={v.scene === c.value} className="tile" onClick={() => app.omarchy.setScene(c.value)}>
-                {e ? <Strip lit light={{ ...e.defaults, effect: e.name, colors: dance ? LedColor.moving(dance) : ['7a6cff', '00c2ff', 'ff5ea8'] }} n={22} quick /> : <Strip lit light={DARK} n={22} />}<strong>{c.label}</strong><small>{e?.text ?? 'They hold still'}</small></button>) })}
-          </div>
-          {usual && v.busy === 'scene' && <Say text="The case follows in a moment, when it wears one of them." />}
-        </Part>
-      )}
-    </>
+  )
+}
+/** Setting it up writes one small file for Omarchy, in a terminal where it can be seen. Where none opens, there is the command. */
+function Hook() {
+  const [sent, setSent] = useState(false), [none, setNone] = useState(false)
+  // Back from that terminal: is it there now?
+  useEffect(() => { if (!sent) return; const look = () => app.omarchy.open(); addEventListener('focus', look); return () => removeEventListener('focus', look) }, [sent])
+  return none ? <div className="strip-row"><code>{HOOK}</code><CopyButton small text={HOOK}>Copy</CopyButton></div>
+    : <Button className="own-line" onClick={() => { setSent(true); void app.link.open('hook').then((ok) => setNone(!ok)) }} tip="Opens a terminal, and adds a small file to Omarchy that tells Lumenaire when the theme changes">Set it up…</Button>
+}
+/** The moving light of the looks that are made from an Omarchy theme, chosen from strips that move. */
+function Scenes({ value, choices, effects, colours }: { value: string; choices: Json[]; effects: Json[]; colours: string[] }) {
+  const of = (name: string) => { const e = effects.find((x) => x.name === name); return e ? { ...e.defaults, effect: e.name, colors: colours } : DARK }, now = choices.find((c) => c.value === value)
+  return (
+    <M.Root modal={false}>
+      <M.Trigger className="select wide" aria-label={`Moving light: ${now?.label ?? ''}`}><Strip lit light={of(value)} n={18} /><span>{now?.label ?? ''}</span><CaretDown size={13} weight="bold" aria-hidden /></M.Trigger>
+      <M.Portal><M.Positioner align="end" sideOffset={6} collisionPadding={12} className="layer"><M.Popup className="menu kinds"><M.RadioGroup value={value} onValueChange={(x) => app.omarchy.setScene(String(x))}>
+        {choices.map((c) => <M.RadioItem key={c.value} value={c.value} className="menu-item kind" closeOnClick><span className="kind-mark"><M.RadioItemIndicator><Check size={15} weight="bold" /></M.RadioItemIndicator></span><span>{c.label}<small>{effects.find((x) => x.name === c.value)?.text ?? 'They hold still'}</small></span><Strip lit light={of(c.value)} n={14} quick /></M.RadioItem>)}
+      </M.RadioGroup></M.Popup></M.Positioner></M.Portal>
+    </M.Root>
   )
 }
 

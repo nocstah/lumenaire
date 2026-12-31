@@ -429,7 +429,7 @@ the app's answer: one JSON object (the editor view for
 exit 2 (bad input: `usage`, `invalid`, `exists`, `not-found`, `bad-name`,
 `in-use`, `stale-rev`, and for screens `no-role`, `unfit`, `unsupported`,
 `media-pending`), 4 (the saved file changed since editing began), 5
-(`not-v3`, `no-profile`) or 75 (an apply holds the lock; try again).
+(`not-v3`: a v2 theme made for other hardware; `no-profile`) or 75 (an apply holds the lock; try again).
 
 **Paths** are JSON Pointers into the v3 theme, with `/` between parts
 because role names contain dots: `/palette/primary`, `/roles/fans.side/inner`,
@@ -538,7 +538,7 @@ an old version back in the file and leaves the case alone: `lumenaire pick <name
 shows it. What an old theme had already may be saved again, even a mode that this
 PC's lights haven't got; the draft says so in a note. `delete`
 moves the folder to `~/.config/pc-lights/themes.trash/` and refuses a theme
-that is active, the day, night or morning theme, or mapped to an Omarchy theme, and one
+that is active, the day theme or that of a time of the day, or mapped to an Omarchy theme, and one
 whose pictures a screen still shows (it would go dark; `--force` deletes that
 one all the same). `undelete` brings the one deleted last under that name back, with
 the wallpaper settings it had; changes that weren't saved are gone;
@@ -652,9 +652,11 @@ Older themes (no `"v"`, or `"v": 2`) put the lighting keys at the top level
 (`fans.top` for the inner edges, `fans.bottom` for the outer bars, `strimers`,
 `rings`, `gpu`, `board`, `ram`) and key `screens[]` by USB serial with an
 explicit `orientation`. They still apply exactly as before, but they only fit
-the PC they were made on.
+the PC they were made on. There they can be edited like any other: the editor
+reads one as v3, and the first save writes it so. One made for other hardware is
+duplicated first, which leaves the original as it is.
 
-`lumenaire migrate` converts them:
+`lumenaire migrate` converts them all at once:
 
 ```bash
 lumenaire migrate --dry-run    # the diff, per theme

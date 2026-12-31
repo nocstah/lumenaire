@@ -26,6 +26,8 @@ export function keys(app: App) {
       return
     }
     if (writes || ctrl || e.altKey || e.metaKey) return
+    // The button that was pressed last went with what it did: the arrows go on from the theme that is looked at.
+    if (e.key.startsWith('Arrow') && e.target === document.body) { const card = document.querySelector<HTMLElement>('.card.on .card-main'); if (card) did(() => card.focus()) }
     if (e.key === '?') { did(() => ui.set({ help: true })); return }
     if (e.key === '/') { const s = document.getElementById('search'); if (s) did(() => s.focus()) }
     else if (ui.page === 'themes' && !e.repeat) {

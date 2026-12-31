@@ -216,7 +216,8 @@ om_make() {
 }
 
 # omarchy_pair <slug>: pair and queue the apply. OM_THEME, OM_SOURCE and
-# OM_STATE (queued, night, morning, superseded) say what came of it. The apply is
+# OM_STATE (queued, superseded; night, morning or time: whose hours it is) say
+# what came of it. The apply is
 # debounced in a transient timer, so flipping themes quickly applies only the
 # last one and never blocks.
 omarchy_pair() {
@@ -233,11 +234,11 @@ omarchy_pair() {
   [[ $(cat "$req") == "$slug" ]] || { log "omarchy: $slug superseded by $(cat "$req")"; return 0; }
   take_lock
   # Not set_day_scheme: at night that takes the night theme for a choice of the
-  # night. An Omarchy theme that goes with it wants it by day as well.
+  # night, and so at any other time. An Omarchy theme that goes with it wants it by day as well.
   put_text "$DAY_SCHEME" "$name"
   mark_boundary
   if in_hours; then
-    OM_STATE=$HOURS
+    OM_STATE=$(hours_state)
     log "omarchy: $slug -> $name saved as the day theme; $HOURS theme stays until $(hours_end)"
     return 0
   fi
@@ -419,7 +420,7 @@ om_queue_pair() {
   for v in HOME OMARCHY_PATH PCL_TEST_OVERRIDES; do
     if [[ -n ${!v:-} ]]; then env+=(--setenv="$v=${!v}"); fi
   done
-  if in_hours; then OM_STATE=$HOURS; else OM_STATE=queued; fi
+  if in_hours; then OM_STATE=$(hours_state); else OM_STATE=queued; fi
   systemd-run --user --quiet --collect --unit="pc-lights-omarchy-$(date +%s%N)" "${env[@]}" \
     -- "$(readlink -f "$0")" omarchy pair "$1" >&2 ||
     om_fail 1 pair-failed "the map is changed, but the case is not: systemd-run could not start it. Try: lumenaire omarchy pair $1"
@@ -450,6 +451,7 @@ OM_WORDS_JQ='
   def om_state: {queued: "The case changes in a few seconds.",
                  night: "Saved as the day theme; the night theme stays on until the morning.",
                  morning: "Saved as the day theme; it comes on when the morning theme goes.",
+                 time: "Saved as the day theme; it comes on when the theme of these hours goes.",
                  superseded: "A newer request took over."}[.] // "";'
 
 # ---- status, list -------------------------------------------------------------------
@@ -458,7 +460,7 @@ OM_WORDS_JQ='
 # being made) counts: somebody who reads "it does not follow" a second after
 # asking for it would ask again.
 om_status() {
-  local slug cur hook=false agent=false night=false until='' shown=null has=0 scene out
+  local slug cur hook=false agent=false night=false until='' whose='' shown=null has=0 scene out
   om_args "--json" "$@"
   (( ${#OM_ARGS[@]} <= 1 )) || om_fail 2 usage "$OM_USAGE"
   cur=$(om_current) slug=$cur
@@ -467,7 +469,7 @@ om_status() {
   if [[ -n $slug ]]; then om_row "$slug"; om_screens; else OM_ROW=null; fi
   if om_hook; then hook=true; fi
   if command -v omarchy-agent >/dev/null 2>&1; then agent=true; fi
-  if in_hours; then until=$(hours_end); if [[ $HOURS == night ]]; then night=true; fi; fi
+  if in_hours; then until=$(hours_end) whose=$(hours_name); if [[ $HOURS == night ]]; then night=true; fi; fi
   # Whether the case has that theme as it is now: it may have been made again.
   if [[ -n $slug ]]; then
     applied_is "$(jq -r '.theme // ""' <<<"$OM_ROW")" || has=$?
@@ -486,7 +488,7 @@ om_status() {
      shown: (if $s[0].lights == "off" or $r.theme != $active then false else $shown end), lights: ($s[0].lights // null),
      generating: ($s[0].omarchy.generating == true), screens: ($screens | n), scene: ($scene | n)}')
   if [[ -n $OM_JSON ]]; then echo "$out"; return 0; fi
-  jq -r --arg nohook "$OM_NO_HOOK" --arg until "$until" "$OM_WORDS_JQ"'
+  jq -r --arg nohook "$OM_NO_HOOK" --arg until "$until" --arg whose "${whose,}" "$OM_WORDS_JQ"'
     if .slug == null then "Omarchy theme: none here", "Case theme now: \(.active_theme)", "Next: lumenaire omarchy list"
     else
       "Omarchy theme: \(.title) (\(.slug)\(if .mode then ", \(.mode)" else "" end))",
@@ -496,11 +498,11 @@ om_status() {
       (if .scene and .source == "auto" then "Looks made from colours have moving light: \(.scene). To have none: lumenaire omarchy scene off" else empty end),
       (if .screens == "kept" then "It is a look for the lights alone: the screens keep what they show." else empty end),
       (if $here | not then (if .night then "It is night: the night theme stays on, and that look comes in the morning."
-                           elif .period == "morning" then "The morning theme is on until \($until); that look comes after it." else empty end)
+                           elif .period != "day" then "The \($whose) theme is on until \($until); that look comes after it." else empty end)
        elif .changing then "The case is changing to \(.changing) now."
        elif .generating then "Its look is being made now; the case changes when it is ready."
        elif .paired | not then "The case does not follow it now: the day theme is \(.day_theme)."
-       elif .active_theme != .theme then "The case shows \(.active_theme) now\(if .night then ": it is night" elif .period == "morning" then ": it is on until \($until)" else "" end)."
+       elif .active_theme != .theme then "The case shows \(.active_theme) now\(if .night then ": it is night" elif .period != "day" then ": it is on until \($until)" else "" end)."
        elif .lights == "off" then "The lights are off; they have it when they come on."
        elif .shown == false then "The case still shows it as it was before its last change."
        else "The case shows it now." end),
@@ -696,6 +698,7 @@ om_scene() {
                 queued: "The case changes in a few seconds.",
                 night: "Tonight the night theme stays on; the day theme has it in the morning.",
                 morning: "The morning theme stays on for now; the day theme has it after that.",
+                time: "The theme of these hours stays on for now; the day theme has it after that.",
                 same: "The look on the case is like that already.",
                 edited: "\($theme) was changed by hand, so it stays as it is.",
                 other: "The case stays as it is: its look was not made from the colours of the Omarchy theme. The next one made that way will \($does)."}[$why]),

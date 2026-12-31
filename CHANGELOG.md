@@ -2,26 +2,61 @@
 
 ## Unreleased
 
-### Good morning
+### Times of day
 
-- A theme for the morning. It comes on at its hour, turns the lights on when they are
-  off, and the day theme follows when it is over. In the app it is under **Automatic**,
-  *Night and morning*: choose a theme and it is on. The band from noon to noon shows both,
-  each to be dragged; where the morning follows the night they share an end. *Turn the
-  lights on* can be switched off. *Ask* can offer one too ("something bright to wake up
-  to").
-- `lumenaire schedule morning set --theme <theme> --from 07:00 --to 09:00`, with `--wake
-  off` for lights that should stay off, and `lumenaire schedule morning on` or `off`. It
-  works with a night theme or without. An Omarchy theme switched to in the morning reaches
-  the case when the morning is over, as at night.
-- Choosing a first night theme in the app turns it on. Before, it had to be switched on
-  as well.
+- The day has as many themes as you like, up to six and the day theme. Under
+  **Automatic**, *Times of day*, **Add a time** has Morning, Midday, Afternoon, Twilight
+  and Night, or a time with a name of your own, such as "Gaming". Choose its theme and it
+  is on. Everything about it can be changed: the hours, the name, the icon, and whether it
+  turns the lights on when they are off. The morning does that from the start.
+- All of them are on one band, each to be dragged; two that meet share an end. Where two
+  overlap, the one that began last is on, and the other goes on after it. The day theme has
+  the rest of the day. Your night theme and its hours are in the list already.
+- `lumenaire schedule add twilight --theme <theme>`, or `add "Gaming" --theme <theme> --from
+  19:00 --to 22:00`; then `lumenaire schedule <time> set …`, `on`, `off` and `remove`.
+  `schedule set --night …` and `schedule on` or `off` are still the night's.
+- An Omarchy theme switched to in the hours of one of them reaches the case when they are
+  over. *Ask* can offer a theme for any time ("something bright to wake up to", "neon for
+  when I play").
+- `schedule.json` is a list now. An older one is read as it is, and written anew with the
+  first change to it.
 - On a PC without Lian Li gear the night theme never came on: the schedule waited for
   the Lian Li daemon. It no longer does.
 - A night that ends in the hour the clocks skip in spring now ends that day too.
 - When the schedule or an Omarchy theme ends a live preview, the line in the editor says
   which. It said "another change".
-- `status --json` is v1.10: `schedule.morning`, and `morning` as a `period`.
+- `status --json` is v1.11: `schedule.times`, and the id of any of them as a `period`
+  (v1.10: `schedule.morning`). `themes --json` has `times` for each theme.
+
+### Easier to find your way in the app
+
+- **The day theme has a row of its own** under *Times of day*, last in the list, and is
+  changed there. A row says so when something else is on in its hours, with a button that
+  puts its own theme on.
+- ***Back to …* brings back what was**, for a minute after any change of theme: the theme
+  on the case, and the day theme or the time of the day that changed with it. Until now
+  a theme put on in the morning quietly took the day theme's place, and *Back to* left it
+  there. The line also comes after a save, a pairing, and a theme that came with your
+  desktop's.
+- In the hours of the morning, or of another time, *Put on the case* asks which you mean:
+  that theme now, or as your morning theme from now on.
+- What you choose for the hours it is now goes on the case at once, wherever you choose it.
+- **A theme's menu has *For a time of day***: make it the theme of the morning, the night or
+  the day, or add a time for it.
+- **The case wears what you rest on** in every list of themes, and on the band.
+- Moving light for looks made from an Omarchy theme is one menu with its strips. The
+  pairing is set up with a button, *Set it up…*, no longer with a command to copy.
+- The editor begins with *Parts* for a theme in which no part follows the theme's three
+  colours, and says what *Let every part follow* does. The dead colour wheel is gone there.
+- Themes in the old format can be edited as they are, when they were made for this PC's
+  screens. They are saved in the new format. One from another PC is duplicated first, and
+  the app says so when you press `E`.
+- The theme on the case has *Edit* where the others have *Put on the case*. *Apply again…*
+  is in its menu.
+- In a wide window *Automatic* has two columns. The arrow keys work in the gallery from the
+  start.
+- On a light desktop the lights in the menus have their dark channel too, as everywhere else.
+- `lumenaire schedule day set --theme <theme>` sets the day theme and leaves the case alone.
 
 ### The app instead of the bar
 

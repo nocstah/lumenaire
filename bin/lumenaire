@@ -12,8 +12,9 @@
 #   pc-lights status
 #   pc-lights scheme [name]                 (list themes / pick the one "on" uses)
 #   pc-lights render [name]                 (dry run: print what "on" would write)
-#   pc-lights schedule [status|on|off|set|tick] (day/night theme switching)
-#   pc-lights schedule morning [status|on|off|set] (a theme for the morning, that lights up)
+#   pc-lights schedule [status|on|off|set|tick] (the times of the day; on, off and set: the night's)
+#   pc-lights schedule add <name> | <time> [status|on|off|set|remove] | day [set --theme <theme>]
+#                                           (morning, midday, afternoon, twilight, night or your own)
 #   pc-lights clips [status|on|off|next]    (rotate a screen's clips, see "clips")
 #   pc-lights undo                          (back to before the last change of theme)
 #   pc-lights omarchy pair [<slug>]         (pair with an Omarchy theme; hook entry)
@@ -364,41 +365,146 @@ stop_apply_timers() {
 lights_state() { cat "$STATE_DIR/lights" 2>/dev/null || echo on; }
 screens_state() { cat "$STATE_DIR/screens" 2>/dev/null || echo on; }
 
-# ---- the night, the morning and the day --------------------------------
-# schedule.json: {"enabled", "night_theme", "night_start", "night_end",
-# "morning_enabled", "morning_theme", "morning_start", "morning_end",
-# "morning_wake"} (HH:MM; either may cross midnight, and either may be there
-# without the other). "enabled" is the night's switch. day-scheme holds the
-# user's day theme, which is on for the rest of the day.
+# ---- the times of the day ----------------------------------------------
+# schedule.json: {"v": 2, "times": [{"id", "name", "icon", "theme", "start",
+# "end", "enabled", "wake"}]}: stretches of the day with a theme of their own
+# (HH:MM; one may cross midnight), at most SCHED_MOST of them. day-scheme holds
+# the user's day theme, which has the rest of the day. A file from before the
+# list ("night_theme", "morning_theme", ...) is read as one, and becomes one with
+# the first change. "id" never changes, whatever the name does.
 # The timer only acts once per boundary (stored in $BOUNDARY), so a manual
 # theme picked at night holds until the next boundary.
-sched() { jq -r "$1" "$SCHED" 2>/dev/null; }
-sched_enabled() { [[ $(sched '.enabled == true or .morning_enabled == true') == true ]]; }
-sched_missing() {
-  echo "there is no night schedule yet. Make one, such as: pc-lights schedule set --night <case theme> --from 23:00 --to 07:00 (it is kept in $SCHED)"
+SCHED_MOST=6
+# shellcheck disable=SC2016 # jq, not shell
+TIMES_JQ='
+  def presets: [{id: "morning", name: "Morning", start: "07:00", end: "09:00", wake: true},
+    {id: "midday", name: "Midday", start: "11:00", end: "14:00"}, {id: "afternoon", name: "Afternoon", start: "14:00", end: "17:00"},
+    {id: "twilight", name: "Twilight", start: "18:00", end: "20:00"}, {id: "night", name: "Night", start: "23:00", end: "07:00"}]
+    | map(. + {icon: .id, wake: (.wake == true)});
+  def time_icons: [presets[].id] + ["clock", "game", "film", "work"];
+  def times: (presets | map({(.id): .}) | add) as $P
+    | (if (.times | type) == "array" then .times else
+         [{id: "night", theme: .night_theme, start: (.night_start // "00:00"), end: (.night_end // "07:00"), enabled, wake: false},
+          {id: "morning", theme: .morning_theme, start: .morning_start, end: .morning_end, enabled: .morning_enabled, wake: (.morning_wake != false)}] end)
+    | map(objects | select(all(.id, .theme; type == "string" and . != "")) | ($P[.id] // {}) as $p
+      | {id, name: (.name // $p.name // .id | tostring), icon: (.icon // $p.icon // "clock" | tostring), theme,
+         start: (.start // $p.start // "" | tostring), end: (.end // $p.end // "" | tostring), enabled: (.enabled == true), wake: (.wake == true)})
+    | reduce .[] as $t ([]; if any(.[]; .id == $t.id) then . else . + [$t] end);
+  def times_put($t): del(.enabled, .night_theme, .night_start, .night_end, .morning_enabled, .morning_theme, .morning_start, .morning_end, .morning_wake)
+    | {v: 2} + . + {v: 2, times: $t};
+  def time_mins: (try capture("^(?<h>[0-9]{1,2}):(?<m>[0-9]{2})$") catch null) // null
+    | if . == null then -1 else (.h | tonumber) * 60 + (.m | tonumber) | if . < 1440 then . else -1 end end;
+  def morning: first(.[] | select(.id == "morning") | {enabled, theme, start, end, wake}) // null;
+'
+sched() { jq -r "$TIMES_JQ$1" "${@:2}" "$SCHED" 2>/dev/null; }
+sched_enabled() { [[ $(sched 'any(times[]; .enabled)') == true ]]; }
+# shellcheck disable=SC2016 # jq, not shell
+time_of() { sched 'times[] | select(.id == $id) | '"$2" --arg id "$1"; }   # time_of <id> <jq>: something of one time
+has_time() { [[ $(time_of "$1" true) == true ]]; }
+# time_named <word>: the id of a time by its id or its name, "Game night" or "TWILIGHT"; or the word as it is.
+# shellcheck disable=SC2016 # jq, not shell
+time_named() {
+  local id; id=$(sched '($w | ascii_downcase) as $w | [times[] | select(.id == $w)] + [times[] | select((.name | ascii_downcase) == $w)] | .[0].id // empty' --arg w "$1")
+  if [[ -z $id && ${1,,} =~ ^(morning|midday|afternoon|twilight|night)$ ]]; then id=${1,,}; fi
+  echo "${id:-$1}"
 }
-morning_missing() {
-  echo "there is no morning theme yet. Choose one, such as: pc-lights schedule morning set --theme <case theme> --from 07:00 --to 09:00 (it is kept in $SCHED)"
+sched_missing() {   # sched_missing <id>: there is no such time, and how to make one
+  case $1 in
+    night) echo "there is no night schedule yet. Make one, such as: pc-lights schedule set --night <case theme> --from 23:00 --to 07:00 (it is kept in $SCHED)" ;;
+    morning | midday | afternoon | twilight)
+      echo "there is no $1 theme yet. Choose one, such as: pc-lights schedule add $1 --theme <case theme> (it is kept in $SCHED)" ;;
+    *) echo "there is no time of the day called '$1'$(sched '[times[].id] | if . == [] then "" else " (there are: " + join(", ") + ")" end'). Add one, such as: pc-lights schedule add <name> --theme <case theme> --from 20:00 --to 22:00" ;;
+  esac
 }
 
-# sched_change: change schedule.json with a jq filter, for the "set" verbs. It
-# never waits behind a theme apply: 75 = busy, nothing changed. The answer is in
-# $TMP/sched.json, to be looked at before sched_keep puts it down.
-sched_change() {   # sched_change <jq args ...>
+# sched_change: change schedule.json with a jq filter, for the verbs that write
+# it. It never waits behind a theme apply: 75 = busy, nothing changed. The answer
+# is in $TMP/sched.json, to be looked at before sched_keep puts it down.
+sched_change() {   # sched_change <jq args ...> <filter>
   exec 8>"$LOCK"; flock -w 2 8 || { echo busy >&2; exit 75; }
   LOCK_HELD=1
   local cur='{}'
   if [[ -f $SCHED ]]; then cur=$(jq -c 'objects' "$SCHED" 2>/dev/null) && [[ -n $cur ]] || die "$SCHED is not valid JSON; correct it or move it away first"; fi
-  jq -n --argjson c "$cur" "$@" >"$TMP/sched.json"
+  jq -n --argjson c "$cur" "${@:1:$#-1}" "$TIMES_JQ${*: -1}" >"$TMP/sched.json"
 }
 sched_keep() { put_json "$SCHED" <"$TMP/sched.json"; mark_boundary; }
-sched_time() { [[ $1 =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || die "'$1' is not a time: write it as HH:MM, such as ${2:-23:00}"; }
 
-# The night theme and its hours. This changes the file only: what the case shows
-# now stays until the next boundary, also when the new hours put it on the other
-# side of one. A first schedule starts switched off.
+# A time of the day: its theme, its hours, its name and icon, and whether lights
+# that are off come on for it. This changes the file only: what the case shows now
+# stays until the next boundary, also when the new hours put it on the other side
+# of one. "add" makes one, and it is on; "set" changes one, and makes a preset that
+# isn't there yet, switched off. --from alone moves the end along, as a later start
+# is no wish for a longer one; only a night keeps its end. A first morning begins
+# where the night ends.
+time_put() {   # time_put <add|set> <id, or the name of a new one> [options]
+  local verb=$1 who=${2:-} json='' off='' k opts='{}' usage="${2:-} set"
+  if [[ $verb == add ]]; then usage='add <morning|midday|afternoon|twilight|night|a name>'; fi
+  usage="usage: pc-lights schedule $usage [--theme <theme>] [--from <HH:MM>] [--to <HH:MM>] [--wake on|off] [--name <name>] [--icon <icon>]$([[ $verb != add ]] || echo ' [--off]') [--json]"
+  [[ -n $who && $who != -* ]] || die "$usage"
+  shift 2
+  while (( $# )); do
+    k=$1
+    case $k in
+      --json) json=1; shift; continue ;;
+      --off) [[ $verb == add ]] || die "$usage"; off=1; shift; continue ;;
+      --theme | --from | --to | --wake | --name | --icon) (( $# > 1 )) || die "$k needs a value" ;;
+      *) die "$usage" ;;
+    esac
+    case $k in
+      --theme) [[ -z $2 ]] || theme_exists "$2" || die "theme '$2' not found in $THEME_DIR" ;;
+      --from | --to) [[ -z $2 || $2 =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || die "'$2' is not a time: write it as HH:MM, such as 07:00" ;;
+      --wake) [[ $2 =~ ^(on|off|)$ ]] || die "--wake is on (lights that are off come on for it) or off" ;;
+      --name) [[ -n $2 ]] || die "a time of the day needs a name" ;;
+    esac
+    [[ -z $2 ]] || opts=$(jq -c --arg k "${k#--}" --arg v "$2" '.[$k] = $v' <<<"$opts")
+    shift 2
+  done
+  [[ $verb == add || $opts != '{}' ]] || die "nothing to set: give --theme, --from, --to, --wake, --name or --icon"
+  # shellcheck disable=SC2016 # jq, not shell
+  sched_change --arg verb "$verb" --arg who "$who" --argjson o "$opts" --arg off "$off" --argjson most "$SCHED_MOST" '
+    def two: tostring | if length < 2 then "0" + . else . end;
+    def hhmm: (. + 1440) % 1440 | "\(. / 60 | floor | two):\(. % 60 | two)";
+    def refuse($m): {error: $m};
+    def neat: gsub("[[:space:][:cntrl:]]+"; " ") | sub("^ "; "") | sub(" $"; "");
+    ($c | times) as $ts | ($who | neat) as $name
+    | first(presets[] | select(.id == ($name | ascii_downcase))) // null | . as $p
+    | (if $verb == "set" then $who elif $p then $p.id else
+         ($name | ascii_downcase | gsub("[^a-z0-9]+"; "-") | .[:24] | gsub("^-|-$"; "") | if . == "" then "time" else . end) as $s
+         | first($s, (range(2; 99) | "\($s)-\(.)")
+             | select(IN($ts[].id, presets[].id, "day", "status", "on", "off", "set", "add", "remove", "tick") | not)) end) as $id
+    | (first($ts[] | select(.id == $id)) // null) as $old
+    | ($old // $p // {id: $id, name: $name, icon: "clock", start: "20:00", end: "22:00", wake: false}) as $was
+    | (if $old == null and $id == "morning" then first($ts[] | select(.id == "night") | .end) // $was.start else $was.start end) as $start
+    | (if $old == null and $id == "morning" then 120 else (($was.end | time_mins) - ($was.start | time_mins) + 1440) % 1440 end) as $long
+    | ($o.from // $start) as $from
+    | {id: $id, name: ($o.name // $was.name | neat), icon: ($o.icon // $was.icon), theme: ($o.theme // $old.theme),
+       start: $from, end: ($o.to // (if $o.from and $old and $id == "night" or $o.from == null and $old then $was.end else $from | time_mins + $long | hhmm end)),
+       enabled: (if $old then $old.enabled else $verb == "add" and $off == "" end), wake: (if $o.wake then $o.wake == "on" else $was.wake end)} as $new
+    | if $verb == "add" and $old then refuse("there is a \($old.name) already: pc-lights schedule \($id) set changes it")
+      elif $old == null and ($ts | length) >= $most then refuse("\($most) times of the day is the most; remove one first, such as: pc-lights schedule \($ts[-1].id) remove")
+      elif $new.theme == null then refuse("which theme for the \($id)? Give --theme <theme>")
+      elif $new.name == "" or ($new.name | length) > 24 then refuse("a name has 1 to 24 characters")
+      elif any($ts[]; .id != $id and (.name | ascii_downcase) == ($new.name | ascii_downcase)) then refuse("there is a \($new.name) already; choose another name")
+      elif $new.icon | IN(time_icons[]) | not then refuse("no such icon: choose one of \(time_icons | join(", "))")
+      elif $new.start == $new.end then refuse("\($new.name) can'\''t start and end at the same time")
+      else ($c | times_put(if $old then $ts | map(if .id == $id then $new else . end) else $ts + [$new] end)) + {changed: $id} end'
+  sched_answer "$json"
+}
+# What sched_change made is put down, or its reason is told.
+sched_answer() {   # sched_answer <json?>
+  local err id
+  err=$(jq -r '.error // empty' "$TMP/sched.json")
+  [[ -z $err ]] || die "$err"
+  id=$(jq -r '.changed' "$TMP/sched.json")
+  jq 'del(.changed)' "$TMP/sched.json" >"$TMP/sched2.json" && mv "$TMP/sched2.json" "$TMP/sched.json"
+  sched_keep
+  # shellcheck disable=SC2016 # jq, not shell
+  if [[ -n $1 ]]; then jq -c --arg id "$id" "$TIMES_JQ"'{v: 1} + first(times[] | select(.id == $id))' "$SCHED"; else schedule_status; fi
+}
+
+# The night, as it was set before there were others: same words, same answer.
 schedule_set() {   # schedule_set [--night <theme>] [--from <HH:MM>] [--to <HH:MM>] [--json]
-  local night='' from='' to='' json='' k
+  local json='' args=() k theme=
   while (( $# )); do
     k=$1
     case $k in
@@ -406,107 +512,73 @@ schedule_set() {   # schedule_set [--night <theme>] [--from <HH:MM>] [--to <HH:M
       --night | --from | --to) (( $# > 1 )) || die "$k needs a value" ;;
       *) die "usage: pc-lights schedule set [--night <theme>] [--from <HH:MM>] [--to <HH:MM>] [--json]" ;;
     esac
-    case $k in --night) night=$2 ;; --from) from=$2 ;; --to) to=$2 ;; esac
+    if [[ -n $2 ]]; then args+=("${k/#--night/--theme}" "$2"); if [[ $k == --night ]]; then theme=1; fi; fi
     shift 2
   done
-  [[ -n $night$from$to ]] || die "nothing to set: give --night, --from or --to"
-  for k in "$from" "$to"; do [[ -z $k ]] || sched_time "$k"; done
-  [[ -z $night ]] || theme_exists "$night" || die "theme '$night' not found in $THEME_DIR"
-  # shellcheck disable=SC2016 # jq, not shell
-  sched_change --arg n "$night" --arg f "$from" --arg t "$to" '
-    {enabled: false, night_start: "23:00", night_end: "07:00"} + $c
-    + (if $n == "" then {} else {night_theme: $n} end) + (if $f == "" then {} else {night_start: $f} end) + (if $t == "" then {} else {night_end: $t} end)'
-  jq -e '.night_theme // "" | . != ""' "$TMP/sched.json" >/dev/null || die "which theme at night? Give --night <theme>"
-  jq -e '.night_start != .night_end' "$TMP/sched.json" >/dev/null || die "the night can't start and end at the same time"
-  sched_keep
-  if [[ -n $json ]]; then jq -c '{v: 1, enabled, night_theme, night_start, night_end}' "$SCHED"; else schedule_status; fi
+  (( ${#args[@]} )) || die "nothing to set: give --night, --from or --to"
+  [[ -n $theme ]] || has_time night || die "which theme at night? Give --night <theme>"
+  time_put set night "${args[@]}" --json >"$TMP/night.json"
+  if [[ -n $json ]]; then jq -c '{v: 1, enabled, night_theme: .theme, night_start: .start, night_end: .end}' "$TMP/night.json"; else schedule_status; fi
 }
 
-# The morning theme, its hours, and whether lights that are off come on for it.
-# Like the night's: the file only, and a first one starts switched off. It begins
-# where the night ends and lasts two hours when nobody says. --from alone moves
-# the end along: a later start is no wish for a morning of 23 hours.
-morning_set() {   # morning_set [--theme <theme>] [--from <HH:MM>] [--to <HH:MM>] [--wake on|off] [--json]
-  local theme='' from='' to='' wake='' json='' k
+# The day theme, which has every hour that is nobody else's. Like time_put this
+# writes it down and leaves the case alone: "pick" is what puts a theme on.
+day_put() {   # day_put --theme <theme> [--json]
+  local json='' theme='' usage="usage: pc-lights schedule day set --theme <theme> [--json]"
   while (( $# )); do
-    k=$1
-    case $k in
-      --json) json=1; shift; continue ;;
-      --theme | --from | --to | --wake) (( $# > 1 )) || die "$k needs a value" ;;
-      *) die "usage: pc-lights schedule morning set [--theme <theme>] [--from <HH:MM>] [--to <HH:MM>] [--wake on|off] [--json]" ;;
+    case $1 in
+      --json) json=1; shift ;;
+      --theme) (( $# > 1 )) || die "--theme needs a value"; theme=$2; shift 2 ;;
+      *) die "$usage" ;;
     esac
-    case $k in --theme) theme=$2 ;; --from) from=$2 ;; --to) to=$2 ;; --wake) wake=$2 ;; esac
-    shift 2
   done
-  [[ -n $theme$from$to$wake ]] || die "nothing to set: give --theme, --from, --to or --wake"
-  for k in "$from" "$to"; do [[ -z $k ]] || sched_time "$k" 07:00; done
-  [[ $wake =~ ^(on|off|)$ ]] || die "--wake is on (lights that are off come on for the morning) or off"
-  [[ -z $theme ]] || theme_exists "$theme" || die "theme '$theme' not found in $THEME_DIR"
-  # shellcheck disable=SC2016 # jq, not shell
-  sched_change --arg n "$theme" --arg f "$from" --arg t "$to" --arg w "$wake" '
-    def mins: split(":") | (.[0] | tonumber) * 60 + (.[1] | tonumber);
-    def two: tostring | if length < 2 then "0" + . else . end;
-    def hhmm: (. + 1440) % 1440 | "\(. / 60 | floor | two):\(. % 60 | two)";
-    def after($a; $b): (($b | mins) - ($a | mins) + 1440) % 1440;
-    ($c.morning_start // (if $c.night_theme then $c.night_end else null end) // "07:00") as $was
-    | (if $c.morning_start and $c.morning_end then after($c.morning_start; $c.morning_end) else 120 end) as $long
-    | (if $f == "" then $was else $f end) as $from
-    | $c + {morning_enabled: ($c.morning_enabled == true), morning_start: $from,
-        morning_end: (if $t != "" then $t elif $f == "" and $c.morning_end then $c.morning_end else ($from | mins + $long | hhmm) end),
-        morning_wake: (if $w == "" then $c.morning_wake != false else $w == "on" end)}
-    + (if $n == "" then {} else {morning_theme: $n} end)'
-  jq -e '.morning_theme // "" | . != ""' "$TMP/sched.json" >/dev/null || die "which theme in the morning? Give --theme <theme>"
-  jq -e '.morning_start != .morning_end' "$TMP/sched.json" >/dev/null || die "the morning can't start and end at the same time"
-  jq -e 'def mins: split(":") | (.[0] | tonumber) * 60 + (.[1] | tonumber);
-    ((.morning_end | mins) - (.morning_start | mins) + 1440) % 1440 <= 720' "$TMP/sched.json" >/dev/null ||
-    die "a morning from $(jq -r '"\(.morning_start) to \(.morning_end)"' "$TMP/sched.json") is longer than 12 hours; the day theme is for the rest of the day"
-  sched_keep
-  if [[ -n $json ]]; then jq -c "$MORNING_JQ"'{v: 1} + morning' "$SCHED"; else schedule_status; fi
+  [[ -n $theme ]] || die "$usage"
+  theme_exists "$theme" || die "theme '$theme' not found in $THEME_DIR"
+  exec 8>"$LOCK"; flock -w 2 8 || { echo busy >&2; exit 75; }
+  LOCK_HELD=1
+  put_text "$DAY_SCHEME" "$theme"
+  if [[ -n $json ]]; then jq -nc --arg t "$theme" '{v: 1, id: "day", theme: $t}'; else echo "day theme: $theme"; fi
 }
-# The morning in schedule.json as the JSON answers give it; null when there is none.
-# shellcheck disable=SC2016 # jq, not shell
-MORNING_JQ='def morning: if (.morning_theme | type) != "string" then null else
-  {enabled: (.morning_enabled == true), theme: .morning_theme, start: .morning_start, end: .morning_end, wake: (.morning_wake != false)} end;'
 
-# sched_read: whose hours these are, into SP_KIND (night, morning or day), and
+# One less. What the case shows stays until the next boundary, as when it is
+# switched off. The answer has all of it, so that it can be put back.
+time_remove() {   # time_remove <id> [--json]
+  local id=$1 json=''
+  if [[ ${2:-} == --json ]]; then json=1; shift; fi
+  (( $# == 1 )) || die "usage: pc-lights schedule $id remove [--json]"
+  has_time "$id" || die "$(sched_missing "$id")"
+  time_of "$id" . >"$TMP/gone.json"
+  # shellcheck disable=SC2016 # jq, not shell
+  sched_change --arg id "$id" '$c | times_put(times | map(select(.id != $id)))'
+  sched_keep
+  if [[ -n $json ]]; then jq -c '{v: 1, removed: .}' "$TMP/gone.json"; else schedule_status; fi
+}
+
+# sched_read: whose hours these are, into SP_KIND (the id of a time, or day), and
 # when they began and end, into SP_LAST and SP_NEXT (epoch; 0: there are none).
-# A morning that begins before the night is over ends it, so that nothing goes
-# back to the night after a good morning. With both switched off it tells the
-# night's hours all the same; the callers ask sched_enabled first.
+# Where two overlap, the one that began last has the hour, and of two that begin
+# together the shorter one; the other goes on after it. Only the night doesn't: a
+# morning that begins before it is over ends it, so that nothing goes back to the
+# night after a good morning. With all of them switched off it tells the night's
+# hours all the same; the callers ask sched_enabled first.
 SP_KIND=day SP_LAST=0 SP_NEXT=0
-sched_in() {   # sched_in <minute of the day> <from> <to>
-  if (( $2 < $3 )); then (( $1 >= $2 && $1 < $3 )); else (( $2 != $3 && ($1 >= $2 || $1 < $3) )); fi
-}
-sched_kind() {   # sched_kind <minute of the day>, with the hours of sched_read: into REPLY
-  if sched_in "$1" "$ms" "$me"; then REPLY=morning
-  elif sched_in "$1" "$ns" "$ne"; then REPLY=night
-  else REPLY=day; fi
-}
 sched_read() {
-  local ns=0 ne=0 ms=0 me=0 mins=() i k d at now=$EPOCHSECONDS ask=() kinds=() epochs=()
+  local h m kind d at i now=$EPOCHSECONDS ask=() kinds=() epochs=()
   SP_KIND=day SP_LAST=0 SP_NEXT=0
-  # The hours that count, in minutes of the day; -1: not a time.
-  read -ra mins < <(jq -r '
-    def mins: (try capture("^(?<h>[0-9]{1,2}):(?<m>[0-9]{2})$") catch null) // null
-      | if . == null then -1 else (.h | tonumber) * 60 + (.m | tonumber) | if . < 1440 then . else -1 end end;
-    (.morning_enabled == true and (.morning_theme | type) == "string") as $morning
-    | (if .enabled == true or ($morning | not) then [(.night_start // "00:00"), (.night_end // "07:00")] else ["-", "-"] end)
-      + (if $morning then [(.morning_start // "07:00"), (.morning_end // "09:00")] else ["-", "-"] end)
-    | map(tostring | mins) | map(tostring) | join(" ")' "$SCHED" 2>/dev/null) || true
-  (( ${#mins[@]} == 4 )) || return 0
-  if (( mins[0] >= 0 && mins[1] >= 0 )); then ns=${mins[0]} ne=${mins[1]}; fi
-  if (( mins[2] >= 0 && mins[3] >= 0 )); then ms=${mins[2]} me=${mins[3]}; fi
-  if (( ms != me )) && sched_in "$ms" "$ns" "$ne"; then ne=$ms; fi
   # A time is a boundary when it is someone else's a minute earlier.
-  for at in "$ns" "$ne" "$ms" "$me"; do
-    sched_kind $(( (at + 1439) % 1440 )); k=$REPLY
-    sched_kind "$at"
-    [[ $REPLY != "$k" ]] || continue
+  # shellcheck disable=SC2016 # jq, not shell
+  while read -r h m kind; do
     for d in yesterday today tomorrow; do
-      printf -v d '%s %02d:%02d' "$d" $((at / 60)) $((at % 60))
-      ask+=("$d") kinds+=("$REPLY")
+      printf -v d '%s %02d:%02d' "$d" "$h" "$m"
+      ask+=("$d") kinds+=("$kind")
     done
-  done
+  done < <(sched 'times | (if any(.[]; .enabled) then map(select(.enabled)) else map(select(.id == "night")) end)
+    | map({id, s: (.start | time_mins), e: (.end | time_mins)} | select(.s >= 0 and .e >= 0 and .s != .e) | .long = (.e - .s + 1440) % 1440)
+    | (map(select(.id == "morning")) | first) as $m
+    | map(if .id == "night" and $m and ($m.s - .s + 1440) % 1440 < .long then .e = $m.s | .long = (.e - .s + 1440) % 1440 else . end | select(.long > 0))
+    | . as $on
+    | def whose($t): [$on[] | {id, long, ago: (($t - .s + 1440) % 1440)} | select(.ago < .long)] | if . == [] then "day" else min_by([.ago, .long]).id end;
+      [$on[] | .s, .e] | unique[] | whose(.) as $k | select(whose((. + 1439) % 1440) != $k) | "\(. / 60 | floor) \(. % 60) \($k)"' || true)
   (( ${#ask[@]} )) || return 0
   mapfile -t epochs < <(printf '%s\n' "${ask[@]}" | date -f - +%s 2>/dev/null || true)
   # A time in the hour that the clocks skip has no answer: it is an hour later
@@ -526,13 +598,13 @@ sched_read() {
     elif (( SP_NEXT == 0 || at < SP_NEXT )); then SP_NEXT=$at; fi
   done
 }
-# Print "<ISO time of the last boundary> night|morning|day" for now.
+# Print "<ISO time of the last boundary> <id of a time|day>" for now.
 last_boundary() {
   sched_read
   if (( SP_LAST == 0 )); then echo "never day"; else printf '%(%FT%H:%M)T %s\n' "$SP_LAST" "$SP_KIND"; fi
 }
-# The hours of the night or morning theme: what the case has then is the
-# schedule's, and a theme from elsewhere waits for the day. HOURS says whose.
+# The hours of one of the times: what the case has then is the schedule's, and a
+# theme from elsewhere waits for the day. HOURS says whose.
 HOURS=day
 in_hours() {
   HOURS=day
@@ -540,8 +612,9 @@ in_hours() {
   sched_read; HOURS=$SP_KIND
   [[ $HOURS != day ]]
 }
-is_night() { in_hours && [[ $HOURS == night ]]; }
-hours_theme() { sched ".${HOURS}_theme"; }                       # after in_hours
+hours_theme() { time_of "$HOURS" .theme; }                       # after in_hours
+hours_name() { time_of "$HOURS" .name; }
+hours_state() { case $HOURS in night | morning) echo "$HOURS" ;; *) echo time ;; esac; }   # as the JSON answers say it
 hours_end() { printf '%(%H:%M)T' "$SP_NEXT"; }
 day_scheme() {
   local d; d=$(cat "$DAY_SCHEME" 2>/dev/null || true)
@@ -550,7 +623,7 @@ day_scheme() {
 mark_boundary() { sched_enabled && put_text "$BOUNDARY" "$(last_boundary)" || true; }
 
 # Remember a theme the user chose as their day theme. Picking the night theme
-# during the night is a night choice, not a new day theme; the same in the morning.
+# during the night is a night choice, not a new day theme; the same at any other time.
 set_day_scheme() {
   local name=$1
   if in_hours && [[ $name == "$(hours_theme)" ]]; then return 0; fi
@@ -685,13 +758,11 @@ schedule_tick() {
   # A theme preview is running: leave the boundary unhandled and try again
   # next minute (bounded: an abandoned preview ends by heartbeat or idle).
   if preview_live; then log "schedule: deferred while a theme preview runs"; return 0; fi
-  case $b in
-    *" night") want=$(sched '.night_theme') ;;
-    *" morning")
-      want=$(sched '.morning_theme')
-      if [[ $(lights_state) == off && $(sched '.morning_wake != false') == true ]]; then wake=1; fi ;;
-    *) want=$(day_scheme) ;;
-  esac
+  if [[ ${b##* } == day ]]; then want=$(day_scheme)
+  else
+    want=$(time_of "${b##* }" .theme)
+    if [[ $(lights_state) == off && $(time_of "${b##* }" .wake) == true ]]; then wake=1; fi
+  fi
   if ! theme_exists "$want"; then
     log "schedule: theme '$want' does not exist; staying on $(active_name)"
     put_text "$BOUNDARY" "$b"; return 0
@@ -707,34 +778,40 @@ schedule_tick() {
   log "schedule: boundary $b -> $want"
   claim_run schedule-tick "" "$want"
   switch_to "$want"
-  # Good morning. Screens that went dark with the lights come back with them;
+  # Good morning, mostly. Screens that went dark with the lights come back with them;
   # ones that are off while the lights are on were switched off for a reason.
   if [[ -n $wake ]]; then
-    log "schedule: the lights were off; they come on for the morning"
+    log "schedule: the lights were off; they come on for the ${b##* }"
     if [[ $(screens_state) == off ]]; then power_to on all; else power_to on lights; fi
   fi
 }
 
 schedule_status() {
   if [[ ! -f $SCHED ]]; then echo "schedule: not configured ($SCHED)"; return; fi
-  sched '(if .night_theme or (.morning_theme | not) then "schedule: \(if .enabled then "enabled" else "disabled" end), night \(.night_start)-\(.night_end) -> \(.night_theme)" else empty end),
-    (if .morning_theme then "morning: \(if .morning_enabled then "enabled" else "disabled" end), \(.morning_start)-\(.morning_end) -> \(.morning_theme)\(if .morning_wake != false then ", and turns the lights on" else "" end)" else empty end)'
+  # shellcheck disable=SC2016 # jq, not shell
+  sched 'if times == [] then "schedule: no times of the day; the day theme has all of it" else empty end, (times[]
+    | (if .id == "night" then "schedule" else .id end) as $who | (if .enabled then "enabled" else "disabled" end) as $on
+    | (if (.name | ascii_downcase) == .id then "" else " \"\(.name)\"" end) as $name
+    | "\($who)\(if .id == "night" then "" else $name end): \($on), \(if .id == "night" then "night\($name) " else "" end)\(.start)-\(.end) -> \(.theme)\(if .wake then ", and turns the lights on" else "" end)")'
   sched_read
   echo "now: $SP_KIND (last boundary $(last_boundary | awk '{print $1}'), handled: $(cat "$BOUNDARY" 2>/dev/null || echo none))"
   if (( SP_NEXT )); then printf 'next boundary: %(%F %H:%M)T\n' "$SP_NEXT"; fi
   echo "day theme: $(day_scheme); active: $(active_name); lights: $(lights_state)"
   echo "timer: $(systemctl --user is-active pc-lights-schedule.timer 2>/dev/null || true)"
 }
-# schedule on|off, for the night, and schedule morning on|off. Turning one on
-# in the middle of its hours takes effect at the next boundary, not now.
-schedule_switch() {   # schedule_switch <enabled|morning_enabled> <on|off>
-  jq --arg k "$1" --argjson e "$([[ $2 == on ]] && echo true || echo false)" '.[$k] = $e' "$SCHED" >"$TMP/sched.json"
-  [[ -s $TMP/sched.json ]] && cp "$TMP/sched.json" "$SCHED"
-  mark_boundary
+# schedule <id> on|off, and schedule on|off for the night. Turning one on in the
+# middle of its hours takes effect at the next boundary, not now.
+schedule_switch() {   # schedule_switch <id> <on|off>; the lock must be held
+  # shellcheck disable=SC2016 # jq, not shell
+  jq --arg id "$1" --argjson e "$([[ $2 == on ]] && echo true || echo false)" \
+    "$TIMES_JQ"'times_put(times | map(if .id == $id then .enabled = $e else . end))' "$SCHED" >"$TMP/sched.json"
+  sched_keep
   schedule_status
 }
-has_night() { [[ -f $SCHED ]] && [[ $(sched '.night_theme != null or .morning_theme == null') != false ]]; }
-has_morning() { [[ $(sched '.morning_theme | type') == string ]]; }
+# The run that a switch is told as: the night's and the morning's have names from
+# before there were others.
+time_op() { case $1 in night) echo schedule-set ;; morning) echo morning-set ;; *) echo time-set ;; esac; }
+time_target() { case $1 in night | morning) echo "$2" ;; *) echo "$1 $2" ;; esac; }   # time_target <id> <on|off>
 
 # ---- clip rotation --------------------------------------------------------
 # A theme screen with "clips" (files or folders, relative to the theme) and
@@ -869,7 +946,7 @@ detach_fail() {
 
 detach() {
   local op=${1:-} name= tgt= jop= err a ns unit pf prev_req= extra=()
-  local usage="usage: pc-lights --detach pick <theme> | undo | on|off [lights|screens|all] | schedule [morning] on|off | clips next --nowait | previews [--force] [theme...] | detect [--probe|--no-openrgb]"
+  local usage="usage: pc-lights --detach pick <theme> | undo | on|off [lights|screens|all] | schedule [<time>] on|off | clips next --nowait | previews [--force] [theme...] | detect [--probe|--no-openrgb]"
   case $op in
     pick)
       (( $# == 2 )) || detach_fail 2 "$usage"
@@ -897,15 +974,11 @@ detach() {
       [[ $tgt =~ ^(lights|screens|all)$ ]] || detach_fail 2 "target must be lights, screens or all"
       ;;
     schedule)
-      if [[ ${2:-} == morning ]]; then
-        [[ $# == 3 && $3 =~ ^(on|off)$ ]] || detach_fail 2 "$usage"
-        has_morning || detach_fail 2 "$(morning_missing)"
-        tgt=$3 jop=morning-set
-      else
-        [[ $# == 2 && $2 =~ ^(on|off)$ ]] || detach_fail 2 "$usage"
-        has_night || detach_fail 2 "$(sched_missing)"
-        tgt=$2 jop=schedule-set
-      fi
+      # schedule on|off is the night's.
+      a=night; if (( $# == 3 )); then a=$2; fi
+      [[ $# =~ ^[23]$ && ${*: -1} =~ ^(on|off)$ && $a =~ ^[a-z0-9][a-z0-9-]*$ ]] || detach_fail 2 "$usage"
+      has_time "$a" || detach_fail 2 "$(sched_missing "$a")"
+      jop=$(time_op "$a") tgt=$(time_target "$a" "${*: -1}")
       ;;
     clips)
       [[ $# == 3 && $2 == next && $3 == --nowait ]] || detach_fail 2 "$usage"
@@ -1064,33 +1137,47 @@ case $cmd in
     case ${2:-status} in
       status) schedule_status ;;
       on | off)
-        has_night || die "$(sched_missing)"
+        has_time night || die "$(sched_missing night)"
         take_lock
         claim_run schedule-set "$2"
-        schedule_switch enabled "$2"
+        schedule_switch night "$2"
         ;;
       set) shift 2; schedule_set "$@" ;;
-      morning)
+      add) shift 2; time_put add "$@" ;;
+      tick) take_lock; schedule_tick ;;
+      day)
         case ${3:-status} in
-          status) if has_morning; then schedule_status; else morning_missing; fi ;;
-          on | off)
-            has_morning || die "$(morning_missing)"
-            take_lock
-            claim_run morning-set "$3"
-            schedule_switch morning_enabled "$3"
-            ;;
-          set) shift 3; morning_set "$@" ;;
-          *) die "usage: pc-lights schedule morning [status|on|off|set [--theme <theme>] [--from <HH:MM>] [--to <HH:MM>] [--wake on|off]]" ;;
+          status) echo "day theme: $(day_scheme)" ;;
+          set) shift 3; day_put "$@" ;;
+          *) die "usage: pc-lights schedule day [status|set --theme <theme> [--json]]" ;;
         esac
         ;;
-      tick) take_lock; schedule_tick ;;
-      *) die "usage: pc-lights schedule [status|on|off|set [--night <theme>] [--from <HH:MM>] [--to <HH:MM>]|morning ...|tick]" ;;
+      *)
+        # One time of the day: morning, twilight, "Game night", ...
+        set -- "$1" "$(time_named "$2")" "${@:3}"
+        if [[ ! $2 =~ ^(morning|midday|afternoon|twilight|night)$ ]] && ! { [[ $2 =~ ^[a-z0-9][a-z0-9-]*$ ]] && has_time "$2"; }; then
+          sched_missing "$2" >&2
+          die "usage: pc-lights schedule [status|on|off|set ...|add <morning|midday|afternoon|twilight|night|a name> ...|<time> [status|on|off|set ...|remove]|day [status|set --theme <theme>]|tick]"
+        fi
+        case ${3:-status} in
+          set) who=$2; shift 3; time_put set "$who" "$@" ;;
+          status) if has_time "$2"; then schedule_status; else sched_missing "$2"; fi ;;
+          on | off)
+            has_time "$2" || die "$(sched_missing "$2")"
+            take_lock
+            claim_run "$(time_op "$2")" "$(time_target "$2" "$3")"
+            schedule_switch "$2" "$3"
+            ;;
+          remove) who=$2; shift 3; time_remove "$who" "$@" ;;
+          *) die "usage: pc-lights schedule $2 [status|on|off|remove|set [--theme <theme>] [--from <HH:MM>] [--to <HH:MM>] [--wake on|off] [--name <name>] [--icon <icon>]]" ;;
+        esac
+        ;;
     esac
     ;;
   omarchy) shift; omarchy_cmd "$@" ;;
   switch)
-    # Debounced apply started by "omarchy"; the hours of the night or morning
-    # theme may have begun since it was queued.
+    # Debounced apply started by "omarchy"; the night's hours, or another time's,
+    # may have begun since it was queued.
     [[ -n ${2:-} ]] || die "usage: pc-lights switch <theme>"
     take_lock
     # flock doesn't wake waiters in order: a switch that fired before a newer
@@ -1194,5 +1281,5 @@ case $cmd in
       editor_cmd "$@"
     fi
     ;;
-  *) die "usage: pc-lights on|off|toggle [lights|screens|all] | scheme [name] | pick <name> | undo | render [name] | schedule [status|on|off|set|morning ...|tick] | clips [status|on|off|pause|resume|next [--nowait]] | omarchy [status|list|map|unmap|pair|build|scene|brief|bundle|unbundle|design] ... | status [--json] | themes --json | previews [--force] [name...] | detect | profile | sensors --json | explain <theme> | effects [--json] | migrate | install | update | uninstall | app [--url|--stop] | notices [--json|on|off|coolant <30-60>|off] | theme <verb> ... | media <verb> ... | desktop ... | ram-drift [status|run] | --detach <cmd...>" ;;
+  *) die "usage: pc-lights on|off|toggle [lights|screens|all] | scheme [name] | pick <name> | undo | render [name] | schedule [status|on|off|set|add <name>|<time> ...|tick] | clips [status|on|off|pause|resume|next [--nowait]] | omarchy [status|list|map|unmap|pair|build|scene|brief|bundle|unbundle|design] ... | status [--json] | themes --json | previews [--force] [name...] | detect | profile | sensors --json | explain <theme> | effects [--json] | migrate | install | update | uninstall | app [--url|--stop] | notices [--json|on|off|coolant <30-60>|off] | theme <verb> ... | media <verb> ... | desktop ... | ram-drift [status|run] | --detach <cmd...>" ;;
 esac

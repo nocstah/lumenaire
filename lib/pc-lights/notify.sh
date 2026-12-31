@@ -83,6 +83,7 @@ notices_run() {   # notices_run <exit code>
     on:* | off:*) what="The ${RUN_TARGET:-lights} didn't turn $RUN_OP" ;;
     schedule-set:*) what="The night theme didn't turn $RUN_TARGET" ;;
     morning-set:*) what="The morning theme didn't turn $RUN_TARGET" ;;
+    time-set:*) what="$(notices_name "${RUN_TARGET% *}") didn't turn ${RUN_TARGET##* }" ;;
     clips-next:*) what="The next video didn't come on" ;;
     apply-openrgb:*) what="Some lights didn't come on" ;;
     detect:*) what="Looking for your lights didn't finish" ;;

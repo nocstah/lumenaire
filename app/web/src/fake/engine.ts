@@ -14,7 +14,7 @@ const bad = (code: number, why: string, more: Json = {}): Answer => ({ code, out
 export class FakeEngine implements Link {
   ran: string[][] = []
   asked_: AskBody[] = []
-  status: Json = { ...read('normal').status, v_minor: 10, notices: { enabled: true, coolant: 45 }, drafts: [], profile: read('profile.example-desktop') }
+  status: Json = { ...read('normal').status, v_minor: 11, notices: { enabled: true, coolant: 45 }, drafts: [], profile: read('profile.example-desktop') }
   themes: Json[] = read('themes')
   drafts: Record<string, Json> = {}
   /** What was saved, for when it is opened again. */
@@ -25,6 +25,12 @@ export class FakeEngine implements Link {
   send: (m: Message) => void = () => {}
   private sample = read('editor.sakura')
 
+  /** The last change that was asked for is on the case, as the engine tells it. */
+  arrive(theme: string, op = 'pick', more: Json = {}) {
+    const sc = this.status.schedule, held = sc?.times?.find((t: Json) => t.id === sc.period)?.theme
+    this.status = { ...this.status, theme, ...more, ...(sc && { schedule: { ...sc, theme: held ?? null, override: !!held && held !== theme } }),
+      last_run: { op, target: null, theme, rc: 0, unit: op === 'pick' ? 'pc-lights-ui-test' : `pc-lights-${op}`, started: Date.now() / 1000 - 2, ended: Date.now() / 1000 } }
+  }
   /** The commands that change something, in the order they came. */
   get changes() { return this.ran.filter((a) => !['status', 'themes', 'effects'].includes(a[0]) && !(a[0] === 'theme' && ['show', 'screens', 'edit'].includes(a[1])) && !(a[0] === 'theme' && a[1] === 'vary' && a.length < 5) && a[0] !== 'media').map((a) => a.filter((x) => x !== '--json').join(' ')) }
   draft(name: string, mode = 'edit', theme: Json = this.sample.theme): Json {
@@ -49,6 +55,7 @@ export class FakeEngine implements Link {
     if (cmd === 'themes') return good(this.themes)
     if (cmd === 'notices') { const n = this.status.notices; this.status = { ...this.status, notices: verb === 'coolant' ? { ...n, coolant: name === 'off' ? null : Number(name) } : { ...n, enabled: verb === 'on' } }; return good({}) }
     if (cmd === '--detach') return good({ queued: true, unit: 'pc-lights-ui-test' })
+    if (cmd === 'schedule') return this.schedule(args)
     if (cmd !== 'theme') return good({})
     const d = this.drafts[name], at = (k: string) => { const i = args.indexOf(k); return i < 0 ? '' : args[i + 1] }
     if (verb === 'edit' && !d && !this.themes.some((t) => t.name === name)) return bad(2, `there is no theme ${name}`, { code: 'not-found' })
@@ -85,6 +92,18 @@ export class FakeEngine implements Link {
       return good({ saved: as, apply: { queued: args.includes('--apply') } })
     }
     return good({})
+  }
+  /** Its times of the day, as `schedule add` and `schedule <time> set|remove` answer and leave them. */
+  private schedule([, a, b, ...more]: string[]): Answer {
+    if (a === 'day') { this.status = { ...this.status, day_theme: more[0] }; return good({ v: 1, id: 'day', theme: more[0] }) }
+    const add = a === 'add', what = add ? b : a, id = what.toLowerCase().replace(/[^a-z0-9]+/g, '-'), sc = this.status.schedule ?? {}, times: Json[] = sc.times ?? [], is = times.find((t) => t.id === id)
+    const at = (k: string, or: unknown) => { const i = more.indexOf(k); return i < 0 ? or : more[i + 1] }, put = (t: Json[]) => { this.status = { ...this.status, schedule: { ...sc, times: t } } }
+    if (!add && !is) return bad(1, `there is no time of the day "${a}"`)
+    if (b === 'remove') { put(times.filter((t) => t !== is)); return good({ v: 1, removed: is }) }
+    const own = !['morning', 'midday', 'afternoon', 'twilight', 'night'].includes(id), t = is ?? { id, name: own ? what : what[0].toUpperCase() + what.slice(1), icon: own ? 'clock' : id, theme: '', start: '20:00', end: '22:00', enabled: !more.includes('--off'), wake: id === 'morning' }
+    const next = { ...t, theme: at('--theme', t.theme), start: at('--from', t.start), end: at('--to', t.end), name: at('--name', t.name), icon: at('--icon', t.icon), wake: at('--wake', t.wake ? 'on' : 'off') === 'on' }
+    put([...times.filter((x) => x !== is), next])
+    return good({ v: 1, ...next })
   }
   last(args: string[]) { this.ran.push(args) }
   private draftsChanged() { this.status = { ...this.status, drafts: Object.values(this.drafts).map((d) => ({ name: d.name, mode: d.mode, rev: d.rev })) } }

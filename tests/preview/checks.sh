@@ -230,10 +230,11 @@ preview_suite() {
     and .drafts == [{name: "calm", mode: "edit", from: null, rev: .drafts[0].rev, updated: .drafts[0].updated}]
     and (.drafts[0].rev | type == "number")' "$s"
   s=$(pcl themes --json 2>/dev/null)
+  # A v2 theme without another PC's screens can be edited in place (tests/editor has one that can't).
   jcheck "v1.2 themes: draft, editable, edit_block" '
     (.[] | select(.name == "calm") | (.draft | keys) == ["rev", "updated"] and .editable and .edit_block == null)
     and (.[] | select(.name == "other") | .draft == null and .editable and .edit_block == null)
-    and (.[] | select(.name == "oldstyle") | .draft == null and (.editable | not) and .edit_block == "v2")' "$s"
+    and (.[] | select(.name == "oldstyle") | .draft == null and .schema == 2 and .editable and .edit_block == null)' "$s"
   mv "$C/profile.json" "$C/profile.off"
   jcheck "v1.2 themes: no profile -> edit_block no-profile" 'all(.[]; .editable == false and .edit_block == "no-profile")' "$(pcl themes --json 2>/dev/null)"
   mv "$C/profile.off" "$C/profile.json"

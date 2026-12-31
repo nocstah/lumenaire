@@ -502,7 +502,7 @@ def ed_screens($T; $eff; $from; $P):
 
 # $D  the draft (§1.1), or a stand-in for the saved theme {mode: "saved", rev: 0, ...}
 # $S  {exists, sha256, theme}: the saved theme.json now
-# $refs {draft: bool, active, day, night, mapped_slugs, auto, problems: [messages], preview}
+# $refs {draft: bool, active, day, night, morning, times: [ids], mapped_slugs, auto, problems: [messages], preview}
 def editor_view($D; $S; $P; $M; $C; $modes; $refs):
   ($P // {}) as $P | ($D.theme | objects // {}) as $T | models($M) as $MM
   | (if ($modes | type) == "object" then $modes else {known: $modes} end) as $L
@@ -520,7 +520,7 @@ def editor_view($D; $S; $P; $M; $C; $modes; $refs):
      dirty: (if $refs.draft != true then false elif $edit then ($T != $S.theme) else true end),
      created: ($D.created // null), updated: ($D.updated // null),
      saved: {exists: ($S.exists == true), sha256: ($S.sha256 // null), active: ($refs.active == true),
-             day: ($refs.day == true), night: ($refs.night == true), auto: ($refs.auto == true),
+             day: ($refs.day == true), night: ($refs.night == true), morning: ($refs.morning == true), times: ($refs.times // []), auto: ($refs.auto == true),
              mapped_slugs: ($refs.mapped_slugs // [])},
      base_sha256: ($D.base_sha256 // null),
      conflict: ($refs.draft == true and $edit and ($S.sha256 // null) != ($D.base_sha256 // null)),

@@ -9,7 +9,7 @@ without its own tools, without the person's settings, plugins and memory, and
 in an empty folder. The tools are served to it over MCP by the app's server,
 under a key that is made for each run of it. They read the themes, and change
 a draft: nothing they do reaches the case. What would (saving, putting a theme
-on, the power switches, the night or morning theme, a pairing) is an offer: a button the
+on, the power switches, a theme for a time of the day, a pairing) is an offer: a button the
 person presses, which then does it the way the rest of the app does.
 
 What it is told leaves the PC, to the company behind the agent. So the tools
@@ -45,9 +45,9 @@ BRIEF = """You are the lighting designer inside Lumenaire, an app for the lights
 How to work
 - Do it, don't ask about it. For a wish ("a rainy night in Tokyo", "calmer, less red") open or make a theme, change it with your tools, look at the answer, and correct what it warns about. Ask only when you really can't tell what is meant.
 - Start with see_case. If a theme is open, change that one; the person can take back what you do to the lights, and throw the draft away. Otherwise start a new one with open_theme and a short evocative title.
-- You only ever change a draft. Saving, putting a theme on the case, switching lights or screens, the night theme, the morning theme and pairings are the person's to press: use offer, and don't wait for the answer. Never say you did one of those.
+- You only ever change a draft. Saving, putting a theme on the case, switching lights or screens, a theme for a time of the day and pairings are the person's to press: use offer, and don't wait for the answer. Never say you did one of those.
 - When a look is ready, offer to put it on.
-- Say only what your tools really did or what the button will really do. Nothing here switches lights off at a set time. For that wish, make a new theme called Lights Out, set_light "everything" to "dark", and offer it as the night theme with the hours; say that the screens stay on. A morning theme does turn lights on that are off.
+- Say only what your tools really did or what the button will really do. Nothing here switches lights off at a set time. For that wish, make a new theme called Lights Out, set_light "everything" to "dark", and offer it for the night with the hours; say that the screens stay on. A theme for a time of the day can turn lights on that are off.
 - Reply in one to three short plain sentences: what they will see, light by light where it matters. No lists, headings, colour codes, tool names or file names. Write in the person's language.
 
 Making a good look
@@ -79,11 +79,12 @@ TOOLS = [
     {'name': 'see_picture', 'description': 'Look at one of the pictures find_pictures gave.', 'inputSchema': {'type': 'object', 'properties': {'id': S}, 'required': ['id'], 'additionalProperties': False}},
     {'name': 'show_picture', 'description': 'Puts a picture or video on a screen in the draft, cut to its size. id is from find_pictures, or "none" to leave the screen as it is.',
      'inputSchema': {'type': 'object', 'properties': {'screen': S, 'id': S}, 'required': ['screen', 'id'], 'additionalProperties': False}},
-    {'name': 'offer', 'description': 'Gives the person a button for something only they may do. put_on: save the open draft (or take the saved theme named) and put it on the case. save: only save it. show_live: show the draft on the case without saving. lights/screens: on or off. night: the theme that comes on at night, with its hours; it has to be one that suits what they asked for. morning: the same for the morning; lights that are off come on for it, and after its hours the day theme follows. pair: the case theme that goes with their desktop theme.',
-     'inputSchema': {'type': 'object', 'properties': {'what': {'type': 'string', 'enum': ['put_on', 'save', 'show_live', 'lights', 'screens', 'night', 'morning', 'pair']}, 'theme': S, 'on': {'type': 'boolean'}, 'from': {**S, 'description': 'HH:MM'}, 'to': {**S, 'description': 'HH:MM'}}, 'required': ['what'], 'additionalProperties': False}},
+    {'name': 'offer', 'description': 'Gives the person a button for something only they may do. put_on: save the open draft (or take the saved theme named) and put it on the case. save: only save it. show_live: show the draft on the case without saving. lights/screens: on or off. time: a theme that comes on by itself at a time of the day, with its hours; the day theme has the rest of the day. It has to be one that suits what they asked for; where two overlap, the one that began last is on, and there can be six at most. pair: the case theme that goes with their desktop theme.',
+     'inputSchema': {'type': 'object', 'properties': {'what': {'type': 'string', 'enum': ['put_on', 'save', 'show_live', 'lights', 'screens', 'time', 'pair']}, 'theme': S, 'on': {'type': 'boolean'}, 'time': {**S, 'description': 'morning, midday, afternoon, twilight or night, or a short name for a time of their own, such as Gaming; or one that see_case has'}, 'from': {**S, 'description': 'HH:MM'}, 'to': {**S, 'description': 'HH:MM'}, 'wake': {'type': 'boolean', 'description': 'time: lights that are off come on for it. Without it only the morning does that.'}}, 'required': ['what'], 'additionalProperties': False}},
 ]
 # What the agent may write in a theme: its light and its description. Screens have a tool of their own.
 WRITES = re.compile(r'/(palette|roles|scene|motion|led|_about)(/.*)?|/screens/@[\w.]+/brightness')
+MOST_TIMES = 6              # as the engine has it
 OFFERS = {t for t in TOOLS[-1]['inputSchema']['properties']['what']['enum']}
 
 
@@ -111,6 +112,14 @@ def word(v, what, limit=200):
     if not isinstance(v, str) or not v.strip() or len(v) > limit or '\0' in v or v.strip().startswith('-'):
         raise Wrong(f'{what} is missing or not usable')
     return v.strip()
+
+
+def a_time(v):
+    """The name of a time of the day, as the engine takes one."""
+    v = ' '.join(word(v, 'time').split())
+    if len(v) > 24 or any(unicodedata.category(c)[0] == 'C' for c in v):
+        raise Wrong('time: a name of 24 characters at most')
+    return v
 
 
 def theme_name(v, what):
@@ -559,8 +568,8 @@ class Talk:
             out['open'] = None
         sc, om = s.get('schedule') or {}, s.get('omarchy') or {}
         out.update(on_the_case=s.get('theme'), lights=s.get('lights'), screens=s.get('screens'),
-                   night={k: sc.get(k) for k in ('enabled', 'night_theme', 'night_start', 'night_end')} if sc.get('night_theme') else None,
-                   morning=sc.get('morning'),
+                   day_theme=s.get('day_theme'), now=sc.get('period'),
+                   times_of_day=[{'time': t.get('name'), 'theme': t.get('theme'), 'from': t.get('start'), 'to': t.get('end'), 'wake': t.get('wake'), 'on': t.get('enabled')} for t in sc.get('times') or []],
                    desktop_theme=om.get('current'), goes_with_it=om.get('maps_to'))
         try:
             v = self.engine('theme', 'screens', self.theme or str(s.get('theme')))
@@ -730,7 +739,7 @@ class Talk:
         if what not in OFFERS:
             raise Wrong('there is no such offer')
         card = {'what': what}
-        if what in ('put_on', 'night', 'morning', 'pair'):
+        if what in ('put_on', 'time', 'pair'):
             name = word(o['theme'], 'theme') if o.get('theme') else self.open()
             if name != self.theme and name not in {x.get('name') for x in self.engine('themes') if isinstance(x, dict)}:
                 raise Wrong('there is no theme by that name')
@@ -743,7 +752,12 @@ class Talk:
             raise Wrong('say on: true or false')
         else:
             card['on'] = o['on']
-        if what in ('night', 'morning'):
+        if what == 'time':
+            card['time'], there = a_time(o.get('time')), (self.engine('status').get('schedule') or {}).get('times') or []
+            if len(there) >= MOST_TIMES and card['time'].lower() not in {str(t.get(k)).lower() for t in there for k in ('id', 'name')}:
+                raise Wrong(f'there are {len(there)} times of the day already, and no more fit; take one of those: ' + ', '.join(str(t.get('name')) for t in there))
+            if isinstance(o.get('wake'), bool):
+                card['wake'] = o['wake']
             for k in ('from', 'to'):
                 if o.get(k):
                     if not re.fullmatch(r'([01]\d|2[0-3]):[0-5]\d', str(o[k])):
@@ -751,6 +765,6 @@ class Talk:
                     card[k] = o[k]
         with self.lock:         # one button for one thing: a newer one takes its place
             self.live()
-            self.items = [i for i in self.items if not (i['who'] == 'offer' and i['state'] == 'open' and i['what'] == what)]
+            self.items = [i for i in self.items if not (i['who'] == 'offer' and i['state'] == 'open' and i['what'] == what and i.get('time') == card.get('time'))]
         self.add('offer', state='open', **card)
         return 'The person has a button for it now. It is up to them; carry on or finish.'

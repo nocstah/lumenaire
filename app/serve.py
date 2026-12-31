@@ -10,7 +10,7 @@ it, and nothing else:
   GET  /api/events       what changes, as it changes (server-sent events)
   POST /api/run          {"args": [...]}: one engine command from ALLOWED
   GET  /api/file?path=   a picture or video of a theme, from the engine's folders
-  POST /api/open         {"what": "log" | "design" | "check"}: a terminal for the person
+  POST /api/open         {"what": "log" | "design" | "check" | "hook"}: a terminal for the person
   POST /api/daemon       ask the Lian Li daemon for its settings again, and look which sensors there are ({"only": "daemon"}: not that)
   GET, POST /api/ask     an AI agent of this PC that helps with a theme (ask.py)
   POST /mcp              the tools of that agent, for the one that was started
@@ -96,9 +96,8 @@ ALLOWED = (
     ('status', '--json'), ('themes', '--json'), ('sensors', '--json'), ('effects', '--json'),
     ('--detach', 'pick'), ('--detach', 'undo'), ('--detach', 'detect'), ('--detach', 'previews'),
     ('--detach', 'on', 'lights'), ('--detach', 'off', 'lights'), ('--detach', 'on', 'screens'), ('--detach', 'off', 'screens'),
-    ('--detach', 'schedule', 'on'), ('--detach', 'schedule', 'off'), ('schedule', 'set'),
-    ('--detach', 'schedule', 'morning', 'on'), ('--detach', 'schedule', 'morning', 'off'), ('schedule', 'morning', 'set'), ('--detach', 'clips', 'next'),
-    ('clips', 'pause'), ('clips', 'resume'),
+    ('--detach', 'schedule', 'on'), ('--detach', 'schedule', 'off'), ('schedule', 'set'), ('schedule', 'add'),    # and see a_time
+    ('--detach', 'clips', 'next'), ('clips', 'pause'), ('clips', 'resume'),
     *(('theme', verb) for verb in ('new', 'duplicate', 'edit', 'show', 'set', 'light', 'vary', 'save', 'delete', 'undelete', 'rename',
                                    'discard', 'screens', 'media', 'preview')),
     *(('media', verb) for verb in ('list', 'frame', 'prepare', 'jobs', 'cancel')),
@@ -111,6 +110,15 @@ DESKTOP = {'set', 'reset'}          # and nothing, to read it; the rest is for t
 MAX_WORD = 128_000                  # bytes; the kernel takes no more in one argument
 
 
+def a_time(args):
+    """One of the times of the day, by its id: written down, removed, or switched on or off in a unit of its own.
+    The day itself has a theme too, and nothing else."""
+    detached = args[0] == '--detach'
+    of, who, verb = args[1:] if detached and len(args) == 4 else args[:3] if not detached and len(args) >= 3 else ('', '', '')
+    return (of == 'schedule' and bool(re.fullmatch(r'[a-z0-9][a-z0-9-]*', who)) and who not in ('status', 'on', 'off', 'set', 'add', 'tick')
+            and verb in (('on', 'off') if detached else ('set', 'remove')) and (who != 'day' or verb == 'set'))
+
+
 def allowed(args):
     if not isinstance(args, list) or not 0 < len(args) <= 64:
         return False
@@ -121,7 +129,7 @@ def allowed(args):
         return verb is None or verb in DESKTOP
     if any(a in REFUSED for a in args):
         return False
-    return any(tuple(args[:len(a)]) == a for a in ALLOWED)
+    return any(tuple(args[:len(a)]) == a for a in ALLOWED) or a_time(args)
 
 
 def run(args, timeout=RUN_TIMEOUT):
@@ -645,7 +653,9 @@ class Handler(BaseHTTPRequestHandler):
         cmd = {'log': ['xdg-terminal-exec', 'journalctl', '--user', '-t', 'pc-lights', '-n', '200', '-f'],
                'design': [engine(), 'omarchy', 'design'],
                # The live preview's one-time check: it asks in there before each thing it tries.
-               'check': ['xdg-terminal-exec', 'bash', '-c', '"$0" theme preview --measure; echo; read -rp "Enter closes this window. "', engine()]}.get(what)
+               'check': ['xdg-terminal-exec', 'bash', '-c', '"$0" theme preview --measure; echo; read -rp "Enter closes this window. "', engine()],
+               # What lets the case follow the desktop's theme: it says what it writes, in the person's sight.
+               'hook': ['xdg-terminal-exec', 'bash', '-c', '"$0" install --hook; echo; read -rp "Enter closes this window. "', engine()]}.get(what)
         if not cmd:
             return self.refuse(404, 'there is no such thing')
         try:

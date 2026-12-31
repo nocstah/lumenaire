@@ -16,7 +16,7 @@ export interface Link {
   version(): Promise<string>
   /** The page again, from the start. */
   reload(): void
-  open(what: 'log' | 'design' | 'check'): Promise<boolean>
+  open(what: 'log' | 'design' | 'check' | 'hook'): Promise<boolean>
   /** Asks the daemon for its settings again; `sensors`: and looks once more at which sensors there are. */
   wakeDaemon(sensors?: boolean): void
   /** The conversation with the agent, and which agents there are. */

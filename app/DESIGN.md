@@ -53,6 +53,8 @@ up. Sentence case everywhere.
 
 - The stage takes 45 parts and the pane 55. Under 900 px the case goes on
   top of the pane.
+- A page of sections has two columns from 1060 px of pane, and one below that. A list
+  that is read across, such as the times of the day, keeps the whole width.
 - 28 px at the sides of the pane, one left edge for everything in it. A row that
   opens bleeds past that edge, so its words stay on it.
 - Space separates sections; a line only separates rows of one list.
@@ -68,23 +70,40 @@ up. Sentence case everywhere.
   looks like a quiet one until there is.
 - **Saving** is in reach wherever a theme can be changed: the editor, a screen's
   page and the talk all say what isn't saved yet, with *Undo* and *Save*.
-- **The way back** is where the change was: *Back to …* after a theme went on, *Undo*
-  after one was deleted, for twelve seconds in the line under the case.
+- **The way back** is where the change was, in the line under the case: *Back to …* for a
+  minute after another theme went on, whoever put it there, and *Undo* for twelve seconds
+  after something was deleted or given to a time of the day. It brings back everything that
+  changed with it, not only what is seen.
+- **The theme on the case** has *Edit* in the place of *Put on the case*. To send it again
+  is a repair, and in the menu.
+- **What is refused says why**, where it was asked for, with a button for the way that does
+  work. A key that does nothing is a fault.
 - **Gallery card**: the theme's own screens and lights as they look on the case,
   then its name, and its colours beside that when there is a picture above. Its actions
   come with the pointer or the keyboard.
 - **A part's row** says what its light does and shows its colours; it opens in
   place. Clicking the part in the drawing opens the same row.
 - **Moving light** is chosen from strips that move, not from names, and variations from
-  strips in their colours. The case wears the one you rest on.
+  strips in their colours. The case wears the one you rest on. Where it is one setting
+  among others, the strips are in a menu.
 - **The colour wheel** has the three colours as knobs, the main one largest and one that
   follows it smallest, joined by a line so that their relation is a shape. LEDs near a
   knob are lit; the rest stay dim, each hue as easy to see as the next, so that every
   colour can be aimed for and the wheel never shouts over the case. Beside it is a run
-  of LEDs for each of the three, which opens. Both go dim when no part follows them.
-- **The day band** runs from noon to noon: the night in one piece, the morning after it, a
-  quarter of an hour per LED, each in the colours of the theme that is on then. The day
-  stays unlit. Where the two meet there is one handle, not two to miss.
+  of LEDs for each of the three, which opens. When no part follows them there is no wheel:
+  a sentence says so, with the button that lets the parts follow, and *Parts* comes first.
+  That order stays while the theme is open.
+- **The day band** is a whole day, a quarter of an hour per LED, each in the colours of the
+  theme that is on then. It begins at noon, or at the nearest hour that cuts through none of
+  the times, so that a night lies in one piece. What the day theme has is without an
+  outline. Where two times meet there is one handle, not two to miss. A time that is off is a
+  faint outline that can't be dragged. Only the end that is held says its hour.
+- **The times of the day** are rows in the order of the band. Closed, a row has what is
+  changed often: the theme and the switch. It opens for the rest, one at a time. Its small
+  line says what will really happen: where another time cuts it short, that hour. The day
+  theme is the last row, without a switch: it has the hours no other row has.
+- **A list of themes** is the same everywhere: strips and names, a field to search in, and
+  the case wears the one rested on or found. Choosing for the hours it is now puts it on.
 - **The finder** (Ctrl K) lies over the page and never over the case, which wears what is
   found. Nothing in it is chosen until a letter, an arrow or the pointer does: Enter alone
   must not turn the lights off.

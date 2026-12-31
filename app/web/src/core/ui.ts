@@ -1,5 +1,6 @@
 import * as Format from '@js/Format.js'
 import type { App } from './app'
+import { DAY, MOST, PRESETS, spoken, word, type Time } from './hours'
 import type { Json, Theme } from './types'
 
 export type Page = 'themes' | 'ask' | 'automatic' | 'editor' | 'new' | 'screen'
@@ -56,6 +57,24 @@ export class Ui {
   find() { if (this.ask || this.finding) return; this.found = this.selected; this.set({ finding: true }) }
   /** Closed without choosing, the case shows what it showed. */
   endFind(chosen: boolean) { if (!this.finding) return; this.set({ finding: false }); if (!chosen && !this.app.editor.open && this.page !== 'new') this.look(this.found) }
+  /** The theme that was looked at before one is only rested on: in a list of themes, or on the band of the day. */
+  private rested: string | null = null
+  private rest: ReturnType<typeof setTimeout> | null = null
+  /** What the pointer is at, also before it is shown: moving on within it is no news. */
+  private at = ''
+  /** Shown on the case for as long as the pointer or the arrow keys are at it; without one, what was there before. */
+  peek(name: string) {
+    if (name === this.at) return
+    this.at = name
+    if (this.rest) clearTimeout(this.rest)
+    this.rest = setTimeout(() => {
+      this.rest = null
+      if (this.app.editor.open || this.page === 'new') { this.rested = null; return }
+      if (name) { this.rested ??= this.selected; this.look(name) } else if (this.rested !== null) { this.look(this.rested); this.rested = null }
+    }, name ? 130 : 90)
+  }
+  /** It was chosen, or gone to by a click: it stays. */
+  settleOn(name: string) { if (this.rest) clearTimeout(this.rest); this.rest = null; this.at = ''; this.rested = null; if (name && !this.app.editor.open && this.page !== 'new') this.look(name) }
   /** What didn't open, once more. */
   again: () => void = () => {}
   /** A step within a page takes Esc and says so; without one the page itself closes. */
@@ -86,9 +105,9 @@ export class Ui {
   inUse(name: string) {
     const a = this.app, s = a.engine.status, slugs = a.engine.byName[name]?.omarchy_slugs
     if (name === a.activeTheme) return 'on the case. Put another theme on first'
-    if (name === s?.day_theme) return 'your day theme. Put another one on for the day first'
-    if (name === s?.schedule?.night_theme) return 'your night theme. Choose another one for the night first'
-    if (name === s?.schedule?.morning?.theme) return 'your morning theme. Choose another one for the morning first'
+    if (name === s?.day_theme) return 'your day theme. Choose another one for the day first'
+    const t = a.times.list.find((x) => x.theme === name)
+    if (t) return `your ${word(t)} theme. Choose another one for ${spoken(t)} first`
     return slugs?.length ? `paired with ${Format.listWords(slugs.map((x: string) => Format.themeName(x)))}. Pair another theme with ${slugs.length > 1 ? 'them' : 'it'} first` : ''
   }
 
@@ -120,6 +139,7 @@ export class Ui {
   /** From the conversation to every colour and light of its theme, one by one. */
   byHand() { this.cameFrom = this.cameFrom === 'editor' ? '' : 'ask'; this.set({ page: 'editor' }) }
   private leave() {
+    if (this.rested !== null) this.settleOn(this.rested)
     if (this.page === 'automatic') { this.app.omarchy.close(); this.app.desktop.close() }
     this.draftPalette = null
     this.trying = null
@@ -127,7 +147,9 @@ export class Ui {
     this.goTo = ''
   }
   edit(name: string, part = '') {
-    if (!name || this.app.editor.blockOf(name)) return
+    const block = name && this.app.editor.blockOf(name)
+    if (block) this.app.engine.say('no-edit', Format.editBlockText(block), false, block === 'v2' ? { action: 'copy', about: name } : block === 'no-profile' ? { action: 'detect' } : {})
+    if (!name || block) return
     this.leave()
     const ed = this.app.editor
     this.again = () => this.edit(name, part)
@@ -221,7 +243,7 @@ export class Ui {
 
   // ---- asking first
   close() { this.set({ ask: null }) }
-  /** Puts a theme on the case; again, over the night or morning theme, or without what was changed since, only after a question. */
+  /** Puts a theme on the case; again, over the theme of a time of the day, or without what was changed since, only after a question. */
   /** `then` hears the moment it goes to the engine: at once, or after a question. */
   apply(name: string, then?: (sent: Promise<boolean>) => void) {
     const ed = this.app.editor
@@ -237,18 +259,45 @@ export class Ui {
     else this.put(ed.name)
   }
   private put(name: string, then?: (sent: Promise<boolean>) => void, sure = false) {
-    const n = Format.themeName(name), go = () => { const sent = this.app.pick(name); then?.(sent) }
+    const n = Format.themeName(name), go = (of?: { id: string; had: string }) => { const sent = this.app.pick(name, of); then?.(sent) }, now = this.app.times.now, had = String(this.app.activeTheme)
     if (!sure && name === this.app.activeTheme && this.app.engine.themeState(name) === 'active')
-      this.set({ ask: { title: 'Apply again?', text: `Put ${n} on the case again?`, confirm: 'Apply again', done: go } })
-    else this.over(name, go)
+      this.set({ ask: { title: 'Apply again?', text: `Put ${n} on the case again?`, confirm: 'Apply again', done: () => go() } })
+    else this.over(name, () => go(), () => go(now && { id: now.id, had }))
   }
-  /** In the hours of the night or morning theme another one takes its place only on purpose. */
-  private over(name: string, go: () => void) {
-    const sc = this.app.engine.status?.schedule, held = sc?.period && sc.period !== 'day' && !sc.override ? sc.theme : '', n = Format.themeName(name)
-    if (held && name !== held && this.app.activeTheme === held)
-      this.set({ ask: { title: `Override the ${sc.period} theme?`, text: `${Format.themeName(held)} is on until ${Format.clock(sc.next_boundary)}. Put ${n} on now?`, confirm: 'Put it on now', done: go } })
-    else go()
+  /** In the hours of a time of the day another theme takes its place only on purpose: until they are over and as the day's,
+   *  or as the theme of that time. `mine` does the same after that time has it. */
+  private over(name: string, go: () => void, mine = go) {
+    const sc = this.app.engine.status?.schedule, held = sc?.period && sc.period !== DAY && !sc.override ? String(sc.theme) : '', n = Format.themeName(name), t = this.app.times.now
+    if (!held || name === held || this.app.activeTheme !== held) { go(); return }
+    const w = t ? word(t) : sc.period
+    this.set({ ask: { title: `${n} instead of the ${w} theme?`, text: `${Format.themeName(held)} is on until ${Format.clock(sc.next_boundary)}. If you put ${n} on now, it stays after that too: it becomes your day theme.`, confirm: 'Put it on now', done: go,
+      // Only a theme that is there already can be given to a time.
+      ...(t && this.app.engine.byName[name] && { other: { label: `Make it the ${w} theme`, done: () => void this.app.times.one(t.id).write({ theme: name }).then((ok) => { if (ok) mine() }) } }) } })
   }
+  /** What a theme can be on for: the day, the times there are, and the ones that could be. */
+  timesFor(name: string): { id: string; name: string; icon: string; note: string; has: boolean; set: boolean }[] {
+    const a = this.app, { times } = a, is = (t: string) => (t === name ? 'This one' : Format.themeName(t)), any = times.list.length > 0
+    if (!a.engine.status || a.engine.minor < 11) return []
+    return [...times.list.map((t) => ({ id: t.id, name: t.name, icon: t.icon, note: `${is(t.theme)}, ${Format.clock(t.start)} to ${Format.clock(t.end)}${t.enabled ? '' : ', off'}`, has: t.theme === name && t.enabled, set: true })),
+      ...(any ? [{ id: DAY, name: 'Day', icon: DAY, note: `${is(times.theme(DAY))}, all other hours`, has: times.theme(DAY) === name, set: true }] : []),
+      ...(times.list.length < MOST ? PRESETS.filter((p) => !times.find(p.id)).map((p) => ({ id: p.id, name: `Add ${p.name.toLowerCase()}`, icon: p.id, note: '', has: false, set: false })) : [])]
+  }
+  /** A theme gets a time of the day, from wherever the theme is seen, and can lose it again. */
+  async giveTime(name: string, id: string) {
+    const a = this.app, { times } = a, was: Time | undefined = times.find(id), had = times.theme(id), now = times.holds(id), n = Format.themeName(name)
+    const ok = id === DAY || was ? await times.choose(id, name) : !!(await times.add(id, { theme: name }))
+    if (!ok) { a.engine.say('time-given', times.problem(id) || "That isn't saved. Try again.", true); return }
+    if (was && !was.enabled) await a.turn(id, true)
+    if (now || (!was && id !== DAY && (await times.begin(id)))) return     // it goes on the case, and that is told with its own way back
+    const t = times.find(id)
+    a.engine.say('time-given', `${n} is your ${t ? word(t) : 'day'} theme${t ? `, from ${Format.clock(t.start)} to ${Format.clock(t.end)}` : ' now'}.`, false, { action: 'untime', about: name })
+    this.untime = async () => {
+      if (!was && id !== DAY) { await times.remove(id, true); return }
+      await times.one(id).write({ theme: had })
+      if (was && !was.enabled) await a.turn(id, false)
+    }
+  }
+  untime: () => Promise<void> = async () => {}
   askRename(name: string, done = (slug: string) => void this.app.editor.rename(name, slug)) {
     const n = Format.themeName(name)
     this.set({ ask: { title: `Rename ${n}`, text: 'Choose a new name for this theme.', confirm: 'Rename', name: { value: n, taken: this.names(), current: name }, done } })
@@ -287,7 +336,7 @@ export class Ui {
     const a = this.app, s = a.engine.status, q = this.search.trim().toLowerCase()
     // One that is still going on keeps its place until it is there, so that the cards move once.
     const day = s?.day_theme && a.engine.themeState(s.day_theme) !== 'applying' ? s.day_theme : ''
-    const rank = (n: string) => (n === a.activeTheme ? 0 : n === day ? 1 : n === s?.schedule?.morning?.theme ? 2 : n === s?.schedule?.night_theme ? 3 : 4)
+    const rank = (n: string) => (n === a.activeTheme ? 0 : n === day ? 1 : a.times.of(n).length ? 2 : 3)
     const by = (x: Theme, y: Theme) => rank(x.name) - rank(y.name) || (x.name < y.name ? -1 : 1)
     const auto = (t: Theme) => t.auto === true
     const hit = (t: Theme) => !q || t.name.includes(q) || Format.themeName(t.name).toLowerCase().includes(q)
@@ -302,7 +351,7 @@ export class Ui {
     const kind = Format.kindOf(r.op, r.target), failed = r.rc !== 0, f = failed ? ' failed' : ''
     const what = kind === 'theme' ? Format.themeName(r.theme) + (failed ? ' failed' : r.skipped ? ' skipped' : r.missed_devices?.length ? ' partly applied' : ' applied')
       : r.op === 'on' || r.op === 'off' ? `${cap(Format.powerWhat(r.target))} ${r.op}${f}` : r.op === 'clips-next' ? `Next video${f}`
-      : r.op === 'schedule-set' ? `Night theme ${r.target || ''}${f}` : r.op === 'morning-set' ? `Morning theme ${r.target || ''}${f}` : r.op === 'detect' ? (failed ? 'Hardware detection failed' : 'Hardware detected') : Format.opShort(r.op, r.target, r.theme) + f
+      : r.op === 'detect' ? (failed ? 'Hardware detection failed' : 'Hardware detected') : Format.opShort(r.op, r.target, r.theme) + f
     const took = r.ended && r.started ? r.ended - r.started : null
     return `Last change: ${what} at ${Format.hhmm(r.ended)}${took !== null && !failed ? ` · ${took < 60 ? `${took} s` : Format.mmss(took)}` : ''}`
   }

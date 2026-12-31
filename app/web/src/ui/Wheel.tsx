@@ -124,12 +124,12 @@ export function Wheel({ spots, onPick, hot = '' }: { spots: Spot[]; onPick: (key
 }
 
 export interface TrioRow extends Spot { note?: string; swatch: ReactNode }
-/** The theme's three colours: on the wheel, and one by one beside it. `off`: nothing on the case goes by them. */
-export function Trio({ rows, onPick, large, off, children }: { rows: TrioRow[]; onPick: (key: string, hex: Hex) => void; large?: boolean; off?: boolean; children?: ReactNode }) {
+/** The theme's three colours: on the wheel, and one by one beside it. */
+export function Trio({ rows, onPick, large, children }: { rows: TrioRow[]; onPick: (key: string, hex: Hex) => void; large?: boolean; children?: ReactNode }) {
   const [hot, setHot] = useState('')
   const spots = useMemo(() => rows.map(({ key, label, hex, follows }) => ({ key, label, hex, follows })), [JSON.stringify(rows.map((r) => [r.key, r.hex, r.follows]))])
   return (
-    <div className={cx('trio', large && 'large', off && 'off')}>
+    <div className={cx('trio', large && 'large')}>
       <Wheel spots={spots} onPick={onPick} hot={hot} />
       <div className="trio-side">
         <ul onPointerLeave={() => setHot('')}>

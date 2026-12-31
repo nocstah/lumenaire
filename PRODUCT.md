@@ -10,7 +10,7 @@ theme, set how each theme's desktop wallpaper moves (with the Motion Wallpaper
 plugin), and glance at pump and coolant readings.
 
 `lumenaire` owns everything that changes the hardware: themes and their files,
-the lock, the Lian Li daemon and OpenRGB writes, the night and morning schedule, the
+the lock, the Lian Li daemon and OpenRGB writes, the themes for times of the day, the
 Omarchy theme pairing and the preview images. The app never
 writes a colour, a daemon setting or a theme file. It starts engine commands, reads
 `lumenaire status --json` and `themes --json`, and reads telemetry from the
@@ -39,10 +39,14 @@ they were until they save, and only their own click changes the case.
 
 Behaviour rules:
 
-- A pick also becomes the day theme. Picking in the hours of the night or morning
-  theme overrides it until the next boundary, and asks first.
-- The morning theme turns on lights that are off, unless the person switches that
-  off. Nothing else does so by itself.
+- A pick also becomes the day theme. Picking in the hours of a time of the day
+  overrides its theme until the next boundary, and asks first: only now, or as the
+  theme of that time.
+- A theme chosen for the hours it is now goes on the case at once.
+- Every change of the theme on the case can be taken back for a minute, with the day
+  theme or the time of the day that changed with it.
+- The morning turns on lights that are off, unless the person switches that off.
+  Another time of the day does so only when they ask for it, and nothing else does.
 - Re-applying the active theme asks first.
 - Repeated picks coalesce; the last one wins and the others never start.
 - Lights, screens and the schedule wait while an apply holds the lock; the

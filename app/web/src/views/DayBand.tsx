@@ -1,126 +1,159 @@
-import { MoonStars, SunHorizon } from '@phosphor-icons/react'
-import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { Briefcase, Clock, CloudSun, FilmSlate, GameController, Moon, MoonStars, Sun, SunDim, SunHorizon, type Icon } from '@phosphor-icons/react'
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import * as Effects from '@js/Effects.js'
 import * as Format from '@js/Format.js'
-import type { Which } from '../core/hours'
 import type { Hex } from '../core/types'
 import { cx } from '../ui/kit'
 import { Strip } from '../ui/Strip'
 
-const DAY = 1440, NOON = 720, STEP = 15, N = DAY / STEP
+const DAY = 1440, STEP = 15, N = DAY / STEP
 const round = (m: number) => ((m % DAY) + DAY) % DAY
 export const minutes = (t: string) => { const [h, m] = t.split(':').map(Number); return round((h || 0) * 60 + (m || 0)) }
 export const clock = (m: number) => { const t = round(m); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}` }
-/** How far along the band a time is: it runs from noon to noon, so that a night lies in one piece. */
-export const along = (m: number) => round(m - NOON) / DAY
+/** How far along the band a time is, when the band begins at `start`. */
+export const along = (m: number, start: number) => round(m - start) / DAY
 export const within = (m: number, from: number, to: number) => (from < to ? m >= from && m < to : m >= from || m < to)
 export const lasts = (from: number, to: number) => round(to - from)
-/** A morning may last half a day: the engine takes no longer one. */
-export const MOST: Record<Which, number> = { night: DAY - STEP, morning: 720 }
+
+/** What a time of the day is drawn with: the engine keeps the name of it. */
+export const ICONS: Record<string, { icon: Icon; name: string }> = {
+  morning: { icon: SunHorizon, name: 'Sunrise' }, midday: { icon: Sun, name: 'Sun' }, afternoon: { icon: CloudSun, name: 'Sun and cloud' }, twilight: { icon: Moon, name: 'Moon' }, night: { icon: MoonStars, name: 'Moon and stars' },
+  clock: { icon: Clock, name: 'Clock' }, game: { icon: GameController, name: 'Game' }, film: { icon: FilmSlate, name: 'Film' }, work: { icon: Briefcase, name: 'Work' },
+}
+export const iconOf = (name: string): Icon => (name === 'day' ? SunDim : (ICONS[name] ?? ICONS.clock).icon)
 
 /** From when to when, in minutes. */
-export interface Span { from: number; to: number }
-/** The night where the morning has not begun yet: a morning that begins before it is over ends it. */
-export const cut = (night: Span, morning: Span | null): Span => (morning && within(morning.from, night.from, night.to) ? { from: night.from, to: morning.from } : night)
-/** The LEDs of the band: a quarter of an hour each, in the colours of the theme that is on then.
- *  `over`: the hours that aren't the day's; the first one there has them. */
-export function bandRow(day: Hex[], over: (Span & { colours: Hex[] })[]): Hex[] {
+export interface Span { id: string; from: number; to: number }
+/** As the engine has it: where two overlap the one that began last has the hour, and of two that began together the shorter one. */
+export function whose(m: number, spans: Span[]): number {
+  let at = -1, best = [DAY, DAY]
+  spans.forEach((s, i) => {
+    const ago = lasts(s.from, m), long = lasts(s.from, s.to)
+    if (ago < long && (ago < best[0] || (ago === best[0] && long < best[1]))) { at = i; best = [ago, long] }
+  })
+  return at
+}
+/** Where each begins that another one runs into: `from` ends as `to` begins, there or because it is over before that one is. */
+export function joints(spans: Span[]): { from: string; to: string }[] {
+  return spans.flatMap((a) => {
+    const next = spans.filter((b) => b.id !== a.id && b.from !== a.from && lasts(a.from, b.from) <= lasts(a.from, a.to)
+      && (lasts(b.from, a.to) <= lasts(b.from, b.to) || (a.id === 'night' && b.id === 'morning'))).sort((x, y) => lasts(a.from, x.from) - lasts(a.from, y.from))[0]
+    return next ? [{ from: a.id, to: next.id }] : []
+  })
+}
+/** The same hours, with each that runs into another one ending there. */
+export const cut = (spans: Span[]): Span[] => { const j = joints(spans); return spans.map((s) => { const to = j.find((x) => x.from === s.id)?.to; return to ? { ...s, to: spans.find((x) => x.id === to)!.from } : s }) }
+/** Where the band begins: at noon, so that a night lies in one piece, or else at the hour nearest to it that goes
+ *  through none of them. One that is off is left whole too, where that is possible. `was` is kept as long as it is one of
+ *  those: the band stays where it is. */
+export function start(spans: Span[], was = -1, faint: Span[] = []): number {
+  const cuts = (m: number) => faint.some((s) => s.from !== m && within(m, s.from, s.to)), through = (m: number) => spans.some((s) => s.from !== m && within(m, s.from, s.to)), touches = (m: number) => spans.some((s) => s.from === m || s.to === m)
+  if (was >= 0 && !through(was)) return was
+  const cost = (h: number) => Math.abs(h - 12) + (h !== 12 && touches(h * 60) ? 1.5 : 0) + (cuts(h * 60) ? 24 : 0)
+  return ([...Array(24).keys()].filter((h) => !through(h * 60)).sort((a, b) => cost(a) - cost(b))[0] ?? 12) * 60
+}
+/** The LEDs of the band: a quarter of an hour each, in the colours of the theme that is on then. */
+export function bandRow(day: Hex[], over: (Span & { colours: Hex[] })[], begins: number): Hex[] {
   const run = (c: Hex[], n: number): string[] => (c.length > 1 ? Effects.gradient(c, Math.max(2, n), false) : Array(Math.max(2, n)).fill(c[0] ?? '2a2932'))
-  const whose = Array.from({ length: N }, (_, i) => over.findIndex((o) => within(round(NOON + i * STEP), o.from, o.to)))
-  // The day goes on after a night in the middle of it: its colours run from where the last of the others ends.
-  const start = whose.findIndex((w, i) => w < 0 && whose[(i + N - 1) % N] >= 0), rows = [run(day, whose.filter((w) => w < 0).length), ...over.map((o) => run(o.colours, lasts(o.from, o.to) / STEP))]
-  let light = 0
+  const has = Array.from({ length: N }, (_, i) => whose(round(begins + i * STEP), over))
+  // The day goes on after what is in the middle of it: its colours run from where the last of the others ends.
+  const first = has.findIndex((w, i) => w < 0 && has[(i + N - 1) % N] >= 0), rows = over.map((o) => run(o.colours, lasts(o.from, o.to) / STEP)), light = run(day, has.filter((w) => w < 0).length)
+  let k = 0
   const row = Array<Hex>(N)
-  for (let k = 0; k < N; k++) {
-    const i = (Math.max(0, start) + k) % N, w = whose[i]
-    row[i] = w < 0 ? rows[0][light++] ?? rows[0][0] : rows[w + 1][Math.floor(lasts(over[w].from, round(NOON + i * STEP)) / STEP)] ?? rows[w + 1][0]
+  for (let j = 0; j < N; j++) {
+    const i = (Math.max(0, first) + j) % N, w = has[i]
+    row[i] = w < 0 ? light[k++] ?? light[0] : rows[w][Math.floor(lasts(over[w].from, round(begins + i * STEP)) / STEP)] ?? rows[w][0]
   }
   return row
 }
 
 type Held = 'from' | 'to' | 'both'
-type Spans = Record<Which, Span | null>
-export type Moved = Partial<Record<Which, { from?: string; to?: string }>>
-export interface Stretch extends Span { colours: Hex[]; on: boolean }
-const ICON = { night: MoonStars, morning: SunHorizon }, KINDS: Which[] = ['night', 'morning']
+/** The hours after `by` minutes at one end of a time, or at all of it. One that ran into it goes along with its beginning.
+ *  Nothing when one of them would last less than a quarter of an hour, or all day. */
+export function moved(was: Span[], id: string, what: Held, by: number): Span[] | null {
+  const s = was.find((x) => x.id === id)!, m = (t: number) => round(Math.round(t / STEP) * STEP + by), fits = (long: number) => long >= STEP && long <= DAY - STEP
+  if (what !== 'both' && !fits(lasts(s.from, s.to) + (what === 'to' ? by : -by))) return null
+  const next = { ...s, from: what === 'to' ? s.from : m(s.from), to: what === 'from' ? s.to : m(s.to) }, tied = what === 'from' ? joints(was).filter((j) => j.to === id).map((j) => j.from) : []
+  if (tied.some((t) => !fits(lasts(was.find((x) => x.id === t)!.from, s.from) + by))) return null
+  return was.map((x) => (x.id === id ? next : tied.includes(x.id) ? { ...x, to: next.from } : x))
+}
 
-/** A day from noon to noon, with the night and the morning in it to drag: an end of one, or all of it. Where the
- *  night runs into the morning they share one end. */
-export function DayBand({ now, day, night, morning, onChange }: { now: number; day: Hex[]; night: Stretch | null; morning: Stretch | null; onChange: (o: Moved) => void }) {
-  const band = useRef<HTMLDivElement>(null), [own, setOwn] = useState<Spans | null>(null)
-  const grip = useRef<{ who: Which; what: Held; x: number; was: Spans; joined: boolean } | null>(null)
-  const is: Spans = { night: night && { from: night.from, to: night.to }, morning: morning && { from: morning.from, to: morning.to } }, at = own ?? is
-  const joins = ({ night: n, morning: m }: Spans) => !!n && !!m && m.from !== n.from && (m.from === n.to || (!!night?.on && !!morning?.on && within(m.from, n.from, n.to)))
-  const joined = joins(at), shown: Spans = { night: at.night && joined ? { from: at.night.from, to: at.morning!.from } : at.night, morning: at.morning }
-  const over = [morning?.on && at.morning && { ...at.morning, colours: morning.colours }, night?.on && at.night && { ...cut(at.night, morning?.on ? at.morning : null), colours: night.colours }].filter((o) => !!o)
-  const key = JSON.stringify([day, over]), light = useMemo(() => ({ colors: [], row: bandRow(day, over) }), [key])
+export interface Stretch extends Span { name: string; icon: string; colours: Hex[]; on: boolean }
+/** A whole day, with its times on it to drag: an end of one, or all of it. Where one runs into the next they share
+ *  an end. One that is off is only an outline. A click on one opens it in the list, and so does one on the day beside
+ *  them. The case wears the theme of the hour that the pointer is at. */
+export function DayBand({ now, day, times, begins, onChange, onOpen, onRest }: { now: number; day: Hex[]; times: Stretch[]; begins: number; onRest: (id: string) => void; onChange: (o: { id: string; from: string; to: string }[]) => void; onOpen: (id: string) => void }) {
+  const band = useRef<HTMLDivElement>(null), [own, setOwn] = useState<Span[] | null>(null), [held, setHeld] = useState<{ id: string; what: Held } | null>(null)
+  const [wide, setWide] = useState(800)
+  useLayoutEffect(() => { const o = new ResizeObserver(([e]) => setWide(e.contentRect.width)); o.observe(band.current!); return () => o.disconnect() }, [])
+  const grip = useRef<{ id: string; what: Held; x: number; was: Span[] } | null>(null), dragged = useRef(false)
+  const lit = times.filter((t) => t.on), is: Span[] = lit.map(({ id, from, to }) => ({ id, from, to })), at = own ?? is, seen = cut(at), ties = joints(at)
+  const over = seen.map((s) => ({ ...s, colours: lit.find((t) => t.id === s.id)!.colours }))
+  const key = JSON.stringify([day, over, begins]), light = useMemo(() => ({ colors: [], row: bandRow(day, over, begins) }), [key])
 
-  /** The hours after `by` minutes at one end or at all of it; nothing when they would be too short or too long. */
-  const moved = (was: Spans, who: Which, what: Held, by: number, tied: boolean): Spans | null => {
-    const s = was[who]!, m = (t: number) => round(Math.round(t / STEP) * STEP + by)
-    const next: Spans = { ...was, [who]: { from: what === 'to' ? s.from : m(s.from), to: what === 'from' ? s.to : m(s.to) } }
-    if (tied && who === 'morning' && what === 'from') next.night = { ...was.night!, to: next.morning!.from }
-    return KINDS.every((k) => { const n = next[k], long = n ? lasts(n.from, n.to) : STEP; return long >= STEP && long <= MOST[k] }) ? next : null
+  const tell = (to: Span[]) => {
+    const o = to.filter((b) => { const a = is.find((x) => x.id === b.id); return a && (a.from !== b.from || a.to !== b.to) })
+    if (o.length) onChange(o.map((b) => ({ id: b.id, from: clock(b.from), to: clock(b.to) })))
   }
-  const tell = (to: Spans) => {
-    const o: Moved = {}
-    for (const k of KINDS) {
-      const a = is[k], b = to[k]
-      if (!a || !b || (a.from === b.from && a.to === b.to)) continue
-      // A morning is told whole: by itself, a later start takes its end along.
-      o[k] = k === 'morning' ? { from: clock(b.from), to: clock(b.to) } : { ...(a.from !== b.from && { from: clock(b.from) }), ...(a.to !== b.to && { to: clock(b.to) }) }
-    }
-    if (Object.keys(o).length) onChange(o)
-  }
-  const down = (who: Which, what: Held) => (e: PointerEvent) => {
+  const down = (id: string, what: Held) => (e: PointerEvent) => {
     if (e.button) return
     e.stopPropagation(); band.current!.setPointerCapture(e.pointerId)
-    grip.current = { who, what, x: e.clientX, was: at, joined }; setOwn(at)
+    grip.current = { id, what, x: e.clientX, was: at }; dragged.current = false; setOwn(at); setHeld({ id, what })
   }
+  const at_ = (e: PointerEvent) => { const b = band.current!.getBoundingClientRect(), i = whose(round(begins + ((e.clientX - b.left) / b.width) * DAY), at); return i < 0 ? 'day' : at[i].id }
+  const rests = useRef(''), rest = (id: string) => { if (id !== rests.current) { rests.current = id; onRest(id) } }
   const move = (e: PointerEvent) => {
     const g = grip.current
-    if (!g) return
-    const next = moved(g.was, g.who, g.what, Math.round((((e.clientX - g.x) / band.current!.clientWidth) * DAY) / STEP) * STEP, g.joined)
+    if (!g) { if (e.pointerType !== 'touch') rest(at_(e)); return }
+    if (Math.abs(e.clientX - g.x) > 3) dragged.current = true
+    const next = moved(g.was, g.id, g.what, Math.round((((e.clientX - g.x) / band.current!.clientWidth) * DAY) / STEP) * STEP)
     if (next) setOwn(next)
   }
   const up = () => {
-    if (!grip.current) return
+    const g = grip.current
+    if (!g) return
     grip.current = null
-    if (own) tell(own)
-    setOwn(null)
+    if (own && dragged.current) tell(own)
+    else if (g.what === 'both') onOpen(g.id)
+    setOwn(null); setHeld(null)
   }
-  const keys = (who: Which, what: Held) => (e: KeyboardEvent) => {
+  const keys = (id: string, what: Held) => (e: KeyboardEvent) => {
     const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]
     if (!d) return
     e.preventDefault()
-    const next = moved(at, who, what, d * STEP * (e.shiftKey ? 4 : 1), joined)
+    const next = moved(at, id, what, d * STEP * (e.shiftKey ? 4 : 1))
     if (next) tell(next)
   }
-  const pc = (v: number) => `${v * 100}%`
-  const knob = (who: Which, what: 'from' | 'to', label: string) => {
-    const m = shown[who]![what], lit = who === 'night' || (joined && what === 'from' && night!.on) ? night!.on : morning!.on
-    // An end at noon is at the end of the band, not at its beginning.
-    return <span key={`${who}-${what}`} role="slider" tabIndex={0} aria-label={label} aria-valuemin={0} aria-valuemax={DAY - 1} aria-valuenow={m} aria-valuetext={Format.clock(clock(m))} className={cx('day-grip', !lit && 'off')} style={{ left: pc(what === 'to' ? along(m) || 1 : along(m)) }} onPointerDown={down(who, what)} onKeyDown={keys(who, what)}><b>{Format.clock(clock(m))}</b></span>
+  const pc = (v: number) => `${v * 100}%`, name = (id: string) => times.find((t) => t.id === id)!.name
+  const knob = (s: Span, what: 'from' | 'to') => {
+    // An end where the band begins is at the end of it. One that runs into the next one has its handle there.
+    if (what === 'to' && ties.some((j) => j.from === s.id)) return null
+    const m = s[what], x = along(m, begins), before = what === 'from' ? ties.filter((j) => j.to === s.id).map((j) => name(j.from)) : []
+    const label = before.length ? `${Format.listWords(before)} ${before.length > 1 ? 'end' : 'ends'} and ${name(s.id)} starts at` : `${name(s.id)} ${what === 'from' ? 'starts' : 'ends'} at`
+    // The one that is held tells its time. Of a whole one both ends do, each to its own side.
+    const end = what === 'to' || (what === 'from' && ties.some((j) => j.to === s.id && j.from === held?.id)), its = held?.id === s.id || (end && what === 'from')
+    const tells = its && (held!.what === 'both' ? `tells ${end ? 'to' : 'from'}` : held!.what === (end ? 'to' : 'from') && 'tells')
+    return <span key={`${s.id}-${what}`} role="slider" tabIndex={0} aria-label={label} aria-valuemin={0} aria-valuemax={DAY - 1} aria-valuenow={m} aria-valuetext={Format.clock(clock(m))} className={cx('day-grip', tells)} style={{ left: pc(what === 'to' ? x || 1 : x) }} onPointerDown={down(s.id, what)} onKeyDown={keys(s.id, what)}><b>{Format.clock(clock(m))}</b></span>
   }
-  const stretch = (who: Which) => {
-    const s = shown[who], on = (who === 'night' ? night : morning)?.on, I = ICON[who]
-    if (!s) return null
-    const x = along(s.from), long = lasts(s.from, s.to) / DAY, end = x + long, pieces = end > 1.0001 ? [[x, 1], [0, end - 1]] : [[x, end]], wide = pieces[0][1] - pieces[0][0] >= (pieces[1]?.[1] ?? 0) ? 0 : 1
+  const stretch = (s: Span, on: boolean) => {
+    const I = iconOf(times.find((t) => t.id === s.id)!.icon), x = along(s.from, begins), end = x + lasts(s.from, s.to) / DAY, pieces = end > 1.0001 ? [[x, 1], [0, end - 1]] : [[x, end]], main = pieces[0][1] - pieces[0][0] >= (pieces[1]?.[1] ?? 0) ? 0 : 1
     return pieces.map(([p, q], i) => (
-      <span key={`${who}-${i}`} className={cx('day-span', !on && 'off', pieces.length > 1 && (i ? 'last' : 'first'))} style={{ left: pc(p), width: pc(q - p) }} onPointerDown={down(who, 'both')}>
-        {i === wide && q - p > 0.045 && <i className="day-mark" aria-hidden><I size={16} weight="fill" /></i>}
+      <span key={`${s.id}-${i}`} className={cx('day-span', !on && 'off', pieces.length > 1 && (i ? 'last' : 'first'))} style={{ left: pc(p), width: pc(q - p) }} onPointerDown={on ? down(s.id, 'both') : undefined} onClick={on ? undefined : () => onOpen(s.id)}>
+        {i === main && (q - p) * wide > 36 && <i className="day-mark" aria-hidden><I size={16} weight="fill" />{(q - p) * wide > 52 + 7.4 * name(s.id).length && <b>{name(s.id)}</b>}</i>}
       </span>))
   }
+  // The shorter ones lie on top, so that each can be reached.
+  const long = (a: Span, b: Span) => lasts(b.from, b.to) - lasts(a.from, a.to)
   return (
     <div className={cx('day-band', own && 'held')}>
-      <div className="day-track" ref={band} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+      <div className="day-track" ref={band} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={() => { if (!grip.current) rest('') }} onClick={(e) => { if (e.target instanceof HTMLElement && e.target.closest('.strip')) onOpen('day') }}>
         <Strip lit light={light} n={N} />
-        {stretch('night')}{stretch('morning')}
-        {at.night && knob('night', 'from', 'The night starts at')}{at.night && !joined && knob('night', 'to', 'The night ends at')}
-        {at.morning && knob('morning', 'from', joined ? 'The night ends and the morning starts at' : 'The morning starts at')}{at.morning && knob('morning', 'to', 'The morning ends at')}
-        <i className="day-now" style={{ left: pc(along(now)) }} aria-hidden />
+        <i className="day-now" style={{ left: pc(along(now, begins)) }} aria-hidden />
+        {times.filter((t) => !t.on).sort(long).map((t) => stretch(t, false))}
+        {[...seen].sort(long).map((s) => stretch(s, true))}
+        {[...seen].sort((a, b) => along(a.from, begins) - along(b.from, begins)).map((s) => [knob(s, 'from'), knob(s, 'to')])}
       </div>
-      <div className="day-hours" aria-hidden>{[0, 6, 12, 18, 24].map((h) => <span key={h} style={{ left: pc(h / 24) }}>{Format.clock(clock(NOON + h * 60))}</span>)}</div>
+      <div className="day-hours" aria-hidden>{[0, 6, 12, 18, 24].map((h) => <span key={h} style={{ left: pc(h / 24) }}>{Format.clock(clock(begins + h * 60))}</span>)}</div>
     </div>
   )
 }

@@ -72,35 +72,41 @@ function Body({ p }: { p: Parts }) {
     const id = app.ui.part || goTo, t = setTimeout(() => { document.getElementById(`at-${id}`)?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); app.ui.set({ goTo: '' }) }, 60)
     return () => clearTimeout(t)
   }, [goTo, p])
+  // Where every part has a light of its own, the theme's colours do nothing: what does something comes first, and keeps
+  // its place for as long as the theme is open.
+  const none = !(['primary', 'secondary', 'accent'] as const).some((k) => p.followers[k].length), was = useRef({ name: '', partsFirst: false })
+  if (was.current.name !== e.name) was.current = { name: e.name, partsFirst: none }
+  const { partsFirst } = was.current
+  const parts = <><Section id="parts" title="Parts" text={none ? 'Each has a light of its own in this theme. Click a part of the case to come straight to it.' : "Every light follows the theme's colours until you give it its own. Click a part of the case to come straight to it."}>
+        <ul className="parts">{p.tops.map((u) => <Part key={u.id} p={p} u={u} />)}</ul>
+      </Section>
+      <ScreensRow />
+      <Section id="more" title="On this PC"><Advanced p={p} /></Section></>
+  const colours = <><Colours p={p} none={none} />{p.hasScene && <Scene p={p} />}</>
   return (
-    <div className="body">
+    <div className="body two">
       {e.resumed && <div className="strip-row"><p>These changes are from last time and aren't saved yet.</p><Button small kind="quiet" onClick={() => app.ui.set({ resumed: false })}>Keep editing</Button><Button small onClick={() => app.ui.askDiscard()}>Discard…</Button></div>}
       {e.conflict ? <div className="strip-row warn"><p>{Format.themeName(e.name)} was changed outside the editor.</p><Button small onClick={() => app.ui.askSaveAs()}>Save as a copy…</Button><Button small onClick={() => void app.editor.save({ force: true })}>Overwrite it</Button></div>
         : e.auto && <div className="strip-row"><p>This look is made from your Omarchy theme. Saving it stops it following Omarchy.</p><Button small onClick={() => app.ui.askSaveAs()}>Save as a copy…</Button></div>}
       {p.errors.length > 0 && <div className="strip-row warn"><p>Can't save yet. {p.problemText(p.errors[0])}{p.errors.length > 1 && ` And ${p.errors.length - 1} more.`}</p>
         <Button small onClick={() => { const at = p.unitAt(String(p.errors[0].path ?? '')); app.ui.set({ part: p.byId[at] ? at : '', goTo: at }) }}>Show</Button></div>}
       {e.error && !e.conflict && !p.errors.length && <Say text={e.error} level="urgent" tip={e.detail} />}
-      <Colours p={p} />
-      {p.hasScene && <Scene p={p} />}
-      <Section id="parts" title="Parts" text="Every light follows the theme's colours until you give it its own. Click a part of the case to come straight to it.">
-        <ul className="parts">{p.tops.map((u) => <Part key={u.id} p={p} u={u} />)}</ul>
-      </Section>
-      <ScreensRow />
-      <Section id="more" title="On this PC"><Advanced p={p} /></Section>
+      <div className="col">{partsFirst ? parts : colours}</div>
+      <div className="col">{partsFirst ? colours : parts}</div>
     </div>
   )
 }
 
-function Colours({ p }: { p: Parts }) {
-  const names = [['primary', 'Main'], ['secondary', 'Second'], ['accent', 'Accent']] as const, used = p.followers, none = names.every(([k]) => !used[k].length)
+function Colours({ p, none }: { p: Parts; none: boolean }) {
+  const names = [['primary', 'Main'], ['secondary', 'Second'], ['accent', 'Accent']] as const, used = p.followers
   return (
     <Section id="palette" title="Colours">
-      {none && <div className="strip-row"><p>Every part has its own light here. These colours do nothing until the parts follow them.</p><Button small onClick={() => p.followAll()} tip="Drops the lights that the parts have of their own. Undo brings them back.">Let every part follow</Button></div>}
-      <Trio off={none} onPick={(k, h) => p.setColour(k, h)} rows={names.map(([k, label]) => {
-        const c = p.colour(k), who = used[k].join(', '), what = who ? who[0].toUpperCase() + who.slice(1) : none ? '' : 'No light uses it now'
+      {none ? <div className="strip-row"><p>No part follows the theme's three colours now. Letting them follow replaces the lights that were made for each part. Undo brings those back.</p><Button small onClick={() => p.followAll()}>Let every part follow</Button></div>
+        : <Trio onPick={(k, h) => p.setColour(k, h)} rows={names.map(([k, label]) => {
+        const c = p.colour(k), who = used[k].join(', '), what = who ? who[0].toUpperCase() + who.slice(1) : 'No light uses it now'
         return { key: k, label, hex: c.value, follows: !c.set, note: c.set ? what : 'Follows the main colour', swatch: <Swatch big hex={c.value} label={label} shows={c.shows} hints={c.hints} swatches={paletteOf(p)} onPick={(h) => p.setColour(k, h)}
           foot={k !== 'primary' && c.set && <Button small onClick={() => p.setColour(k, null)} tip="Works it out from your other colours again">Follow the main colour</Button>} /> }
-      })} />
+      })} />}
       <Variations p={p} />
     </Section>
   )
@@ -166,7 +172,7 @@ function Scene({ p }: { p: Parts }) {
             <Strip lit light={now === e.name && s && !wait ? lightOf(s) : { ...e.defaults, effect: e.name, colors: colours }} n={22} quick={now !== e.name} /><strong>{Light.title(e.name)}</strong><small>{e.text}</small></button>
         ))}
       </div>
-      {none && now === 'off' && <div className="scene-line"><Say text="Nothing would move: every part has its own light here." /><Button small onClick={() => p.followAll()} tip="Drops the lights that the parts have of their own. Undo brings them back.">Let every part follow</Button></div>}
+      {none && now === 'off' && <Say text="Nothing would move now: every part has its own light." />}
       {!wait && now !== 'off' && s && <>
         <div className={cx('scene-line', Light.unheard(p.scene, all) && 'strip-row')}><Say text={Effects.faint(lightOf(s)) ? `${Light.title(now)} hardly shows here: the colours are nearly alike.` : words.text} tip={words.tip} />
           {own.length > 0 && <Button small onClick={() => p.followScene()} tip={`Drops the lights this theme sets on ${Light.listed(Light.partWords(own, all))}`}>Let every part follow</Button>}

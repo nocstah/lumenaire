@@ -1,5 +1,5 @@
 import { Dialog } from '@base-ui/react/dialog'
-import { ChatCircleText, Lightbulb, MagnifyingGlass, MoonStars, Monitor, PencilSimple, Plus, SquaresFour, type Icon } from '@phosphor-icons/react'
+import { ArrowUUpLeft, ChatCircleText, Lightbulb, MagnifyingGlass, MoonStars, Monitor, PencilSimple, Plus, SquaresFour, type Icon } from '@phosphor-icons/react'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import * as Format from '@js/Format.js'
 import { app, useApp, type App } from '../core/app'
@@ -18,10 +18,11 @@ export function finds(a: App): Find[] {
   const go = (page: 'themes' | 'ask' | 'automatic', label: string, words: string, icon: Icon): Find[] => (a.ui.page === page ? [] : [{ key: page, label, hint: '', words, icon, run: () => a.ui.go(page) }])
   return [
     ...a.engine.themes.map((t): Find => ({ key: `theme:${t.name}`, label: Format.themeName(t.name), hint: t.name === a.activeTheme ? 'On the case' : 'Put on the case', words: `${t.name} ${t.auto ? 'omarchy' : ''}`, theme: t.name, run: () => a.ui.apply(t.name) })),
+    ...(a.back && !e.opBusy('theme') ? [{ key: 'back', label: `Back to ${Format.themeName(a.back.theme)}`, hint: 'What the case had before', words: 'undo before last', icon: ArrowUUpLeft, run: () => void a.goBack() }] : []),
     ...power('lights', Lightbulb), ...power('screens', Monitor),
     ...(a.editor.blockOf() ? [] : [{ key: 'new', label: 'New theme', hint: '', words: 'make create colour', icon: Plus, run: () => a.ui.startNew() }]),
     ...(a.editor.open || a.editor.blockOf(a.ui.selected) ? [] : [{ key: 'edit', label: `Edit ${Format.themeName(a.ui.selected)}`, hint: '', words: 'change colours', icon: PencilSimple, run: () => a.ui.edit(a.ui.selected) }]),
-    ...go('themes', 'Go to Themes', 'gallery', SquaresFour), ...go('ask', 'Ask for a look', 'agent claude talk', ChatCircleText), ...go('automatic', 'Go to Automatic', 'night morning theme schedule hours wake omarchy pair wallpaper', MoonStars),
+    ...go('themes', 'Go to Themes', 'gallery', SquaresFour), ...go('ask', 'Ask for a look', 'agent claude talk', ChatCircleText), ...go('automatic', 'Go to Automatic', 'times of day night morning midday afternoon twilight evening theme schedule hours wake omarchy pair wallpaper', MoonStars),
   ]
 }
 /** The best first: what starts with the words, then what has them somewhere, then what has all their letters in order. */
@@ -42,10 +43,13 @@ export function rank(list: Find[], q: string): Find[] {
 
 /** Ctrl K: a few letters, and the case wears the theme they find. */
 export function Finder() {
-  const open = useApp((a) => a.ui.finding)
+  const open = useApp((a) => a.ui.finding), was = useRef<HTMLElement | null>(null)
+  if (open && !was.current) was.current = document.activeElement as HTMLElement | null
+  // Gone to another page from here, what had the keyboard before is no longer there.
+  const back = () => { const e = was.current; was.current = null; return e?.isConnected && e !== document.body ? e : document.querySelector<HTMLElement>('.card.on .card-main, .pane') }
   return (
     <Dialog.Root open={open} onOpenChange={(o) => { if (!o) app.ui.endFind(false) }}>
-      <Dialog.Portal><Dialog.Backdrop className="backdrop clear" /><Dialog.Popup className="dialog finder-box" aria-label="Find a theme or something to do"><Results /></Dialog.Popup></Dialog.Portal>
+      <Dialog.Portal><Dialog.Backdrop className="backdrop clear" /><Dialog.Popup className="dialog finder-box" finalFocus={back} aria-label="Find a theme or something to do"><Results /></Dialog.Popup></Dialog.Portal>
     </Dialog.Root>
   )
 }

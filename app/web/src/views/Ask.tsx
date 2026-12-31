@@ -4,7 +4,8 @@ import * as Format from '@js/Format.js'
 import * as LedColor from '@js/LedColor.js'
 import * as Palette from '@js/Palette.js'
 import { app, useApp } from '../core/app'
-import type { Item, Offer, Said } from '../core/ask'
+import { hourOf, type Item, type Offer, type Said } from '../core/ask'
+import { PRESETS, spoken } from '../core/hours'
 import { alike } from '../core/store'
 import { Button, cx, IconButton, Menu, Say } from '../ui/kit'
 import { DARK, Strip, type StripLight } from '../ui/Strip'
@@ -101,8 +102,11 @@ function offerWords(o: Offer, desk: string): { text: ReactNode; button: string; 
     case 'put_on': return { text: <><strong>{n}</strong> is ready.</>, button: 'Put on the case', done: 'Sent to the case' }
     case 'save': return { text: <>Keep <strong>{n}</strong> with your themes.</>, button: 'Save', done: 'Saved' }
     case 'show_live': return { text: <>See <strong>{n}</strong> on the real case. Nothing is saved.</>, button: 'Show it live', done: 'Shown' }
-    case 'night': return { text: <><strong>{n}</strong> every night{HOURS(o) && ` ${HOURS(o)}`}.</>, button: 'Use at night', done: 'Night theme set' }
-    case 'morning': return { text: <><strong>{n}</strong> every morning{HOURS(o) && ` ${HOURS(o)}`}. Lights that are off come on for it.</>, button: 'Use in the morning', done: 'Morning theme set' }
+    case 'night': case 'morning': case 'time': {
+      const id = hourOf(o).trim().toLowerCase(), is = PRESETS.find((p) => p.id === id), t = is ?? { id: '', name: hourOf(o) }
+      return { text: <><strong>{n}</strong> {id === 'night' || id === 'morning' ? `every ${id}` : `for ${spoken(t)} every day`}{HOURS(o) && `, ${HOURS(o)}`}.{(o.wake ?? id === 'morning') && ' Lights that are off come on for it.'}</>,
+        button: id === 'night' || id === 'twilight' ? `Use at ${id}` : is ? `Use ${id === 'midday' ? 'at' : 'in the'} ${id}` : `Use for ${t.name}`, done: `${is?.name ?? t.name} theme set` }
+    }
     case 'pair': return { text: <><strong>{n}</strong> whenever your desktop is {desk || 'this theme'}.</>, button: 'Pair them', done: 'Paired' }
     default: return { text: `Turn the ${thing} ${o.on ? 'on' : 'off'}.`, button: o.on ? 'Turn on' : 'Turn off', done: o.on ? 'Turned on' : 'Turned off' }
   }
@@ -112,7 +116,7 @@ function Card({ o }: { o: Offer }) {
     const e = a.engine, kind = o.what === 'screens' ? 'screens' : 'lights', known = !o.theme || a.ask.knows(o.theme)
     const why = !known ? "That theme isn't there any more." : a.ask.busy ? 'It is still working on it.' : (o.what === 'lights' || o.what === 'screens') && !e.canChange(kind) ? e.waitReason
       : o.what === 'show_live' && e.power('lights') !== 'on' ? 'The lights are off.' : a.ask.saving ? 'Saving…' : o.what === 'pair' && !a.omarchy.current ? "Your desktop's theme isn't known." : ''
-    return { why, desk: Format.themeName(a.omarchy.current), hours: o.what === 'night' || o.what === 'morning' ? a[o.what].error : '' }
+    return { why, desk: Format.themeName(a.omarchy.current), hours: hourOf(o) ? a.times.problem(hourOf(o)) : '' }
   }, alike)
   const w = offerWords(o, v.desk)
   return (

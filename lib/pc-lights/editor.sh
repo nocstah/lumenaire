@@ -140,13 +140,14 @@ ed_new_name() {
   [[ ! -e $THEME_DIR/$name ]] || ed_fail 2 exists "a theme called $name already exists"
   [[ ! -f $(editor_draft_file "$name") ]] || ed_fail 2 exists "there are unsaved edits for a new theme called $name (theme discard $name drops them)"
 }
-# ed_refs <name>: what points at a theme, one per line: active, day, night, morning, map:<slug>.
+# ed_refs <name>: what points at a theme, one per line: active, day, the id of a
+# time of the day (night, morning, ...) and map:<slug>.
 ed_refs() {
   local name=$1
   [[ $(active_name) != "$name" ]] || echo active
   [[ $(cat "$DAY_SCHEME" 2>/dev/null || true) != "$name" ]] || echo day
-  [[ $(jq -r '.night_theme // empty' "$SCHED" 2>/dev/null || true) != "$name" ]] || echo night
-  [[ $(jq -r '.morning_theme // empty' "$SCHED" 2>/dev/null || true) != "$name" ]] || echo morning
+  # shellcheck disable=SC2016 # jq, not shell
+  sched 'times[] | select(.theme == $n) | .id' --arg n "$name" || true
   jq -r --arg n "$name" 'to_entries[] | select((.key | startswith("_") | not) or .key == "_default")
     | select(.value == $n) | "map:\(.key)"' "$STATE_DIR/omarchy-map.json" 2>/dev/null || true
 }
@@ -161,7 +162,8 @@ ed_refs_json() {
   jq -nc --arg refs "$refs" --argjson draft "$2" --argjson auto "$auto" --argjson pv "${pv:-null}" '
     ($refs | split("\n") | map(select(. != ""))) as $r
     | {draft: $draft, active: ($r | index("active") != null), day: ($r | index("day") != null),
-       night: ($r | index("night") != null), morning: ($r | index("morning") != null), mapped_slugs: [$r[] | select(startswith("map:")) | ltrimstr("map:")],
+       night: ($r | index("night") != null), morning: ($r | index("morning") != null),
+       times: ($r - ["active", "day"] | map(select(startswith("map:") | not))), mapped_slugs: [$r[] | select(startswith("map:")) | ltrimstr("map:")],
        auto: $auto, preview: $pv}'
 }
 # ed_lock: the main lock, but only for 5 s: an apply holds it for 20 s or
@@ -524,10 +526,10 @@ ed_screens_ctx() {
   # duplicate came from, the theme itself (no draft); none for a new theme.
   mode=$(jq -r '.mode // empty' "$dj") from=$(jq -r '.from // empty' "$dj")
   case $mode in
-    edit | saved) base=$THEME_DIR/$name/theme.json ;;
-    duplicate) base=$THEME_DIR/$from/theme.json ;;
+    edit | saved) base=$name ;;
+    duplicate) base=$from ;;
   esac
-  [[ -n $base && -f $base ]] || base=/dev/null
+  if [[ -n $base && -f $THEME_DIR/$base/theme.json ]]; then ed_saved "$base" >"$TMP/ed-scr-base.json"; base=$TMP/ed-scr-base.json; else base=/dev/null; fi
   # The jobs pending, as their records say (one cancelled, superseded or
   # without a record any more is over).
   : >"$TMP/ed-scr-jobs.tsv"
@@ -568,7 +570,8 @@ ed_screens_json() {
   else
     [[ -f $sf ]] || ed_fail 2 not-found "no theme and no draft called $name"
     dj=$TMP/ed-scr-saved.json
-    jq -n --arg name "$name" --arg root "$THEME_DIR/$name" --slurpfile t "$sf" '
+    ed_saved "$name" >"$TMP/ed-scr-v3.json"
+    jq -n --arg name "$name" --arg root "$THEME_DIR/$name" --slurpfile t "$TMP/ed-scr-v3.json" '
       {v: 1, name: $name, mode: "saved", from: null, rev: 0, media_root: $root, theme: $t[0]}' >"$dj" ||
       ed_fail 2 invalid "$sf is not valid JSON"
   fi
@@ -592,7 +595,6 @@ ed_screens_cmd() {
   ed_need_profile
   if [[ ! -f $(editor_draft_file "$name") ]]; then
     theme_exists "$name" || ed_fail 2 not-found "no theme and no draft called $name"
-    [[ $(theme_schema "$THEME_DIR/$name/theme.json") == 3 ]] || ed_fail 5 not-v3 "theme $name is a v2 theme: run migrate, or duplicate it"
   fi
   v=$(ed_screens_json "$name") || exit 1
   if [[ -n $ED_JSON ]]; then jq -c . <<<"$v"; return 0; fi
@@ -919,7 +921,7 @@ ed_view_json() {
   local name=$1 f sf probs draft=false dj sj=$TMP/ed-saved-state.json
   f=$(editor_draft_file "$name") sf=$THEME_DIR/$name/theme.json
   if [[ -f $sf ]]; then
-    jq -c --arg sha "$(ed_sha "$sf")" '{exists: true, sha256: $sha, theme: .}' "$sf" >"$sj" ||
+    ed_saved "$name" | jq -c --arg sha "$(ed_sha "$sf")" '{exists: true, sha256: $sha, theme: .}' >"$sj" ||
       die "$sf is not valid JSON"
   else
     echo '{"exists": false, "sha256": null, "theme": null}' >"$sj"
@@ -970,6 +972,18 @@ ed_as_v3() {
       "$MIG_JQ"'to_v3($p[0]; $machine) | .palette = ((.palette // {}) + $pal)' "$sf" ||
       ed_fail 2 invalid "could not convert the v2 theme $1"
   fi
+}
+# ed_saved <theme>: the saved theme as the editor has it. A v2 one is read as v3:
+# its file stays as it is until somebody saves it.
+ed_saved() {
+  if [[ $(theme_schema "$THEME_DIR/$1/theme.json") == 3 ]]; then cat "$THEME_DIR/$1/theme.json"; else ed_as_v3 "$1" '{}'; fi
+}
+# ed_fits <theme>: a v2 theme can be edited in place when its screens are this
+# PC's. One made for another PC would lose them with the first save.
+ed_fits() {
+  [[ $(theme_schema "$THEME_DIR/$1/theme.json") == 3 ]] ||
+    ed_jq --slurpfile t "$THEME_DIR/$1/theme.json" '(coverage_v2($t[0]; $P).summary == "foreign") | not' | grep -qx true ||
+    ed_fail 5 not-v3 "theme $1 is a v2 theme made for other hardware: duplicate it (theme new <name> --from $1)"
 }
 # theme new <name> [--from <theme>] [--palette k=HEX,...]
 ed_new() {
@@ -1054,11 +1068,11 @@ ed_edit() {
   fi
   theme_exists "$name" || ed_fail 2 not-found "no theme $name"
   jq -e 'type == "object"' "$sf" >/dev/null 2>&1 || ed_fail 2 invalid "$sf is not valid JSON"
-  [[ $(theme_schema "$sf") == 3 ]] || ed_fail 5 not-v3 "theme $name is a v2 theme: run migrate, or duplicate it (theme new <name> --from $name)"
+  ed_fits "$name"
   if ed_is_auto "$name"; then
     log "theme $name is generated by auto-theme: saving it stops its auto-refresh (duplicating it doesn't)"
   fi
-  cp "$sf" "$t"
+  ed_saved "$name" >"$t"
   # --fresh drops an old draft: its jobs stop, its staged media goes (below)
   local jobs='' j
   if [[ -f $f ]]; then jobs=$(ed_draft_jobs "$name"); fi
@@ -1085,7 +1099,6 @@ ed_show() {
   ed_need_profile
   if [[ ! -f $(editor_draft_file "$name") ]]; then
     theme_exists "$name" || ed_fail 2 not-found "no theme and no draft called $name"
-    [[ $(theme_schema "$THEME_DIR/$name/theme.json") == 3 ]] || ed_fail 5 not-v3 "theme $name is a v2 theme: run migrate, or duplicate it"
   fi
   if [[ -n $ED_JSON ]]; then ed_show_view "$name" "" --fast; return 0; fi
   local v; v=$(ed_view_json "$name" --fast) || exit 1
@@ -1317,17 +1330,17 @@ ed_revert() {
     edit)
       sf=$THEME_DIR/$name/theme.json
       [[ -f $sf ]] || ed_fail 2 not-found "theme $name is gone; discard the draft or save it"
+      ed_saved "$name" >"$TMP/ed-back.json"
       ed_draft_lock
-      jq --slurpfile t "$sf" --arg sha "$(ed_sha "$sf")" --argjson now "$EPOCHSECONDS" \
+      jq --slurpfile t "$TMP/ed-back.json" --arg sha "$(ed_sha "$sf")" --argjson now "$EPOCHSECONDS" \
         '.theme = $t[0] | .base_sha256 = $sha | .rev = ((.rev // 0) + 1) | .updated = $now | del(.vary)' "$f" >"$t"
       ed_draft_write "$name" <"$t"
       ed_draft_unlock ;;
     duplicate)
       if [[ -z $from ]] || ! theme_exists "$from"; then ed_fail 2 not-found "the theme it was copied from ($from) is gone"; fi
-      [[ $(theme_schema "$THEME_DIR/$from/theme.json") == 3 ]] ||
-        ed_fail 2 usage "$name was converted from a v2 theme; discard it and duplicate $from again"
+      ed_saved "$from" >"$TMP/ed-back.json"
       ed_draft_lock
-      jq --slurpfile t "$THEME_DIR/$from/theme.json" --argjson now "$EPOCHSECONDS" \
+      jq --slurpfile t "$TMP/ed-back.json" --argjson now "$EPOCHSECONDS" \
         '.theme = $t[0] | .rev = ((.rev // 0) + 1) | .updated = $now | del(.vary)' "$f" >"$t"
       ed_draft_write "$name" <"$t"
       ed_draft_unlock ;;
@@ -1640,7 +1653,8 @@ ed_rename() {
     fi
   done
   mapfile -t -O "${#changed[@]}" changed < <(
-    ed_rewrite "$SCHED" "$old" "$new" '(if .night_theme == $o then .night_theme = $n else . end) | if .morning_theme == $o then .morning_theme = $n else . end'
+    ed_rewrite "$SCHED" "$old" "$new" '(if .night_theme == $o then .night_theme = $n else . end) | (if .morning_theme == $o then .morning_theme = $n else . end)
+      | if (.times | type) == "array" then .times |= map(if (type == "object") and .theme == $o then .theme = $n else . end) else . end'
     ed_rewrite "$map" "$old" "$new" 'with_entries(if .value == $o then .value = $n else . end)'
     ed_rewrite "$CACHE/clips.json" "$old" "$new" 'if .theme == $o then .theme = $n else . end'
     ed_rewrite "$APPLIED" "$old" "$new" 'if .theme == $o then .theme = $n else . end'

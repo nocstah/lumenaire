@@ -3,7 +3,7 @@
 `lumenaire` is the command-line engine of Lumenaire (`pc-lights`, its first
 name, stays a working alias; see "Names" below). It owns every light
 and LCD screen in the case: it builds the lighting from a theme, writes it to
-the backends, keeps it across logins, switches between a day, a night and a morning theme,
+the backends, keeps it across logins, switches between a day theme and those for times of the day,
 rotates screen clips and pairs the case with the Omarchy theme. The app
 ([APP.md](APP.md)) is only a front end: every change it makes goes through
 `lumenaire`.
@@ -38,12 +38,19 @@ lumenaire undo                          the case as it was before the last chang
 lumenaire render [name]                 dry run: print what "on" would write, touch nothing
 lumenaire themes --json                 the theme list, for the app
 lumenaire previews [--force] [name...]  build theme preview images
-lumenaire schedule [status|on|off|tick] the night theme on or off; tick is what the timer runs
+lumenaire schedule [status]             the times of the day, and which theme is next
+lumenaire schedule add <time> --theme <theme> [--from HH:MM] [--to HH:MM] [--wake on|off]
+                       [--name <name>] [--icon <icon>] [--off] [--json]
+                                        a theme for a time of the day: morning, midday, afternoon,
+                                        twilight, night, or a name of your own; it is on, unless --off
+lumenaire schedule <time> [status|on|off|set ...|remove]
+                                        one of them, by its id or its name; set takes what add does
+lumenaire schedule day [status|set --theme <theme> [--json]]
+                                        the day theme, which has the other hours; the case stays as it is
+lumenaire schedule on|off               the night's switch
 lumenaire schedule set [--night <theme>] [--from HH:MM] [--to HH:MM] [--json]
                                         the night theme and its hours
-lumenaire schedule morning [status|on|off]
-lumenaire schedule morning set [--theme <theme>] [--from HH:MM] [--to HH:MM] [--wake on|off] [--json]
-                                        a theme for the morning, which turns the lights on
+lumenaire schedule tick                 what the timer runs
 lumenaire clips [status|on|off|pause|resume|next [--nowait]]
 lumenaire omarchy [status [<omarchy-theme>] | list] [--json]
                                         which case theme goes with an Omarchy theme, and why
@@ -176,7 +183,7 @@ Adding a backend (liquidctl, openrazer, …) is described in
 | `~/.config/pc-lights/scheme`, `day-scheme` | the active theme, the day theme |
 | `~/.config/pc-lights/lights`, `screens`, `clips` | `on`/`off` states |
 | `~/.config/pc-lights/alerts.json` | heat-warning defaults (`{"enabled", "cpu": {"threshold"}, "gpu": {...}, "color"}`) |
-| `~/.config/pc-lights/schedule.json` | `{"enabled", "night_theme", "night_start", "night_end", "morning_enabled", "morning_theme", "morning_start", "morning_end", "morning_wake"}`: the first four are the night's, and either half can be there alone |
+| `~/.config/pc-lights/schedule.json` | `{"v": 2, "times": [{"id", "name", "icon", "theme", "start", "end", "enabled", "wake"}]}`, six at most. A file from before the list (`enabled`, `night_theme`, `night_start`, `night_end`, and the same with `morning_`) is read as one with a night and a morning, and written as a list by the first change |
 | `~/.config/pc-lights/notices.json` | `{"v", "enabled", "coolant"}`: messages on the desktop, and from when coolant is hot |
 | `~/.config/pc-lights/omarchy-map.json` | Omarchy slug → theme, `"_default": "auto"`, `"_scene": "aurora"` (see "Omarchy themes") |
 | `~/.config/omarchy/themes/<slug>/lumenaire/` | the case look an Omarchy theme brings, if it brings one: `theme.json`, `media/`, `us88/`. Read as data only; `omarchy bundle` writes it |
@@ -196,7 +203,7 @@ variables), so `HOME=<scratch> lumenaire …` is a complete sandbox.
 | Unit | Does |
 | --- | --- |
 | `pc-lights.service` | at login: a schedule tick, then `apply-openrgb` (OpenRGB devices forget their state at power-off; Lian Li gear keeps its own, moving light apart: the tick sends that again) |
-| `pc-lights-schedule.timer` | every minute, also with the schedule off: `schedule tick` (acts where the night, the morning or the day begins, when lianli-daemon has dropped the moving light, and when it has stopped a screen's video) |
+| `pc-lights-schedule.timer` | every minute, also with the schedule off: `schedule tick` (acts where a time of the day begins or ends, when lianli-daemon has dropped the moving light, and when it has stopped a screen's video) |
 | `lumenaire-ram-drift.service` | the RAM animator: started by an apply whose RAM moves, stopped before every OpenRGB call (BACKENDS.md) |
 | `pc-lights-clips.timer` | every 30 s: `clips tick` (swaps a screen's clip when it is due) |
 | `pc-lights-feeds.timer` | every minute: `pc-lights-feeds`, cached numbers for LCD template widgets (only installed when `pc-lights-feeds` exists) |
@@ -225,24 +232,26 @@ pipeline's `lumenaire-media-<job>` (one prepare, memory-capped) and
 
 ## Schedule, clips and Omarchy pairing
 
-**Schedule.** The day has up to three stretches: the night, the morning, and the
-day for the rest. The night and the morning have a theme, hours and a switch of
-their own, and each works without the other. The timer puts the night theme on at
-`night_start`, the morning theme at `morning_start`, and the day theme when neither
-has the hour, once per boundary, so a manual pick at night holds until the next
-one. Either may cross midnight. A PC that slept through a boundary gets the theme
-of the hour it wakes in. `schedule set` changes the night theme and its hours, or
-makes the file, switched off: it writes the file only, so the case keeps what it
-has until the next boundary (exit 75: a change is running, nothing written).
-`schedule morning set` does the same for the morning.
+**Schedule.** The day theme has the day, but for its *times*: up to six stretches with a
+theme, hours and a switch of their own. A time goes by its id, which `add` makes from the
+name and which stays when the name changes: `morning`, `midday`, `afternoon`, `twilight`
+and `night` know their hours, and a name of your own gets 20:00 to 22:00 when you give
+none. The timer puts a time's theme on when it begins, and what follows when it ends,
+once per boundary, so a pick in between holds until the next one. A time may cross
+midnight. A PC that slept through a boundary gets the theme of the hour it wakes in.
+`add` and `set` write the file only, so the case keeps what it has until the next
+boundary (exit 75: a change is running, nothing written).
 
-**The morning** comes first where the two overlap: one that starts before the night is
-over ends the night. Unlike the night it also turns the lights on when they are off
-(`morning_wake`, on unless you say `--wake off`), and the screens with them when those
-are off too. Screens that are off while the lights are on stay off. Without hours
-it starts where the night ends, or at 07:00, and lasts two hours; `--from` alone
-moves the end along; twelve hours is the most. A morning that is over leaves the
-lights on, with the day theme.
+**Where two overlap**, the one that began last is on, and the other goes on after it when
+it still has hours left. Of two that begin together the shorter comes first. One
+exception: a morning that begins before the night is over ends the night, also when the
+morning is over sooner. `--from` alone moves the end along, so that a time lasts as long
+as it did; a night keeps its end.
+
+**Lights that are off** stay off when a time begins, unless it has `wake`: then they come
+on, and the screens with them when those are off too. Screens that are off while the
+lights are on stay off. A morning has it from the start (`--wake off` takes it away), the
+others don't (`--wake on`). When the time is over the lights stay on, with what follows.
 
 **Clips.** A theme screen with `"clips"` (files or folders) and `"rotate"`
 (seconds) cycles through them. A swap touches only that screen (about 1 s) and
@@ -253,7 +262,7 @@ countdown.
 switch. It works out the case theme for that slug (next section), builds it if
 it is one to build, makes it the day theme and queues the apply. The apply is
 debounced by 5 s, so flipping through Omarchy themes applies only the last one.
-In the hours of the night or morning theme the result only becomes the day theme.
+In the hours of a time of the day the result only becomes the day theme.
 
 ## Omarchy themes
 
@@ -327,8 +336,8 @@ title does where a slug is asked for (`"Tokyo Night"`).
   the theme-switch hook is missing (`hook_installed`), since the map does
   nothing at a switch without it.
 - `omarchy pair [<slug>]`: what the hook does; without a slug, the current
-  theme. It answers with `state`: `queued`, `night` or `morning` (whose hours it is:
-  saved as the day theme) or `superseded`.
+  theme. It answers with `state`: `queued`; `night`, `morning` or `time` (it is
+  the hour of one of those: saved as the day theme) or `superseded`.
 - `omarchy build [<slug>]`: makes `omarchy-<slug>` (the look the theme brings,
   or one from its colours) and stops there. The case and the day theme stay as
   they are. `theme new <name> --from omarchy-<slug>` then starts from it, with
@@ -794,7 +803,8 @@ The app reads three lock-free commands and never waits on the lock:
 - v1.2 (the theme editor): `status --json` has `"v_minor": 2`, `preview`
   (the session file above, or `null`) and `drafts` (`[{name, mode, from,
   rev, updated}]`); `themes --json` has per theme `draft` (`{rev, updated}`
-  or `null`), `editable` and `edit_block` (`null`, `"no-profile"` or `"v2"`).
+  or `null`), `editable` and `edit_block` (`null`, `"no-profile"` or `"v2"`: a v2
+  theme made for other hardware).
 - v1.3 (screen media): `status --json` has `"v_minor": 3` and `media`
   (`{running, jobs}`, MEDIA.md); the preview session gains `screens`.
   `theme screens --json` is the screens view (THEMES.md, "Editing screens").
@@ -854,14 +864,24 @@ The app reads three lock-free commands and never waits on the lock:
   `morning`: `{enabled, theme, start, end, wake}`, or `null` without one. `period` may be
   `morning`, `theme` is the one whose hours it is (`null` by day), and `override` is about
   either. With a morning alone, `night_theme` is `null`. `schedule morning set … --json`
-  gives the same five keys with `v`. In `themes --json` and in what the editor says of a
+  gives those keys with `v`. In `themes --json` and in what the editor says of a
   saved theme, `morning` is beside `night`; `omarchy status --json` has `period`, and
   `omarchy pair --json` the state `morning`.
+- v1.11 (times of the day): `status --json` has `"v_minor": 11`. `schedule` in it has
+  `times`, all of them, on or off: `[{id, name, icon, theme, start, end, enabled, wake}]`.
+  `period` is the id of the one whose hours it is, or `day`; `theme`, `override` and
+  `next_boundary` are about that one. The keys of the night and `morning` stay, taken from
+  the list. `icon` is one of `morning`, `midday`, `afternoon`, `twilight`, `night`, `clock`,
+  `game`, `film` and `work`. `schedule add … --json` and `schedule <time> set … --json`
+  give such an entry with `v`, `schedule <time> remove --json` gives `{v, removed}`, and
+  `schedule day set … --json` gives `{v, id: "day", theme}`.
+  `themes --json` has `times` per theme, the ids it is for, and so has what the editor
+  says of a saved theme, with `morning`. `omarchy pair --json` has the state `time`.
 
 Changes go through `lumenaire --detach <cmd>`: it validates at once (exit 2
 and `{"error": …}` on a bad request), starts the command in its own user unit
 and prints `{"queued": true, "unit": …}`. Allowed: `pick <name>`, `undo`,
-`on|off [target]`, `schedule on|off`, `schedule morning on|off`, `clips next --nowait`,
+`on|off [target]`, `schedule [<time>] on|off`, `clips next --nowait`,
 `previews [--force] [names]`, `detect [--probe|--no-openrgb]`.
 
 ## Layout of the code
@@ -968,9 +988,9 @@ runs at most two at a time.
   `screens.sh`: a brightness goes only to a screen that needs one, and a video
   the daemon has stopped is started again, five times at most.
 - `tests/schedule/run.sh` runs a made-up PC through its days with a clock that is a file:
-  the night, the morning and the day, alone and overlapping, across midnight, with the
-  hour the clocks skip and a PC that comes on too late; the lights that come on, and
-  what a pick and an Omarchy switch do in the morning's hours.
+  the times of the day and the day theme between them, alone and overlapping, across
+  midnight, with the hour the clocks skip and a PC that comes on too late; the lights that
+  come on, what a pick and an Omarchy switch do in those hours, and a file from before the list.
 - `tests/effects/run.sh` checks the effects' maths, that every loop fits its
   device and none flashes, and that the app's copy (`js/Effects.js`) draws the same.
 - `tests/ramdrift/run.sh [--real-openrgb]` tests the RAM drift: the frame

@@ -1,7 +1,11 @@
 import type { App } from './app'
 
 export interface Said { id: string; who: 'you' | 'agent' | 'did' | 'note' | 'trouble'; text: string }
-export interface Offer { id: string; who: 'offer'; state: 'open' | 'done'; what: 'put_on' | 'save' | 'show_live' | 'lights' | 'screens' | 'night' | 'morning' | 'pair'; theme?: string; on?: boolean; from?: string; to?: string }
+/** Which time of the day an offer is about. */
+export const hourOf = (o: Offer) => (o.what === 'time' ? o.time ?? '' : o.what === 'night' || o.what === 'morning' ? o.what : '')
+export interface Offer { id: string; who: 'offer'; state: 'open' | 'done'; what: 'put_on' | 'save' | 'show_live' | 'lights' | 'screens' | 'time' | 'night' | 'morning' | 'pair'; theme?: string;
+  /** time: a preset's id, or the name of one that is there or is to be made. (An older talk has `what` night or morning.) */
+  time?: string; on?: boolean; from?: string; to?: string; wake?: boolean }
 export type Item = Said | Offer
 export interface TalkState { agent: string; busy: boolean; theme: string; items: Item[] }
 export interface Agent { id: string; name: string }
@@ -138,7 +142,7 @@ export class Talk {
     else await this.after(o)
   }
   private async after(o: Offer) {
-    if (o.what === 'night' || o.what === 'morning') { if (!(await this.app[o.what].use({ theme: o.theme, from: o.from, to: o.to }))) return }
+    if (hourOf(o)) { if (!(await this.app.times.use(hourOf(o), { theme: o.theme, from: o.from, to: o.to, wake: o.wake === undefined ? undefined : o.wake ? 'on' : 'off' }))) return }
     else if (o.what === 'pair') {
       if (!this.app.omarchy.current) { this.error = "Your desktop's theme isn't known, so there is nothing to pair with."; this.app.changed(); return }
       if (!(await this.app.omarchy.map(o.theme!))) { this.error = "They couldn't be paired."; this.app.changed(); return }

@@ -111,26 +111,36 @@ the tests in `tests/` read them without a build.
   back. The fans turn as fast as the real ones do. Below it: lights and screens on
   and off, the temperatures and speeds, the pump's videos.
 - **Right: what you work with.** *Themes* is the gallery. *Ask* is a talk with an
-  agent. *Automatic* is what happens by itself: the night and the morning theme with their hours,
+  agent. *Automatic* is what happens by itself: the times of the day, each with its theme and hours,
   the pairing with Omarchy, the wallpaper, and the messages for when something goes
   wrong. The editor, a new theme and a screen's
   own page open in the same place.
-- **Rest on it to see it.** A variation, a moving light, an idea on the Ask page: the
-  case in the window wears it while the pointer (or the keyboard) is there, and a
-  line above it says so. Leaving takes it off, a click keeps it.
+- **Rest on it to see it.** A variation, a moving light, an idea on the Ask page, a theme
+  in any list, a time on the band: the case in the window wears it while the pointer (or
+  the keyboard) is there, and a line above it says so. Leaving takes it off, a click
+  keeps it.
 - **Colours** are on a wheel of LEDs, all three at once, and one by one in the runs
   of LEDs beside it, which open for the exact code, the brightness and what your LEDs make of
-  it. **The night and the morning** are stretches on one band from noon to noon: drag an
-  end, or a whole stretch. Where the morning follows the night they share an end, which
-  moves both. Wheel and band also take the arrow keys, and each time can be typed.
+  it. **The times of the day** are stretches on one band: drag an
+  end, or a whole stretch. Two that meet share an end, which moves both. Under it is the
+  list: a theme and a switch for each, and a click on the name opens its hours, its name and
+  icon, and whether it turns the lights on. The day theme is last, for all other hours.
+  *Add a time* has a few to choose from, and room for your own; its list of themes opens by
+  itself. Wheel and band also take the arrow keys, and each time can be typed. *For a time
+  of day*, in a theme's menu, does the same from the theme's side.
 - *Draw the case flat*, in the menu, is for a PC whose graphics card has something
   better to do. The app does it by itself when the card can't keep up. A window that
   you are not using draws less: half as often after fifteen seconds, and a quarter
   as often behind another window.
-- Looking changes nothing. *Put on the case* does, and for a moment there is a
-  button that puts the theme before it back. *Live on the case*, in the editor,
+- Looking changes nothing. *Put on the case* does, and so does choosing another theme for
+  the hours it is now. For a minute there is a button that brings back what was: the theme
+  before it, and the day theme or the time that changed with it. In the hours of a time of
+  the day, *Put on the case* asks whether you mean now, or that time from now on.
+- *Live on the case*, in the editor,
   shows your changes on the case as you make them; that needs a check of a few
   minutes the first time, which *Start it* opens in a terminal.
+- *Set it up…* puts in the hook for Omarchy's themes (`lumenaire install --hook`), in a
+  terminal where you see what it does.
 - It wears the colours of the Omarchy theme, light or dark, and changes with it.
 
 ### What you change stays
@@ -166,7 +176,7 @@ What it can do, and what it can't:
   *Save*. Opening a theme that has unsaved changes of yours, it leaves them in.
   *Edit by hand* opens the same draft in the editor, and *Back* there leads to the
   conversation again.
-- **It can't touch the case.** To put a theme on, use one at night or in the morning,
+- **It can't touch the case.** To put a theme on, use one at a time of the day,
   or pair one with Omarchy, it makes an offer: a line with a button, and only your click does
   it. A live preview of your own edits ends when you ask it for something, and
   stays off while it works, until you turn it on for that theme.

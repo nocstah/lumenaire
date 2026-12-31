@@ -109,7 +109,8 @@ export class Omarchy {
   busy: '' | 'map' | 'unmap' | 'bundle' | 'scene' = ''
   error = ''
   errorTip = ''
-  done: { verb: string; theme: string; text: string; caution: boolean } | null = null
+  /** `goes`: it is on its way to the case. */
+  done: { verb: string; theme: string; text: string; caution: boolean; goes?: boolean } | null = null
   added: Record<string, string> = {}
   effects: Json = null
   private sceneWant = ''
@@ -136,7 +137,7 @@ export class Omarchy {
     const s = this.app.engine.status ?? {}
     return theme === this.app.activeTheme && theme === s.day_theme && !this.app.engine.inFlight && this.state.generating !== true && Number(s.ts || 0) > this.askedAt
   }
-  /** Will the case change with it, right away? Not while the lights are off or the night or morning theme is on. */
+  /** Will the case change with it, right away? Not while the lights are off, or in the hours of another theme. */
   private get follows() {
     const s = this.app.engine.status ?? {}
     return this.app.engine.power('lights') !== 'off' && !(s.schedule && (s.schedule.period ?? 'day') !== 'day' && !s.schedule.override)
@@ -145,8 +146,9 @@ export class Omarchy {
   async map(theme: string): Promise<boolean> {
     if (!theme || !this.available) return false
     const stays = this.staysOn(theme)
-    return this.change('map', ['omarchy', 'map', this.current, theme, ...(stays ? [] : ['--now'])], theme,
-      `${Format.themeName(theme)} now goes with ${Format.themeName(this.current)}${!stays && this.follows && theme !== this.app.activeTheme ? ', and is going on the case' : ''}.`)
+    const goes = !stays && this.follows && theme !== this.app.activeTheme
+    if (goes) this.app.ui.settleOn(theme)
+    return this.change('map', ['omarchy', 'map', this.current, theme, ...(stays ? [] : ['--now'])], theme, `${Format.themeName(theme)} now goes with ${Format.themeName(this.current)}${goes ? ', and is going on the case' : ''}.`, goes)
   }
   unmap() { void this.change('unmap', ['omarchy', 'unmap', this.current, '--now'], '', `${Format.themeName(this.current)} is back to its automatic look${this.follows ? ', and the case follows' : ''}.`) }
   /** `replace`: the look already in the theme goes to the engine's trash first. */
@@ -167,7 +169,7 @@ export class Omarchy {
     if (this.detail && want === String(this.detail.scene || 'off')) { this.sceneWant = ''; this.app.changed(); return }
     void this.change('scene', ['omarchy', 'scene', want], '', want === 'off' ? 'Themes made from Omarchy hold still now.' : `Themes made from Omarchy have ${Light.title(want)} now.`)
   }
-  private async change(verb: Exclude<Omarchy['busy'], ''>, args: string[], theme: string, done: string): Promise<boolean> {
+  private async change(verb: Exclude<Omarchy['busy'], ''>, args: string[], theme: string, done: string, goes = false): Promise<boolean> {
     if (!this.available || this.busy) return false
     const slug = this.current
     this.busy = verb
@@ -185,7 +187,7 @@ export class Omarchy {
       const caution = verb === 'bundle' && r ? Format.omarchyCaution(r.notes) : ''
       const text = done + (caution ? ` ${caution}` : '')
       if (verb === 'bundle') this.added = { ...this.added, [slug]: theme }
-      if (this.shown) this.done = { verb, theme, text, caution: caution !== '' }
+      if (this.shown) this.done = { verb, theme, text, caution: caution !== '', goes }
       else this.app.engine.say(`omarchy-${verb}`, text)
     } else if (r?.error === 'exists') this.app.ui.askReplace(theme)
     else {
@@ -213,6 +215,8 @@ export class Omarchy {
   }
   /** Omarchy switched: this is about the new theme now. */
   onStatus() {
+    // It is there now, which the line under the case says.
+    if (this.done?.goes && this.done.theme === this.app.activeTheme) this.done = { ...this.done, goes: false, text: `${Format.themeName(this.done.theme)} now goes with ${Format.themeName(this.current)}.` }
     if (this.current === this.about) return
     this.entry = null; this.detail = null
     this.forget()
