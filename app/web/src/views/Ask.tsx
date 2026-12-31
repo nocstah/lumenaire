@@ -6,6 +6,7 @@ import * as Palette from '@js/Palette.js'
 import { app, useApp } from '../core/app'
 import { hourOf, type Item, type Offer, type Said } from '../core/ask'
 import { PRESETS, spoken } from '../core/hours'
+import { ruleOf, spelled } from '../core/sun'
 import { alike } from '../core/store'
 import { Button, cx, IconButton, Menu, Say } from '../ui/kit'
 import { DARK, Strip, type StripLight } from '../ui/Strip'
@@ -95,7 +96,8 @@ function Words({ l }: { l: Said }) {
   return <div className={l.who}>{l.text.replace(/\*\*|`/g, '').split(/\n{2,}/).map((t, i) => <p key={i}>{t}</p>)}</div>
 }
 
-const HOURS = (o: Offer) => [o.from && `from ${Format.clock(o.from)}`, o.to && `until ${Format.clock(o.to)}`].filter(Boolean).join(' ')
+const at = (v: string) => { const r = ruleOf(v); return r ? (r.by ? spelled(r) : r.what) : Format.clock(v) }
+const HOURS = (o: Offer) => [o.from && `from ${at(o.from)}`, o.to && `until ${at(o.to)}`].filter(Boolean).join(' ')
 function offerWords(o: Offer, desk: string): { text: ReactNode; button: string; done: string } {
   const n = Format.themeName(o.theme ?? ''), thing = o.what === 'screens' ? 'screens' : 'lights'
   switch (o.what) {

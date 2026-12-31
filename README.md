@@ -183,6 +183,7 @@ lumenaire schedule set --night abyss --from 23:00 --to 07:00   # the night theme
 lumenaire schedule on          # the night theme, or off
 lumenaire schedule add morning --theme sunrise --from 07:00 --to 09:00   # one to wake up to: it turns the lights on
 lumenaire schedule add "Gaming" --theme neon --from 19:00 --to 22:00     # any time, six at most
+lumenaire schedule add twilight --theme ember --from sunset --to sunset+120   # with the sun, all year
 lumenaire schedule gaming off  # or on, "set --from 20:00", "remove"
 ```
 
@@ -298,7 +299,7 @@ of your Omarchy theme:
   else, and asks before anything reaches the case. No extra key or account; what you
   write and the theme go to that agent's maker, as ever.
 - **Automatic**: themes for times of the day, such as one that lights the case in the
-  morning and a dim one for the night, the pairing with Omarchy (or a look
+  morning and a dim one for the night, by the clock or with sunrise and sunset, the pairing with Omarchy (or a look
   designed by your agent), the moving light of themes made from Omarchy, the wallpaper
   of each theme, and messages when something goes wrong.
 - **Under the case**: the lights and the screens on or off, the pump's videos, and

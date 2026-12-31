@@ -2,10 +2,14 @@ import * as Format from '@js/Format.js'
 import { reply } from './api'
 import type { App } from './app'
 import { now, Timer } from './store'
+import { ended, type Sun } from './sun'
 import type { Json } from './types'
 
-/** A time of the day as the engine has it, with a theme of its own. `wake`: lights that are off come on for it. */
-export interface Time { id: string; name: string; icon: string; theme: string; start: string; end: string; enabled: boolean; wake: boolean }
+/** A time of the day as the engine has it, with a theme of its own. `wake`: lights that are off come on for it. An end that
+ *  goes by the sun has its rule in `start_sun` or `end_sun` ("sunset+30"), and `start` and `end` are today's. `today` is
+ *  false when it has no hours today: the sun is past its other end. */
+export interface Time { id: string; name: string; icon: string; theme: string; start: string; end: string; enabled: boolean; wake: boolean; start_sun?: string; end_sun?: string; today?: boolean }
+/** `from` and `to` are HH:MM, or a rule of the sun. */
 export interface Change { theme?: string; from?: string; to?: string; wake?: 'on' | 'off'; name?: string; icon?: string }
 /** The ones that have a name already. The engine knows their hours. */
 export const PRESETS = [
@@ -28,7 +32,7 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 const flags = (o: Change) => Object.entries(o).flatMap(([k, v]) => (v ? [`--${k}`, v] : []))
 const BUSY = 'A change is running. This is saved when it finishes.'
 const SAME = "It can't start and end at the same time."
-const why = (err: string) => (/same time/.test(err) ? SAME : `That isn't saved. ${cap(Format.cleanError(err).replace(/^(pc-lights|lumenaire): /, ''))}.`)
+const why = (err: string) => (/same time/.test(err) ? SAME : /say where you are/.test(err) ? "That isn't saved. The sun isn't the same everywhere: say where you are first." : `That isn't saved. ${cap(Format.cleanError(err).replace(/^(pc-lights|lumenaire): /, ''))}.`)
 
 /** The day itself, which has every hour that is nobody else's: only its theme can be chosen. */
 export const DAY = 'day'
@@ -46,18 +50,20 @@ class Hours {
   constructor(private app: App, readonly id: string) {}
 
   /** This one, with what was chosen here in it. */
-  over(t: Time): Time {
+  over(t: Time, sun?: Sun | null): Time {
     const w = this.want
     if (!Object.keys(w).length) return t
     if (!this.soon.running && !this.sending && this.app.engine.readFrom > this.at) { this.want = {}; return t }
-    return { ...t, ...(w.theme && { theme: w.theme }), ...(w.from && { start: w.from }), ...(w.to && { end: w.to }), ...(w.wake && { wake: w.wake === 'on' }), ...(w.name && { name: w.name }), ...(w.icon && { icon: w.icon }) }
+    if (w.from) t = ended(t, 'start', w.from, sun)
+    if (w.to) t = ended(t, 'end', w.to, sun)
+    return { ...t, ...(w.theme && { theme: w.theme }), ...(w.wake && { wake: w.wake === 'on' }), ...(w.name && { name: w.name }), ...(w.icon && { icon: w.icon }) }
   }
   /** The day's theme, with the one that was chosen here. */
   day(theme: string): string { return this.over({ theme } as Time).theme }
   /** False when that can't be. */
   set(o: Change): boolean {
     const t = this.app.times.find(this.id)
-    if (t && (o.from ?? t.start) === (o.to ?? t.end)) { this.error = SAME; this.app.changed(); return false }
+    if (t && (o.from ?? t.start_sun ?? t.start) === (o.to ?? t.end_sun ?? t.end)) { this.error = SAME; this.app.changed(); return false }
     Object.assign(this.waiting, o)
     Object.assign(this.want, o)
     this.error = ''
@@ -102,6 +108,17 @@ export class Times {
   private gone: Time | null = null
   constructor(private app: App) {}
 
+  /** Today's sun, once the engine knows of it and of where this PC is. */
+  get sun(): Sun | null { return this.app.engine.status?.sun ?? null }
+  get sunny(): boolean { return this.app.engine.minor >= 12 }
+  /** Where the sun is looked up for: a city, coordinates, or `auto` for what the PC knows by itself. Why not, when that can't be. */
+  async place(what: string): Promise<string> {
+    const a = await this.app.link.run(['schedule', 'place', what.trim(), '--json'])
+    if (a.code !== 0) return a.code === 75 ? 'A change is running. Try again when it finishes.' : /list of cities/.test(a.err) ? `${what.trim()} isn't on the list. Take a bigger city near it, or its coordinates, such as 59.91, 10.75.`
+      : /latitude/.test(a.err) ? 'The first number goes from -90 to 90, the second from -180 to 180.' : why(a.err)
+    await this.app.engine.freshStatus()
+    return ''
+  }
   get list(): Time[] { const t = this.app.engine.status?.schedule?.times; return Array.isArray(t) ? t : [] }
   one(id: string): Hours { return (this.each[id] ??= new Hours(this.app, id)) }
   find(id: string): Time | undefined { return this.list.find((t) => t.id === id) }
@@ -121,7 +138,7 @@ export class Times {
   over(s: Json): Json {
     const list = s?.schedule?.times, day = this.each[DAY]
     if (day && s?.day_theme) s = { ...s, day_theme: day.day(String(s.day_theme)) }
-    return Array.isArray(list) ? { ...s, schedule: { ...s.schedule, times: list.map((t: Time) => this.each[t.id]?.over(t) ?? t) } } : s
+    return Array.isArray(list) ? { ...s, schedule: { ...s.schedule, times: list.map((t: Time) => this.each[t.id]?.over(t, s.sun) ?? t) } } : s
   }
   /** A theme for one of them. For the hour it is now it goes on the case too: what is chosen is what there is to see. */
   async choose(id: string, theme: string): Promise<boolean> {
@@ -179,7 +196,7 @@ export class Times {
   async putBack() {
     const t = this.gone
     this.gone = null
-    if (t && !(await this.add(PRESETS.some((p) => p.id === t.id) ? t.id : t.name, { name: t.name, icon: t.icon, theme: t.theme, from: t.start, to: t.end, wake: t.wake ? 'on' : 'off' }, !t.enabled)))
+    if (t && !(await this.add(PRESETS.some((p) => p.id === t.id) ? t.id : t.name, { name: t.name, icon: t.icon, theme: t.theme, from: t.start_sun ?? t.start, to: t.end_sun ?? t.end, wake: t.wake ? 'on' : 'off' }, !t.enabled)))
       this.app.engine.say('time-back', `${t.name} couldn't be put back. ${this.error}`, true)
   }
 }

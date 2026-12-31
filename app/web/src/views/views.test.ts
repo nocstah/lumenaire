@@ -59,6 +59,20 @@ describe('the day on a band', () => {
     expect(said(moved([night], 'night', 'both', -90))).toEqual(['night 21:30-05:30'])
     expect([moved([night, morning], 'morning', 'from', 120), moved([night, morning], 'morning', 'from', -480), moved([night], 'night', 'to', 960)]).toEqual([null, null, null])
   })
+  it('moves an end that goes by the sun away from it, and takes the one before along by the same rule', () => {
+    const dawn = { ...span('morning', '06:41', '08:41'), fromSun: { what: 'sunrise' as const, by: 0 }, toSun: { what: 'sunrise' as const, by: 120 } }, all = [night, dawn]
+    const later = moved(all, 'morning', 'from', 30)!
+    expect([said(later), later.map((s) => [s.fromSun?.by, s.toSun?.by])]).toEqual([['night 23:00-07:11', 'morning 07:11-08:41'], [[undefined, 30], [30, 120]]])
+    const whole = moved(all, 'morning', 'both', -15)!
+    expect([said(whole)![1], whole[1].fromSun, whole[1].toSun]).toEqual(['morning 06:26-08:26', { what: 'sunrise', by: -15 }, { what: 'sunrise', by: 105 }])
+    expect(moved([{ ...dawn, toSun: { what: 'sunset', by: 720 } }], 'morning', 'to', 15)).toBeNull()       // the engine takes no more
+  })
+  it('has a colour for every quarter, whatever the minutes, and whether a theme has one colour or more', () => {
+    for (const [a, b] of [['06:41', '08:43'], ['18:07', '18:20'], ['23:59', '00:14']]) for (const colours of [['111111'], ['111111', '222222']]) {
+      const row = bandRow(['ffffff'], [{ ...span('x', a, b), colours }], 720)
+      expect([row.length, row.filter((c) => !c).length]).toEqual([96, 0])
+    }
+  })
 })
 
 it('spreads a few colours over a strip', () => { expect(blocks(['a', 'b', 'c'], 6)).toEqual(['a', 'a', 'b', 'b', 'c', 'c']) })

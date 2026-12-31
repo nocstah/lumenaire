@@ -56,8 +56,10 @@ img, video, canvas { display: block; }
 .menu-item svg { color: var(--dim); flex: none; }
 .menu-item small { display: block; color: var(--dim); }
 .menu-item .menu-end { margin-left: auto; }
+.menu-word { margin-left: auto; padding-left: 18px; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+.menu:has(.menu-gap > svg) .menu-gap { display: grid; width: 15px; flex: none; }
 .menu-item[data-highlighted] { background: var(--pick); outline: none; }
-.menu-item[data-highlighted] :is(small, svg), .find.on :is(small, svg), .choose:is(:hover, :focus-visible) small { color: color-mix(in srgb, currentColor 78%, var(--pick)); }
+.menu-item[data-highlighted] :is(small, svg, .menu-word), .find.on :is(small, svg), .choose:is(:hover, :focus-visible) small { color: color-mix(in srgb, currentColor 78%, var(--pick)); }
 .menu-item.danger, .menu-item.danger svg { color: var(--danger); }
 .menu-line { height: 1px; background: var(--line); margin: 5px 8px; }
 

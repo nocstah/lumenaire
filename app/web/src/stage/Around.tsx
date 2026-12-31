@@ -52,7 +52,7 @@ const stateLine = (a: App): string => {
       : now?.theme === n ? `for ${spoken(now)}, until ${Format.clock(sc.next_boundary)}` : ''
     return ['On the case', why, still.word && `${still.word.toLowerCase()} light`].filter(Boolean).join(', ')
   }
-  if (st === 'timed') { const [t, ...more] = a.times.of(n); return `Your ${word(t)} theme, from ${Format.clock(t.start)}${more.length ? `, and ${Format.listWords(more.map(word))}` : ''}` }
+  if (st === 'timed') { const [t, ...more] = a.times.of(n); return `Your ${word(t)} theme, ${t.today === false ? 'but not today' : `from ${Format.clock(t.start)}`}${more.length ? `, and ${Format.listWords(more.map(word))}` : ''}` }
   if (n === s.day_theme) return 'Your day theme'
   const t = a.engine.byName[n]
   return t?.auto ? 'Made from your Omarchy theme' : a.hasScreens && lightOnly(t) ? 'Lights only: the screens stay as they are' : t?.moving ? `${Light.title(t.moving)}, a moving light` : 'Not on the case'

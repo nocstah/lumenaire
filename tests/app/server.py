@@ -158,7 +158,7 @@ try:
     log.write_text('')
     no = (['install'], ['install', '--force'], ['apply-openrgb'], ['on', 'all'], ['off'], ['pick', 'sakura'], ['undo'], ['detect'], ['migrate'], ['render'], ['explain', 'sakura'], ['--detach'], ['--detach', 'install'], ['theme'],
               ['theme', 'history', 'sakura'], ['theme', 'restore', 'sakura'], ['theme', 'set', 'x', '--patch', '/etc/passwd'], ['theme', 'preview', '--measure'], ['desktop', 'sync'], ['desktop', 'watch'], ['desktop', '--json', 'sync'], ['desktop', '--theme', 'x', 'toggle'], ['theme', 'set', 'x', '--patch-json', 'a' * 130_000], ['schedule', 'tick'], ['schedule', 'morning', 'on'], ['schedule', 'morning'], ['schedule', 'twilight', 'off'], ['schedule', 'day', 'remove'], ['schedule', 'day'], ['--detach', 'schedule', 'day', 'off'], ['--detach', 'schedule', 'tick', 'on'], ['--detach', 'schedule', 'twilight'], ['--detach', 'schedule', 'twilight', 'remove'], ['--detach', 'schedule', 'Night', 'on'], ['schedule', 'tick', 'set'], ['schedule', '--json', 'remove'],
-              ['omarchy', 'brief'], ['omarchy', 'pair'], ['app'], ['ram-drift', 'run'], ['update'], ['uninstall'], ['toggle'], ['notices'], [], 'status', [1], ['status', '--json', 'a\0b'])
+              ['omarchy', 'brief'], ['omarchy', 'pair'], ['app'], ['ram-drift', 'run'], ['update'], ['uninstall'], ['toggle'], ['notices'], ['--detach', 'schedule', 'place', 'on'], [], 'status', [1], ['status', '--json', 'a\0b'])
     for a in no:
         s, d = run(*a) if isinstance(a, list) and a != [] else (ask('POST', '/api/run', {'args': a})[0], {})
         if s != 403:
@@ -178,6 +178,10 @@ try:
     got = [json.loads(d['out'] or '{}').get('id'), run('schedule', 'twilight', 'set', '--from', '18:15', '--json')[1]['code'], [t['start'] for t in json.loads(run('status', '--json')[1]['out'])['schedule']['times'] if t['id'] == 'twilight'],
            run('schedule', 'twilight', 'remove', '--json')[1]['code'], 'twilight' in run('status', '--json')[1]['out']]
     check('a time of the day is added, changed and removed', s == 200 and got == ['twilight', 0, ['18:15'], 0, False], (got, d))
+    got = [run('schedule', 'place', '59.91, 10.75', '--json')[1]['code'], json.loads(run('schedule', 'add', 'twilight', '--theme', 'sakura', '--from', 'sunset', '--off', '--json')[1]['out'] or '{}'), json.loads(run('status', '--json')[1]['out'])['sun'],
+           run('schedule', 'twilight', 'remove', '--json')[1]['code'], run('schedule', 'place', 'auto', '--json')[1]['code']]
+    check('… and one that goes by the sun, with the place it is looked up for', got[0] == got[3] == got[4] == 0 and (got[1].get('start_sun'), got[1].get('end_sun')) == ('sunset', 'sunset+120') and got[2]['place'] == {'name': '', 'from': 'own'}
+          and got[1]['start'] == got[2]['sunset'], got)
     s, d = run('schedule', 'day', 'set', '--theme', 'aurora', '--json')
     got = json.loads(run('status', '--json')[1]['out'])
     check('… and so is the day theme, while the case keeps what it has', s == 200 and json.loads(d['out'] or '{}').get('theme') == 'aurora' and (got['day_theme'], got['theme']) == ('aurora', 'sakura'), d)
@@ -254,7 +258,7 @@ try:
     check('it works on a draft, says what it did, and offers the rest', t['theme'] == 'tokyo-rain' and who == ['you', 'did', 'did', 'did', 'did', 'offer', 'agent'] and t['items'][5]['what'] == 'put_on' and t['items'][6]['text'] == 'Deep blue rain.', t)
     draft = json.loads(run('theme', 'show', 'tokyo-rain', '--json')[1]['out'])
     check('… which is the theme as asked for, not saved', draft['theme']['scene'] == {'effect': 'rain', 'period': 50} and not (conf / 'themes/tokyo-rain').exists(), draft['theme'])
-    check('the window hears of the talk and of each change to the draft', sum(m['type'] == 'draft' for m in heard) == 3 and heard[-1]['type'] == 'ask' and heard[-1]['talk']['busy'] is False, [m['type'] for m in heard][-9:])
+    check('the window hears of the talk and of each change to the draft', sum(m['type'] == 'draft' for m in heard) == 3 and [m for m in heard if m['type'] == 'ask'][-1]['talk']['busy'] is False, [m['type'] for m in heard][-9:])
     reach = [a for a in ran() if a[:1] in (['--detach'], ['pick'], ['on'], ['off'], ['schedule'], ['clips'], ['undo']) or a[:2] in (['theme', 'save'], ['theme', 'preview'], ['theme', 'delete'], ['theme', 'discard'], ['omarchy', 'map'])]
     check('nothing it ran reaches the case or saves anything', reach == [] and len(ran()) > 5, reach)
     r = runs()[0]
@@ -332,6 +336,17 @@ try:
     check('every light dark, in a theme that has nothing yet', 'isError' not in r, r)
     r = here.call('offer', {'what': 'pair', 'theme': 'sakura'})
     check('no pairing where the desktop has no theme', bool(r.get('isError')) and 'no theme to pair with' in said(r), r)
+
+    # A time that goes by the sun: as a rule, and never where that is.
+    by_hand(['schedule', 'place', '59.91,10.75', '--name', 'Sandvika'])
+    by_hand(['schedule', 'add', 'twilight', '--theme', 'sakura', '--from', 'sunset', '--off'])
+    seen = json.loads(said(here.call('see_case', {})))
+    dusk = [t for t in seen['times_of_day'] if t['time'] == 'Twilight']
+    check('it hears that a time goes by the sun, and not where that is', seen['by_the_sun'] is True and [(t['from'], t['to']) for t in dusk] == [('sunset', 'sunset+120')] and not [w for w in ('Sandvika', '59.9', '10.75') if w in json.dumps(seen)], seen)
+    r = [here.call('offer', {'what': 'time', 'time': 'Dusk', 'theme': 'sakura', 'from': a, 'to': b}) for a, b in (('sunset-30', 'sunset+90'), ('sunset+721', '22:00'), ('dusk', '22:00'))]
+    check('it can offer one, and not with a rule that is none', [bool(x.get('isError')) for x in r] == [False, True, True] and here.items[-1].get('from') == 'sunset-30', r)
+    by_hand(['schedule', 'twilight', 'remove'])
+    by_hand(['schedule', 'place', 'auto'])
 
     # The words that come close together, and a name without room for a number.
     said_so = []

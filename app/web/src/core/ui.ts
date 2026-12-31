@@ -1,6 +1,7 @@
 import * as Format from '@js/Format.js'
 import type { App } from './app'
 import { DAY, MOST, PRESETS, spoken, word, type Time } from './hours'
+import { fromTo } from './sun'
 import type { Json, Theme } from './types'
 
 export type Page = 'themes' | 'ask' | 'automatic' | 'editor' | 'new' | 'screen'
@@ -278,7 +279,7 @@ export class Ui {
   timesFor(name: string): { id: string; name: string; icon: string; note: string; has: boolean; set: boolean }[] {
     const a = this.app, { times } = a, is = (t: string) => (t === name ? 'This one' : Format.themeName(t)), any = times.list.length > 0
     if (!a.engine.status || a.engine.minor < 11) return []
-    return [...times.list.map((t) => ({ id: t.id, name: t.name, icon: t.icon, note: `${is(t.theme)}, ${Format.clock(t.start)} to ${Format.clock(t.end)}${t.enabled ? '' : ', off'}`, has: t.theme === name && t.enabled, set: true })),
+    return [...times.list.map((t) => ({ id: t.id, name: t.name, icon: t.icon, note: `${is(t.theme)}, ${t.today === false ? 'not today' : `${Format.clock(t.start)} to ${Format.clock(t.end)}`}${t.enabled ? '' : ', off'}`, has: t.theme === name && t.enabled, set: true })),
       ...(any ? [{ id: DAY, name: 'Day', icon: DAY, note: `${is(times.theme(DAY))}, all other hours`, has: times.theme(DAY) === name, set: true }] : []),
       ...(times.list.length < MOST ? PRESETS.filter((p) => !times.find(p.id)).map((p) => ({ id: p.id, name: `Add ${p.name.toLowerCase()}`, icon: p.id, note: '', has: false, set: false })) : [])]
   }
@@ -290,7 +291,7 @@ export class Ui {
     if (was && !was.enabled) await a.turn(id, true)
     if (now || (!was && id !== DAY && (await times.begin(id)))) return     // it goes on the case, and that is told with its own way back
     const t = times.find(id)
-    a.engine.say('time-given', `${n} is your ${t ? word(t) : 'day'} theme${t ? `, from ${Format.clock(t.start)} to ${Format.clock(t.end)}` : ' now'}.`, false, { action: 'untime', about: name })
+    a.engine.say('time-given', `${n} is your ${t ? word(t) : 'day'} theme${t ? `, ${fromTo(t)}` : ' now'}.`, false, { action: 'untime', about: name })
     this.untime = async () => {
       if (!was && id !== DAY) { await times.remove(id, true); return }
       await times.one(id).write({ theme: had })

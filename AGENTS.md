@@ -18,6 +18,7 @@ drives real lights, and may be running from this very checkout: when
 | `lib/pc-lights/editor.jq`, `vary.jq` | the theme editor's maths, and a theme in a few related colours (`theme vary`); read as text too |
 | `lib/pc-lights/effects.py`, `js/Effects.js` | the maths of the moving light, twice: for the devices and for the app's drawing. A test holds them equal, so change both |
 | `lib/pc-lights/tools/auto-theme` | builds a case theme from an Omarchy theme, and checks a look that comes with one |
+| `lib/pc-lights/place.sh` | where this PC is, for the times that follow the sun; never asked over the network, never in `status --json` as coordinates |
 | `lib/pc-lights/notify.sh` | what is told on the desktop when something goes wrong with the app closed |
 | `js/` | the app's words and colour maths. `.pragma library` and `.import` are from the time of the bar plugin; `app/web/vite.config.ts` reads them as modules, and the tests as they are |
 | `app/` | the app in its own window: `serve.py` (the server), `ask.py` (the agent in it), `open.py` (`lumenaire app`), `web/` (React; `make app` builds it into `dist/`, which is committed) |
@@ -80,7 +81,7 @@ Up to four at once is fine; they use scratch homes.
 | `tests/effects/run.sh` | the maths of the effects, the loops and that none flashes, `js/Effects.js` against `effects.py` | 6 s |
 | `tests/lianli/run.sh` | daemon helpers, screen templates, sending the loops and bringing them back, a screen whose video stopped | 40 s |
 | `tests/e2e/run.sh` | detect, render, JSON and `install` on three made-up PCs; the agent skill; from the old plugin, `update`, `uninstall` | 5 s |
-| `tests/schedule/run.sh` | the times of the day: boundaries, overlaps, waking the lights, the clocks changing, an older file | 6 s |
+| `tests/schedule/run.sh` | the times of the day: boundaries, overlaps, waking the lights, the clocks changing, an older file, sunrise and sunset | 9 s |
 | `tests/detect/run.sh`, `tests/migrate/run.sh` | the hardware profile; v2 to v3 themes | 5 s each |
 | `tests/omarchy/run.sh` | the Omarchy pairing, `lumenaire omarchy`, looks that come with a theme, `undo` | 90 s |
 | `tests/desktop/run.sh` | the desktop wallpaper | 10 s |

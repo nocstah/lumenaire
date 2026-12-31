@@ -46,6 +46,8 @@ Behaviour rules:
 - Every change of the theme on the case can be taken back for a minute, with the day
   theme or the time of the day that changed with it.
 - The morning turns on lights that are off, unless the person switches that off.
+- A time that follows the sun moves by itself, and hours that the person chose by the clock
+  never do. Where the PC is stays on the PC.
   Another time of the day does so only when they ask for it, and nothing else does.
 - Re-applying the active theme asks first.
 - Repeated picks coalesce; the last one wins and the others never start.

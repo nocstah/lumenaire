@@ -79,9 +79,11 @@ TOOLS = [
     {'name': 'see_picture', 'description': 'Look at one of the pictures find_pictures gave.', 'inputSchema': {'type': 'object', 'properties': {'id': S}, 'required': ['id'], 'additionalProperties': False}},
     {'name': 'show_picture', 'description': 'Puts a picture or video on a screen in the draft, cut to its size. id is from find_pictures, or "none" to leave the screen as it is.',
      'inputSchema': {'type': 'object', 'properties': {'screen': S, 'id': S}, 'required': ['screen', 'id'], 'additionalProperties': False}},
-    {'name': 'offer', 'description': 'Gives the person a button for something only they may do. put_on: save the open draft (or take the saved theme named) and put it on the case. save: only save it. show_live: show the draft on the case without saving. lights/screens: on or off. time: a theme that comes on by itself at a time of the day, with its hours; the day theme has the rest of the day. It has to be one that suits what they asked for; where two overlap, the one that began last is on, and there can be six at most. pair: the case theme that goes with their desktop theme.',
-     'inputSchema': {'type': 'object', 'properties': {'what': {'type': 'string', 'enum': ['put_on', 'save', 'show_live', 'lights', 'screens', 'time', 'pair']}, 'theme': S, 'on': {'type': 'boolean'}, 'time': {**S, 'description': 'morning, midday, afternoon, twilight or night, or a short name for a time of their own, such as Gaming; or one that see_case has'}, 'from': {**S, 'description': 'HH:MM'}, 'to': {**S, 'description': 'HH:MM'}, 'wake': {'type': 'boolean', 'description': 'time: lights that are off come on for it. Without it only the morning does that.'}}, 'required': ['what'], 'additionalProperties': False}},
+    {'name': 'offer', 'description': 'Gives the person a button for something only they may do. put_on: save the open draft (or take the saved theme named) and put it on the case. save: only save it. show_live: show the draft on the case without saving. lights/screens: on or off. time: a theme that comes on by itself at a time of the day, with its hours; the day theme has the rest of the day. For words like sunset, dusk or dawn give the hours by the sun, when see_case says by_the_sun. It has to be one that suits what they asked for; where two overlap, the one that began last is on, and there can be six at most. pair: the case theme that goes with their desktop theme.',
+     'inputSchema': {'type': 'object', 'properties': {'what': {'type': 'string', 'enum': ['put_on', 'save', 'show_live', 'lights', 'screens', 'time', 'pair']}, 'theme': S, 'on': {'type': 'boolean'}, 'time': {**S, 'description': 'morning, midday, afternoon, twilight or night, or a short name for a time of their own, such as Gaming; or one that see_case has'}, 'from': {**S, 'description': 'HH:MM, or by the sun, all year: sunrise, sunset, sunset+30, sunrise-60 (minutes)'}, 'to': {**S, 'description': 'the same'}, 'wake': {'type': 'boolean', 'description': 'time: lights that are off come on for it. Without it only the morning does that.'}}, 'required': ['what'], 'additionalProperties': False}},
 ]
+# An end of a time of the day, by the clock or by the sun.
+HOUR = re.compile(r'([01]\d|2[0-3]):[0-5]\d|(sunrise|sunset)([+-]([1-6]?\d{1,2}|7[01]\d|720))?')
 # What the agent may write in a theme: its light and its description. Screens have a tool of their own.
 WRITES = re.compile(r'/(palette|roles|scene|motion|led|_about)(/.*)?|/screens/@[\w.]+/brightness')
 MOST_TIMES = 6              # as the engine has it
@@ -569,7 +571,8 @@ class Talk:
         sc, om = s.get('schedule') or {}, s.get('omarchy') or {}
         out.update(on_the_case=s.get('theme'), lights=s.get('lights'), screens=s.get('screens'),
                    day_theme=s.get('day_theme'), now=sc.get('period'),
-                   times_of_day=[{'time': t.get('name'), 'theme': t.get('theme'), 'from': t.get('start'), 'to': t.get('end'), 'wake': t.get('wake'), 'on': t.get('enabled')} for t in sc.get('times') or []],
+                   times_of_day=[{'time': t.get('name'), 'theme': t.get('theme'), 'from': t.get('start_sun') or t.get('start'), 'to': t.get('end_sun') or t.get('end'), 'wake': t.get('wake'), 'on': t.get('enabled')} for t in sc.get('times') or []],
+                   by_the_sun=bool(s.get('sun')),       # and never where that is
                    desktop_theme=om.get('current'), goes_with_it=om.get('maps_to'))
         try:
             v = self.engine('theme', 'screens', self.theme or str(s.get('theme')))
@@ -753,15 +756,18 @@ class Talk:
         else:
             card['on'] = o['on']
         if what == 'time':
-            card['time'], there = a_time(o.get('time')), (self.engine('status').get('schedule') or {}).get('times') or []
+            s = self.engine('status')
+            card['time'], there, sun = a_time(o.get('time')), (s.get('schedule') or {}).get('times') or [], s.get('sun')
             if len(there) >= MOST_TIMES and card['time'].lower() not in {str(t.get(k)).lower() for t in there for k in ('id', 'name')}:
                 raise Wrong(f'there are {len(there)} times of the day already, and no more fit; take one of those: ' + ', '.join(str(t.get('name')) for t in there))
             if isinstance(o.get('wake'), bool):
                 card['wake'] = o['wake']
             for k in ('from', 'to'):
                 if o.get(k):
-                    if not re.fullmatch(r'([01]\d|2[0-3]):[0-5]\d', str(o[k])):
-                        raise Wrong(f'{k}: write it as HH:MM')
+                    if not HOUR.fullmatch(str(o[k])):
+                        raise Wrong(f'{k}: write it as HH:MM, or by the sun, such as sunset or sunrise-30')
+                    if str(o[k]).startswith('sun') and not sun:
+                        raise Wrong(f'{k}: their PC does not know where it is, so the sun is no help; use HH:MM')
                     card[k] = o[k]
         with self.lock:         # one button for one thing: a newer one takes its place
             self.live()

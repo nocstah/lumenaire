@@ -12,6 +12,16 @@
 - All of them are on one band, each to be dragged; two that meet share an end. Where two
   overlap, the one that began last is on, and the other goes on after it. The day theme has
   the rest of the day. Your night theme and its hours are in the list already.
+- **A time can follow the sun.** It begins or ends at sunrise or sunset, or so long before
+  or after it, and moves along with the seasons by itself. The small sun beside an hour has
+  the choices, with today's time for each. On the band such an end is dragged like any
+  other, and says "30 min after sunset". A new Twilight begins at sunset from the start.
+  Your Morning and Night stay with the clock until you change them. In a terminal:
+  `lumenaire schedule morning set --from sunrise --to sunrise+120`.
+- Where you are comes from Omarchy's weather when you chose a place there, or else it is the
+  city of your time zone. *Change the place* takes another city or coordinates, and so does
+  `lumenaire schedule place <city>`. Nothing is asked over the network, and the place stays
+  on this PC: the agent on the *Ask* page isn't told either.
 - `lumenaire schedule add twilight --theme <theme>`, or `add "Gaming" --theme <theme> --from
   19:00 --to 22:00`; then `lumenaire schedule <time> set …`, `on`, `off` and `remove`.
   `schedule set --night …` and `schedule on` or `off` are still the night's.
@@ -22,11 +32,15 @@
   first change to it.
 - On a PC without Lian Li gear the night theme never came on: the schedule waited for
   the Lian Li daemon. It no longer does.
+- *Automatic* went blank when a theme of a single colour had hours that weren't on a quarter,
+  such as 18:20. It no longer does.
+- An earlier start for the night leaves its end where it was, in the app too.
 - A night that ends in the hour the clocks skip in spring now ends that day too.
 - When the schedule or an Omarchy theme ends a live preview, the line in the editor says
   which. It said "another change".
 - `status --json` is v1.11: `schedule.times`, and the id of any of them as a `period`
-  (v1.10: `schedule.morning`). `themes --json` has `times` for each theme.
+  (v1.10: `schedule.morning`). `themes --json` has `times` for each theme. v1.12 has `sun`,
+  and `start_sun`, `end_sun` and `today` in a time that follows it.
 
 ### Easier to find your way in the app
 

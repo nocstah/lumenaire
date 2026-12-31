@@ -98,9 +98,13 @@ up. Sentence case everywhere.
   the times, so that a night lies in one piece. What the day theme has is without an
   outline. Where two times meet there is one handle, not two to miss. A time that is off is a
   faint outline that can't be dragged. Only the end that is held says its hour.
+  An end that follows the sun says its rule too, and only then a small sun over the band shows
+  where it rises and sets.
 - **The times of the day** are rows in the order of the band. Closed, a row has what is
   changed often: the theme and the switch. It opens for the rest, one at a time. Its small
-  line says what will really happen: where another time cuts it short, that hour. The day
+  line says what will really happen: where another time cuts it short, that hour. An end is
+  a field for the clock or a button for the sun, never both; a choice that depends on the
+  sun shows today's hour beside it. The day
   theme is the last row, without a switch: it has the hours no other row has.
 - **A list of themes** is the same everywhere: strips and names, a field to search in, and
   the case wears the one rested on or found. Choosing for the hours it is now puts it on.

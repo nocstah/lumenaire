@@ -96,7 +96,7 @@ ALLOWED = (
     ('status', '--json'), ('themes', '--json'), ('sensors', '--json'), ('effects', '--json'),
     ('--detach', 'pick'), ('--detach', 'undo'), ('--detach', 'detect'), ('--detach', 'previews'),
     ('--detach', 'on', 'lights'), ('--detach', 'off', 'lights'), ('--detach', 'on', 'screens'), ('--detach', 'off', 'screens'),
-    ('--detach', 'schedule', 'on'), ('--detach', 'schedule', 'off'), ('schedule', 'set'), ('schedule', 'add'),    # and see a_time
+    ('--detach', 'schedule', 'on'), ('--detach', 'schedule', 'off'), ('schedule', 'set'), ('schedule', 'add'), ('schedule', 'place'),    # and see a_time
     ('--detach', 'clips', 'next'), ('clips', 'pause'), ('clips', 'resume'),
     *(('theme', verb) for verb in ('new', 'duplicate', 'edit', 'show', 'set', 'light', 'vary', 'save', 'delete', 'undelete', 'rename',
                                    'discard', 'screens', 'media', 'preview')),
@@ -115,7 +115,7 @@ def a_time(args):
     The day itself has a theme too, and nothing else."""
     detached = args[0] == '--detach'
     of, who, verb = args[1:] if detached and len(args) == 4 else args[:3] if not detached and len(args) >= 3 else ('', '', '')
-    return (of == 'schedule' and bool(re.fullmatch(r'[a-z0-9][a-z0-9-]*', who)) and who not in ('status', 'on', 'off', 'set', 'add', 'tick')
+    return (of == 'schedule' and bool(re.fullmatch(r'[a-z0-9][a-z0-9-]*', who)) and who not in ('status', 'on', 'off', 'set', 'add', 'tick', 'place')
             and verb in (('on', 'off') if detached else ('set', 'remove')) and (who != 'day' or verb == 'set'))
 
 

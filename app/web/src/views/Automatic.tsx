@@ -7,13 +7,15 @@ import * as Light from '@js/Light.js'
 import * as Palette from '@js/Palette.js'
 import { app, useApp } from '../core/app'
 import { DAY, MOST, PRESETS, spoken, type Change } from '../core/hours'
+import { begun, follows, ruleOf } from '../core/sun'
 import { alike } from '../core/store'
 import type { Json, Theme } from '../core/types'
-import { Button, CopyButton, cx, IconButton, Menu, Row, Say, Segmented, Slider, Switch, TimeField, Tip, type MenuItem } from '../ui/kit'
+import { Button, CopyButton, cx, IconButton, Menu, Row, Say, Segmented, Slider, Switch, Tip, type MenuItem } from '../ui/kit'
 import { DARK, Strip } from '../ui/Strip'
 import { ThemePicker } from '../ui/ThemePicker'
-import { along, clock, DayBand, iconOf, ICONS, joints, lasts, minutes, start, type Stretch } from './DayBand'
+import { along, clock, DayBand, iconOf, ICONS, joints, minutes, start, type Stretch } from './DayBand'
 import { AppMenu, Tabs } from './Shell'
+import { Ends } from './When'
 
 /** What changes by itself: at a time of the day, with the desktop's theme, and on the desktop. And what is told while no window is open. */
 export function Automatic() {
@@ -37,16 +39,17 @@ const OWN: Fresh = { id: '', name: '', text: 'Give it a name, then choose its th
 function Hours() {
   const v = useApp((a) => {
     const e = a.engine
-    return { ready: !!e.status && e.minor >= 11, now: Math.floor(((e.now - new Date().getTimezoneOffset() * 60) % 86400) / 60), day: colours(e.byName[a.times.theme(DAY)]),
-      times: a.times.list.map((t): Stretch => ({ id: t.id, name: t.name, icon: t.icon, from: minutes(t.start), to: minutes(t.end), colours: colours(e.byName[t.theme]), on: e.opBusy(`time:${t.id}`) ? e.ops[`time:${t.id}`]?.desired === true : t.enabled })) }
+    return { ready: !!e.status && e.minor >= 11, now: Math.floor(((e.now - new Date().getTimezoneOffset() * 60) % 86400) / 60), day: colours(e.byName[a.times.theme(DAY)]), sun: a.times.sun, away: a.times.list.filter((t) => t.today === false).map((t) => t.id),
+      times: a.times.list.map((t): Stretch => ({ id: t.id, name: t.name, icon: t.icon, from: minutes(t.start), to: minutes(t.end), fromSun: ruleOf(t.start_sun), toSun: ruleOf(t.end_sun), colours: colours(e.byName[t.theme]), on: e.opBusy(`time:${t.id}`) ? e.ops[`time:${t.id}`]?.desired === true : t.enabled })) }
   }, alike)
   const [open, setOpen] = useState(''), [fresh, setFresh] = useState<Fresh | null>(null), was = useRef(-1)
   if (!v.ready) return null
-  const begins = (was.current = start(v.times.filter((t) => t.on), was.current, v.times.filter((t) => !t.on))), left = PRESETS.filter((p) => !v.times.some((t) => t.id === p.id)), none = !v.times.length
+  // One that the sun leaves no hours today is not on the band.
+  const seen = v.times.filter((t) => !v.away.includes(t.id)), begins = (was.current = start(seen.filter((t) => t.on), was.current, seen.filter((t) => !t.on))), left = PRESETS.filter((p) => !v.times.some((t) => t.id === p.id)), none = !v.times.length
   // Without any there are two to begin with.
   const offered: Fresh[] = fresh ? [fresh] : none ? [PRESETS[4], PRESETS[0]] : [], full = v.times.length >= MOST
   // Where one is cut short by another: when, and by which.
-  const lit = v.times.filter((t) => t.on), ends = joints(lit), then = (t: Stretch) => { const n = lit.find((x) => x.id === ends.find((j) => j.from === t.id)?.to); return n && n.from !== t.to ? `${Format.clock(clock(n.from))}, then ${n.name}` : '' }
+  const lit = seen.filter((t) => t.on), sun = v.sun?.sunrise && v.sun.sunset && seen.some((t) => t.on && (t.fromSun || t.toSun)) ? { rise: minutes(v.sun.sunrise), set: minutes(v.sun.sunset) } : null, ends = joints(lit), then = (t: Stretch) => { const n = lit.find((x) => x.id === ends.find((j) => j.from === t.id)?.to); return n && n.from !== t.to ? { at: clock(n.from), name: n.name } : null }
   const add = (f: Fresh | null) => { app.times.error = ''; setFresh(f); setOpen('') }
   // What is opened is what the case in the drawing wears.
   const show = (id: string) => { setOpen(id); if (id) app.ui.settleOn(app.times.theme(id)); if (id === DAY) document.getElementById('at-day')?.scrollIntoView({ block: 'nearest' }) }
@@ -57,7 +60,7 @@ function Hours() {
   return (
     <Part id="hours" title="Times of day" text={none ? 'A theme can come on by itself, and go again when its hours are over.' : 'Each has a theme of its own. The day has all other hours.'}
       end={full ? <Button icon={Plus} disabled tip={`${MOST} is the most. Remove one first.`}>Add a time</Button> : <Menu items={more}><Button icon={Plus}>Add a time</Button></Menu>}>
-      {!none && <DayBand now={v.now} day={v.day} times={v.times} begins={begins} onOpen={show} onRest={(id) => app.ui.peek(id && app.times.theme(id))} onChange={(o) => { for (const { id, ...h } of o) app.times.one(id).set(h) }} />}
+      {!none && <DayBand now={v.now} day={v.day} times={seen} begins={begins} sun={sun} onOpen={show} onRest={(id) => app.ui.peek(id && app.times.theme(id))} onChange={(o) => { for (const { id, ...h } of o) app.times.one(id).set(h) }} />}
       <div className="hours">
         {[...v.times].sort((a, b) => along(a.from, begins) - along(b.from, begins)).map((t) => <Hour key={t.id} id={t.id} then={then(t)} open={open === t.id} onOpen={(o) => show(o ? t.id : '')} />)}
         {offered.map((f) => <Adding key={f.id || 'own'} f={f} now={!!fresh} onDone={(id) => { setFresh(null); setOpen(id) }} onDrop={fresh ? () => add(null) : undefined} />)}
@@ -67,7 +70,7 @@ function Hours() {
   )
 }
 /** One of them: its hours in words, its theme and its switch. It opens for everything else. */
-function Hour({ id, then, open, onOpen }: { id: string; then: string; open: boolean; onOpen: (o: boolean) => void }) {
+function Hour({ id, then, open, onOpen }: { id: string; then: { at: string; name: string } | null; open: boolean; onOpen: (o: boolean) => void }) {
   const kind = `time:${id}` as const, box = useRef<HTMLElement>(null)
   const v = useApp((a) => {
     const e = a.engine, s = e.status?.schedule
@@ -77,10 +80,9 @@ function Hour({ id, then, open, onOpen }: { id: string; then: string; open: bool
   // Opened from the band it may be out of sight.
   useEffect(() => { if (open) box.current?.scrollIntoView({ block: 'nearest' }) }, [open])
   if (!t) return null
-  const set = (o: Change) => app.times.one(id).set(o), I = iconOf(t.icon), instead = v.want && v.mine && v.override && v.active !== t.theme && !v.going, hours = `${Format.clock(t.start)} to ${Format.clock(t.end)}`
-  const text = !v.want ? `Off. ${hours}` : instead ? `${Format.themeName(v.active)} is on instead, until ${Format.clock(v.until)}` : v.mine && v.going ? 'Going on the case…' : v.mine ? `On now, until ${Format.clock(v.until)}` : `${then ? `${Format.clock(t.start)} to ${then}` : hours}${t.wake ? `${then ? '. T' : ', t'}urns the lights on` : ''}`
-  // A later start keeps it as long as it is.
-  const from = (at: string) => set({ from: at, to: clock(minutes(at) + lasts(minutes(t.start), minutes(t.end))) })
+  const set = (o: Change) => app.times.one(id).set(o), I = iconOf(t.icon), instead = v.want && v.mine && v.override && v.active !== t.theme && !v.going, sun = follows(t)
+  const away = t.today === false, hours = away ? 'Not today: the sun leaves it no hours' : `${Format.clock(t.start)} to ${Format.clock((v.want && then?.at) || t.end)}${sun && ` with ${sun}`}`
+  const text = !v.want ? `Off. ${hours}` : instead ? `${Format.themeName(v.active)} is on instead, until ${Format.clock(v.until)}` : v.mine && v.going ? 'Going on the case…' : v.mine ? `On now, until ${Format.clock(v.until)}` : `${hours}${then ? `, then ${then.name}` : ''}${!t.wake || away ? '' : then ? '. Turns the lights on' : ', turns the lights on'}`
   return (
     <section ref={box} className={cx('hour', open && 'open', !v.want && 'off')} aria-label={t.name}>
       <header>
@@ -92,7 +94,7 @@ function Hour({ id, then, open, onOpen }: { id: string; then: string; open: bool
       <Say text={v.error} level="urgent" />
       {open && (
         <div className="hour-in">
-          <div className="ctl"><span className="ctl-name">Hours</span><div className="times"><TimeField label="From" value={Format.clock(t.start)} onChange={from} /><TimeField label="to" value={Format.clock(t.end)} onChange={(at) => set({ from: t.start, to: at })} /></div></div>
+          <div className="ctl"><span className="ctl-name">Hours</span><Ends t={t} onFrom={(at) => set(begun(t, at))} onTo={(at) => set({ from: t.start_sun ?? t.start, to: at })} /></div>
           <div className="ctl"><span className="ctl-name">Lights</span><label className="wake"><Switch label={`Turn the lights on for ${spoken(t)}`} on={t.wake} onChange={(on) => set({ wake: on ? 'on' : 'off' })} />Turn them on when they are off</label></div>
           <div className="ctl"><span className="ctl-name">Name</span><NameField value={t.name} label="Name" onChange={(name) => set({ name })} /></div>
           <div className="ctl"><span className="ctl-name">Icon</span><Segmented label="Icon" value={t.icon} options={Object.entries(ICONS).map(([value, i]) => ({ value, label: '', icon: i.icon, tip: i.name }))} onChange={(icon) => set({ icon })} /></div>

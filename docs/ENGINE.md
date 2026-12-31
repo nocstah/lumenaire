@@ -39,16 +39,19 @@ lumenaire render [name]                 dry run: print what "on" would write, to
 lumenaire themes --json                 the theme list, for the app
 lumenaire previews [--force] [name...]  build theme preview images
 lumenaire schedule [status]             the times of the day, and which theme is next
-lumenaire schedule add <time> --theme <theme> [--from HH:MM] [--to HH:MM] [--wake on|off]
+lumenaire schedule add <time> --theme <theme> [--from <when>] [--to <when>] [--wake on|off]
                        [--name <name>] [--icon <icon>] [--off] [--json]
                                         a theme for a time of the day: morning, midday, afternoon,
-                                        twilight, night, or a name of your own; it is on, unless --off
+                                        twilight, night, or a name of your own; it is on, unless --off.
+                                        <when> is HH:MM, or by the sun: sunrise, sunset+30, sunrise-15
 lumenaire schedule <time> [status|on|off|set ...|remove]
                                         one of them, by its id or its name; set takes what add does
 lumenaire schedule day [status|set --theme <theme> [--json]]
                                         the day theme, which has the other hours; the case stays as it is
+lumenaire schedule place [auto | <city> | <lat>,<lon> [--name <name>]] [--json]
+                                        where the sun is looked up for; auto: what this PC knows by itself
 lumenaire schedule on|off               the night's switch
-lumenaire schedule set [--night <theme>] [--from HH:MM] [--to HH:MM] [--json]
+lumenaire schedule set [--night <theme>] [--from <when>] [--to <when>] [--json]
                                         the night theme and its hours
 lumenaire schedule tick                 what the timer runs
 lumenaire clips [status|on|off|pause|resume|next [--nowait]]
@@ -183,14 +186,14 @@ Adding a backend (liquidctl, openrazer, …) is described in
 | `~/.config/pc-lights/scheme`, `day-scheme` | the active theme, the day theme |
 | `~/.config/pc-lights/lights`, `screens`, `clips` | `on`/`off` states |
 | `~/.config/pc-lights/alerts.json` | heat-warning defaults (`{"enabled", "cpu": {"threshold"}, "gpu": {...}, "color"}`) |
-| `~/.config/pc-lights/schedule.json` | `{"v": 2, "times": [{"id", "name", "icon", "theme", "start", "end", "enabled", "wake"}]}`, six at most. A file from before the list (`enabled`, `night_theme`, `night_start`, `night_end`, and the same with `morning_`) is read as one with a night and a morning, and written as a list by the first change |
+| `~/.config/pc-lights/schedule.json` | `{"v": 2, "times": [{"id", "name", "icon", "theme", "start", "end", "enabled", "wake"}]}`, six at most, with `start_sun` or `end_sun` for an end that follows the sun, and `"place": {"name", "lat", "lon"}` when you said where you are. A file from before the list (`enabled`, `night_theme`, `night_start`, `night_end`, and the same with `morning_`) is read as one with a night and a morning, and written as a list by the first change |
 | `~/.config/pc-lights/notices.json` | `{"v", "enabled", "coolant"}`: messages on the desktop, and from when coolant is hot |
 | `~/.config/pc-lights/omarchy-map.json` | Omarchy slug → theme, `"_default": "auto"`, `"_scene": "aurora"` (see "Omarchy themes") |
 | `~/.config/omarchy/themes/<slug>/lumenaire/` | the case look an Omarchy theme brings, if it brings one: `theme.json`, `media/`, `us88/`. Read as data only; `omarchy bundle` writes it |
 | `~/.config/pc-lights/tools/` | your own copies of the tools; they win over the shipped ones |
 | `~/.config/pc-lights/drafts/` | the editor's drafts (`<name>.json`) and their staged screen media (`<name>.media/media/`) |
 | `~/.config/pc-lights/desktop.json` | the desktop wallpaper settings per theme (see "Desktop wallpaper") |
-| `~/.cache/pc-lights/` | lock, `busy.json`, `last-run.json`, `before.json` (for `undo`), `applied.json` (what the lights got last), `pending/`, `previews/`, `clips.json`, the OpenRGB listing cache, compiled themes, `preview.json` and `preview/`, `loops/` (the moving light on the case, to send it again), `media/` (jobs, probe index, hashes; MEDIA.md), `thumbs/`, `desktop/` (`owned`, `state.json`, `lock`), `trash/` (looks `omarchy bundle --force` replaced and `unbundle` took out, generated themes `auto-theme --force` replaced) |
+| `~/.cache/pc-lights/` | lock, `busy.json`, `last-run.json`, `before.json` (for `undo`), `applied.json` (what the lights got last), `pending/`, `previews/`, `clips.json`, the OpenRGB listing cache, `place.json` (where this PC is, when nobody said), compiled themes, `preview.json` and `preview/`, `loops/` (the moving light on the case, to send it again), `media/` (jobs, probe index, hashes; MEDIA.md), `thumbs/`, `desktop/` (`owned`, `state.json`, `lock`), `trash/` (looks `omarchy bundle --force` replaced and `unbundle` took out, generated themes `auto-theme --force` replaced) |
 | `~/.config/lianli/config.json` | lian-li-linux's config: written by lumenaire, never edit it by hand while lumenaire is in use |
 
 The engine always uses `$HOME/.config` and `$HOME/.cache` (not the XDG
@@ -246,7 +249,25 @@ boundary (exit 75: a change is running, nothing written).
 it still has hours left. Of two that begin together the shorter comes first. One
 exception: a morning that begins before the night is over ends the night, also when the
 morning is over sooner. `--from` alone moves the end along, so that a time lasts as long
-as it did; a night keeps its end.
+as it did; a night keeps its end, and so does a time that ends with the sun by a rule of
+its own.
+
+**With the sun.** `--from` and `--to` also take `sunrise` or `sunset`, with minutes before
+or after it (`sunset+30`, `sunrise-15`, 720 at most). Such an end has its hour worked out
+for each day. A new `twilight` goes from `sunset` to `sunset+120`. In the file the rule is
+in `start_sun` or `end_sun`, and `start` and `end` keep the hours of the day they were
+chosen. Those tell which way round it goes, and they are what counts on a day when the sun
+doesn't rise or set, or where nobody knows the place. A time whose one end has moved past
+the other (from sunrise to 07:00, in winter) has no hours that day. An end that comes some
+minutes earlier or later than yesterday is the same boundary: a pick holds until the next.
+
+The sun is worked out here (`TIMES_JQ`, "def sun"), good to about three minutes; near the
+polar circles, in the weeks around the polar night, it can be twenty. The place it is
+looked up for (`lib/pc-lights/place.sh`) is the first of these: the one you gave with
+`schedule place`; the place of Omarchy's weather, when it has coordinates; the city your
+time zone is named after, from the system's own list (`zone.tab`). A time zone without a
+city, such as UTC, has none, and then a rule is refused until you give a place. Nothing is
+asked over the network. The timer looks again every minute, so it moves along with the PC.
 
 **Lights that are off** stay off when a time begins, unless it has `wake`: then they come
 on, and the screens with them when those are off too. Screens that are off while the
@@ -877,6 +898,13 @@ The app reads three lock-free commands and never waits on the lock:
   `schedule day set … --json` gives `{v, id: "day", theme}`.
   `themes --json` has `times` per theme, the ids it is for, and so has what the editor
   says of a saved theme, with `morning`. `omarchy pair --json` has the state `time`.
+- v1.12 (times that follow the sun): `status --json` has `"v_minor": 12` and `sun`:
+  `{place: {name, from}, sunrise, sunset}`, today's, or `null` when nobody knows the place.
+  `from` is `own`, `omarchy` or `zone`; `sunrise` and `sunset` are `null` on a day without.
+  The coordinates are left out, as people paste this in public: `schedule place --json` has
+  them (`{v, place: {name, lat, lon, from}, sunrise, sunset}`). One of `times` that follows
+  the sun has its rules in `start_sun` and `end_sun`, and `today`, which is `false` on a day
+  when it has no hours; `start` and `end` are today's.
 
 Changes go through `lumenaire --detach <cmd>`: it validates at once (exit 2
 and `{"error": …}` on a bad request), starts the command in its own user unit
@@ -904,6 +932,7 @@ lib/pc-lights/vary.jq             a theme in a few related colours ("theme vary"
 lib/pc-lights/media.sh media.jq   screen media: list, probe, thumbnails, prepare jobs, GC (MEDIA.md)
 lib/pc-lights/preview.sh          the theme preview: session, worker, reaper, the hooks' preview_yield
 lib/pc-lights/desktop.sh          the desktop wallpaper per theme: settings, sync, toggle, the migration
+lib/pc-lights/place.sh            where this PC is, for the times that follow the sun
 lib/pc-lights/notify.sh           messages on the desktop: what, when, and through which program
 lib/pc-lights/omarchy.sh          the Omarchy pairing and the "omarchy" verbs (the rule itself is in json.sh)
 lib/pc-lights/models.json         LCD models: aspect, media size, default orientation
@@ -991,6 +1020,8 @@ runs at most two at a time.
   the times of the day and the day theme between them, alone and overlapping, across
   midnight, with the hour the clocks skip and a PC that comes on too late; the lights that
   come on, what a pick and an Omarchy switch do in those hours, and a file from before the list.
+  With the sun: sunrise and sunset against known ones, the places, the rules, and evenings
+  that come a minute later each day.
 - `tests/effects/run.sh` checks the effects' maths, that every loop fits its
   device and none flashes, and that the app's copy (`js/Effects.js`) draws the same.
 - `tests/ramdrift/run.sh [--real-openrgb]` tests the RAM drift: the frame

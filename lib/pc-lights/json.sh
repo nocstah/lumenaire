@@ -342,13 +342,16 @@ status_json() {
   local desk='' deskc='' slug='' look='' agent='' f_look=/dev/null f_notices=/dev/null
   [[ -r $CACHE/busy.json ]] && { IFS= read -r -d '' busy <"$CACHE/busy.json" || true; }
   if ! [[ $busy =~ \"pid\":([0-9]+) ]] || ! kill -0 "${BASH_REMATCH[1]}" 2>/dev/null; then busy=; fi
-  # Whose hours these are, and the boundaries around now.
-  if [[ -r $SCHED ]]; then
-    f_sched=$SCHED
-    sched_read
-    if (( SP_LAST )); then printf -v lb '%(%FT%H:%M)T' "$SP_LAST"; fi
-    if (( SP_NEXT )); then printf -v nbs '%(%FT%H:%M)T' "$SP_NEXT"; fi
+  # Before the timer's first look, where this PC is: a read writes nothing down.
+  if [[ ! -f $PLACE ]]; then
+    # shellcheck source=lib/pc-lights/place.sh
+    source "$PCL_LIB/place.sh"; PCL_PLACE=$(place_find)
   fi
+  # Whose hours these are, and the boundaries around now.
+  if [[ -r $SCHED ]]; then f_sched=$SCHED; fi
+  sched_read
+  if (( SP_LAST )); then printf -v lb '%(%FT%H:%M)T' "$SP_LAST"; fi
+  if (( SP_NEXT )); then printf -v nbs '%(%FT%H:%M)T' "$SP_NEXT"; fi
   theme=$(active_name)
   day=''
   [[ -r $DAY_SCHEME ]] && { IFS= read -r day <"$DAY_SCHEME" || true; }
@@ -391,7 +394,7 @@ status_json() {
   if [[ -n $has_mjobs ]]; then mjobs_text=$(media_job_raw); fi
   jq -n --argjson now "$now" --arg theme "$theme" --arg day "$day" \
     --arg lights "$lights" --arg screens "$screens" --arg clips "$clips" \
-    --arg busy "$busy" --arg lb "$lb" --arg kind "$SP_KIND" --arg nb "$nbs" --arg rot "$rot" \
+    --arg busy "$busy" --arg lb "$lb" --arg kind "$SP_KIND" --arg nb "$nbs" --argjson hours "$SP_ALL" --arg rot "$rot" \
     --argjson usb "$(usb_screens)" --arg units "$(unit_states)" \
     --rawfile cfg "$f_cfg" --rawfile sched "$f_sched" \
     --rawfile boundary "$f_boundary" --rawfile clipsj "$f_clipsj" \
@@ -401,7 +404,7 @@ status_json() {
     --arg pend "$pend_text" --rawfile preview "$f_preview" --arg drafts "$drafts_text" --arg mjobs "$mjobs_text" \
     --arg desk "$desk" --arg deskc "$deskc" --arg look "$look" --rawfile lookrec "$f_look" --arg agent "$agent" \
     --arg loops "$LS_LOOPS" --arg ramfx "$LS_RAM" --arg ramunit "$LS_UNIT" --arg dstart "$LS_START" --rawfile notices "$f_notices" \
-    "$nul_jq$PROFILE_V11_JQ$DRAFTS_JQ$MEDIA_V13_JQ$DESKTOP_V14_JQ$OMARCHY_V15_JQ$LIGHTS_V16_JQ$NOTICES_V19_JQ$TIMES_JQ"'
+    "$nul_jq$PROFILE_V11_JQ$DRAFTS_JQ$MEDIA_V13_JQ$DESKTOP_V14_JQ$OMARCHY_V15_JQ$LIGHTS_V16_JQ$NOTICES_V19_JQ"'
     def pj: try fromjson catch null;
     def line: rtrimstr("\n") | split("\n")[0] // "";
     def on($s): $s == "active" or $s == "activating";
@@ -414,14 +417,14 @@ status_json() {
     | ($prof | profile_v11($c)) as $pv
     | ($current | line | n) as $slug
     | omarchy_pairing($m; $slug; $names; omarchy_look($look != ""; $lookrec)) as $om
-    | ($sc // {} | times) as $times
+    | ($hours.times // []) as $times
     | first($times[] | select(.id == "night")) // null | . as $night
     | any($times[]; .enabled) as $any
     | (if $any and $lb != "" then $kind else "day" end) as $period
     | (first($times[] | select(.id == $period) | .theme) // null) as $holds
     | ($clips != "on") as $paused
     | (if $cj != null and $cj.theme == $theme then $cj else null end) as $cs
-    | {v: 1, v_minor: 11, ts: $now, theme: $theme, day_theme: $day,
+    | {v: 1, v_minor: 12, ts: $now, theme: $theme, day_theme: $day,
        screens_show: ([$c.lcds[]?.path | strings | capture("/themes/(?<t>[^/]+)/").t]
                       | group_by(.) | max_by(length) | .[0]?),
        lights: $lights, screens: $screens,
@@ -439,11 +442,13 @@ status_json() {
        alert: (($c.thermal_alert | objects | map_values(objects | {enabled, threshold})) // null),
        schedule: (if $sc == null then null else
          {enabled: ($night.enabled == true), night_theme: $night.theme, night_start: $night.start,
-          night_end: $night.end, period: $period, theme: $holds, morning: ($times | morning), times: $times,
+          night_end: $night.end, period: $period, theme: $holds, times: $times,
+          morning: (first($times[] | select(.id == "morning") | {enabled, theme, start, end, wake}) // null),
           last_boundary: ($lb | n), handled: ($lb != "" and ($boundary | line) == "\($lb) \($kind)"),
           next_boundary: ($nb | n),
           override: ($any and $theme != (if $period == "day" then $day else $holds end)),
           timer: ($u["pc-lights-schedule.timer"] // "inactive")} end),
+       sun: $hours.sun,
        omarchy: {current: $slug, requested: ($requested | line | n), maps_to: $om.theme,
                  mapping: $om.mapping, source: $om.source, bundled: ($look != ""), agent: ($agent != ""),
                  paired: ($om.theme != null and $om.theme == $day),
@@ -572,6 +577,10 @@ eff_file() { eff_files "$1" | cut -f2; }
 # ({id, name, icon, theme, start, end, enabled, wake}), and "period" may be the id
 # of any. What was there for the night and the morning stays. themes --json has
 # "times", the ids of those that a theme is for, and so has the editor.
+# v1.12 (times that follow the sun): "v_minor": 12 and "sun": {place: {name, from},
+# sunrise, sunset}, today's, or null when nobody knows where this PC is (place.sh).
+# One of "times" that follows it has its rules in "start_sun" and "end_sun", and
+# "today": false on a day when it has no hours. "start" and "end" are today's.
 # status --json v1.2: "v_minor": 2, "preview" (the session file
 # $CACHE/preview.json, lib/pc-lights/preview.sh, or null) and "drafts".
 # themes --json has "moving" since v1.6: the effect a theme moves with (the
@@ -648,7 +657,7 @@ themes_json_once() {
        else .f[.c] += $l + "\n" end) | .f) as $files
     | ($effl | split("\n") | map(select(length > 0) | split("\t") | {(.[0]): .[1]}) | add // {}) as $effs
     | ($map | pj | objects // {}) as $m
-    | ($sched | pj | objects // {} | times) as $times
+    | ($sched | pj | objects // {} | times_kept) as $times
     | ($alerts | pj | objects // {}) as $al
     | [$files | keys[] | select(endswith("/theme.json")) | split("/")[-2]] as $names
     | ($looks | split(" ")) as $looks | ($checked | split(" ")) as $checked

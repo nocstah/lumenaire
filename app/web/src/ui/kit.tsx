@@ -46,11 +46,13 @@ export function IconButton({ icon: I, label, tip, className, disabled, onClick, 
   )
 }
 
-/** `more`: opens a menu of its own beside it. `on`: it is so already. */
-export interface MenuItem { key: string; label: string; icon?: Icon; off?: boolean; note?: string; danger?: boolean; line?: boolean; on?: boolean; more?: () => MenuItem[]; run?: () => void }
+/** `more`: opens a menu of its own beside it. `on`: it is so already. `end`: a word at the other side, such as a time. */
+export interface MenuItem { key: string; label: string; end?: string; icon?: Icon; off?: boolean; note?: string; danger?: boolean; line?: boolean; on?: boolean; more?: () => MenuItem[]; run?: () => void }
 function MenuList({ items }: { items: () => MenuItem[] }) {
   return items().map((i) => {
-    const what = <>{i.icon ? <i.icon size={17} aria-hidden /> : <span className="menu-gap" />}<span>{i.label}{i.note && <small>{i.note}</small>}</span>{i.on && <Check size={15} weight="bold" className="menu-end" aria-label="Chosen" />}</>
+    const chosen = i.on && <Check size={15} weight="bold" className="menu-end" aria-label="Chosen" />
+    // Beside a word at the end the mark goes in front, so that those stay in line.
+    const what = <>{i.icon ? <i.icon size={17} aria-hidden /> : <span className="menu-gap">{i.end && chosen}</span>}<span>{i.label}{i.note && <small>{i.note}</small>}</span>{i.end ? <span className="menu-word">{i.end}</span> : chosen}</>
     return (
       <div key={i.key} className="menu-row">
         {i.line && <M.Separator className="menu-line" />}

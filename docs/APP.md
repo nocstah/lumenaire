@@ -124,7 +124,9 @@ the tests in `tests/` read them without a build.
   it. **The times of the day** are stretches on one band: drag an
   end, or a whole stretch. Two that meet share an end, which moves both. Under it is the
   list: a theme and a switch for each, and a click on the name opens its hours, its name and
-  icon, and whether it turns the lights on. The day theme is last, for all other hours.
+  icon, and whether it turns the lights on. The small sun beside an hour lets that end follow
+  the sunrise or the sunset; under the hours is where the sun is looked up for, and *Change
+  the place*. The day theme is last, for all other hours.
   *Add a time* has a few to choose from, and room for your own; its list of themes opens by
   itself. Wheel and band also take the arrow keys, and each time can be typed. *For a time
   of day*, in a theme's menu, does the same from the theme's side.

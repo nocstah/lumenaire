@@ -172,9 +172,10 @@ Media made for one shape doesn't go on another, so prepare the file once per kin
 lumenaire schedule add morning --theme sunrise                       # or midday, afternoon, twilight, night: they know their hours
 lumenaire schedule add "Gaming" --theme neon --from 19:00 --to 22:00  # any name; six at most; it is on
 lumenaire schedule night set --from 22:30; lumenaire schedule night off   # each by its name: on, off, status, set, remove
+lumenaire schedule morning set --from sunrise --to sunrise+120           # with the sun, all year: also sunset, sunset-30; twilight does it by itself
 ```
 
-The day theme has the rest of the day (`lumenaire schedule day set --theme <theme>` changes it and leaves the case alone); where two overlap, the one that began last is on. The morning turns on lights that are off, others with `--wake on`. `schedule` says what is next; a `pick` in those hours holds until then.
+The day theme has the rest of the day (`lumenaire schedule day set --theme <theme>` changes it and leaves the case alone); where two overlap, the one that began last is on. The morning turns on lights that are off, others with `--wake on`. `schedule` says what is next, and where it looks the sun up (`schedule place <city>` changes that); a `pick` in those hours holds until then.
 
 ## Rules
 

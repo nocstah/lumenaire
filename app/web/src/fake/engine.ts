@@ -4,6 +4,8 @@ import { App } from '../core/app'
 import type { Answer, Link, Message } from '../core/api'
 import type { AskBody, TalkState } from '../core/ask'
 import type { PatchOp } from '../core/editor'
+import { ended, type Sun } from '../core/sun'
+import type { Time } from '../core/hours'
 import type { Json } from '../core/types'
 
 const read = (name: string): Json => JSON.parse(readFileSync(new URL(`../../../../tests/fixtures/${name}.json`, import.meta.url), 'utf8'))
@@ -14,7 +16,7 @@ const bad = (code: number, why: string, more: Json = {}): Answer => ({ code, out
 export class FakeEngine implements Link {
   ran: string[][] = []
   asked_: AskBody[] = []
-  status: Json = { ...read('normal').status, v_minor: 11, notices: { enabled: true, coolant: 45 }, drafts: [], profile: read('profile.example-desktop') }
+  status: Json = { ...read('normal').status, v_minor: 12, sun: { place: { name: 'Oslo', from: 'zone' }, sunrise: '09:19', sunset: '15:20' }, notices: { enabled: true, coolant: 45 }, drafts: [], profile: read('profile.example-desktop') }
   themes: Json[] = read('themes')
   drafts: Record<string, Json> = {}
   /** What was saved, for when it is opened again. */
@@ -96,12 +98,18 @@ export class FakeEngine implements Link {
   /** Its times of the day, as `schedule add` and `schedule <time> set|remove` answer and leave them. */
   private schedule([, a, b, ...more]: string[]): Answer {
     if (a === 'day') { this.status = { ...this.status, day_theme: more[0] }; return good({ v: 1, id: 'day', theme: more[0] }) }
+    if (a === 'place') {
+      if (b === 'Atlantis') return bad(1, "'Atlantis' is not in the system's list of cities. Give its coordinates")
+      this.status = { ...this.status, sun: { ...this.status.sun, place: b === 'auto' ? { name: 'Oslo', from: 'zone' } : { name: b, from: 'own' } } satisfies Sun }
+      return good({ v: 1 })
+    }
     const add = a === 'add', what = add ? b : a, id = what.toLowerCase().replace(/[^a-z0-9]+/g, '-'), sc = this.status.schedule ?? {}, times: Json[] = sc.times ?? [], is = times.find((t) => t.id === id)
     const at = (k: string, or: unknown) => { const i = more.indexOf(k); return i < 0 ? or : more[i + 1] }, put = (t: Json[]) => { this.status = { ...this.status, schedule: { ...sc, times: t } } }
     if (!add && !is) return bad(1, `there is no time of the day "${a}"`)
     if (b === 'remove') { put(times.filter((t) => t !== is)); return good({ v: 1, removed: is }) }
     const own = !['morning', 'midday', 'afternoon', 'twilight', 'night'].includes(id), t = is ?? { id, name: own ? what : what[0].toUpperCase() + what.slice(1), icon: own ? 'clock' : id, theme: '', start: '20:00', end: '22:00', enabled: !more.includes('--off'), wake: id === 'morning' }
-    const next = { ...t, theme: at('--theme', t.theme), start: at('--from', t.start), end: at('--to', t.end), name: at('--name', t.name), icon: at('--icon', t.icon), wake: at('--wake', t.wake ? 'on' : 'off') === 'on' }
+    let next = { ...t, theme: at('--theme', t.theme), name: at('--name', t.name), icon: at('--icon', t.icon), wake: at('--wake', t.wake ? 'on' : 'off') === 'on' } as Time
+    for (const [k, end] of [['--from', 'start'], ['--to', 'end']] as const) if (more.includes(k)) next = ended(next, end, String(at(k, '')), this.status.sun)
     put([...times.filter((x) => x !== is), next])
     return good({ v: 1, ...next })
   }

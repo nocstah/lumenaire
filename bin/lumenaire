@@ -13,7 +13,7 @@
 #   pc-lights scheme [name]                 (list themes / pick the one "on" uses)
 #   pc-lights render [name]                 (dry run: print what "on" would write)
 #   pc-lights schedule [status|on|off|set|tick] (the times of the day; on, off and set: the night's)
-#   pc-lights schedule add <name> | <time> [status|on|off|set|remove] | day [set --theme <theme>]
+#   pc-lights schedule add <name> | <time> [status|on|off|set|remove] | day [set --theme <theme>] | place [<city>]
 #                                           (morning, midday, afternoon, twilight, night or your own)
 #   pc-lights clips [status|on|off|next]    (rotate a screen's clips, see "clips")
 #   pc-lights undo                          (back to before the last change of theme)
@@ -68,6 +68,9 @@ LOCK=$CACHE/lock
 SCHED=$STATE_DIR/schedule.json
 DAY_SCHEME=$STATE_DIR/day-scheme
 BOUNDARY=$CACHE/schedule-boundary
+PLACE=$CACHE/place.json
+export PCL_PLACE=''
+[[ ! -r $PLACE ]] || IFS= read -r PCL_PLACE <"$PLACE" || true   # where the sun is followed from (lib/pc-lights/place.sh)
 CLIPS_STATE=$CACHE/clips.json
 PENDING=$CACHE/pending
 PREVIEWS=$CACHE/previews
@@ -176,7 +179,7 @@ if [[ -z ${PCL_TEST_OVERRIDES:-} ]]; then
       source "$PCL_LIB/sensors.sh"
       ;;
     *)
-      for pcl_m in theme backend-lianli loops backend-openrgb backends json notify previews profile detect sensors migrate install preview desktop omarchy; do
+      for pcl_m in theme backend-lianli loops backend-openrgb backends json notify place previews profile detect sensors migrate install preview desktop omarchy; do
         [[ -f $PCL_LIB/$pcl_m.sh ]] || die "missing $PCL_LIB/$pcl_m.sh (set PCL_LIB to the lib/pc-lights folder)"
       done
       unset pcl_m
@@ -194,6 +197,8 @@ if [[ -z ${PCL_TEST_OVERRIDES:-} ]]; then
       source "$PCL_LIB/json.sh"
       # shellcheck source=../lib/pc-lights/notify.sh
       source "$PCL_LIB/notify.sh"
+      # shellcheck source=../lib/pc-lights/place.sh
+      source "$PCL_LIB/place.sh"
       # shellcheck source=../lib/pc-lights/previews.sh
       source "$PCL_LIB/previews.sh"
       # shellcheck source=../lib/pc-lights/profile.sh
@@ -223,7 +228,7 @@ if [[ -z ${PCL_TEST_OVERRIDES:-} ]]; then
       ;;
   esac
 else
-  for pcl_m in theme backend-lianli loops backend-openrgb backends json notify previews profile detect sensors migrate install preview desktop omarchy; do
+  for pcl_m in theme backend-lianli loops backend-openrgb backends json notify place previews profile detect sensors migrate install preview desktop omarchy; do
     [[ -f $PCL_LIB/$pcl_m.sh ]] || die "missing $PCL_LIB/$pcl_m.sh (set PCL_LIB to the lib/pc-lights folder)"
   done
   unset pcl_m
@@ -241,6 +246,8 @@ else
   source "$PCL_LIB/json.sh"
   # shellcheck source=../lib/pc-lights/notify.sh
   source "$PCL_LIB/notify.sh"
+  # shellcheck source=../lib/pc-lights/place.sh
+  source "$PCL_LIB/place.sh"
   # shellcheck source=../lib/pc-lights/previews.sh
   source "$PCL_LIB/previews.sh"
   # shellcheck source=../lib/pc-lights/profile.sh
@@ -372,29 +379,75 @@ screens_state() { cat "$STATE_DIR/screens" 2>/dev/null || echo on; }
 # the user's day theme, which has the rest of the day. A file from before the
 # list ("night_theme", "morning_theme", ...) is read as one, and becomes one with
 # the first change. "id" never changes, whatever the name does.
+# One may follow the sun: "start_sun" and "end_sun" are "sunrise" or "sunset",
+# and minutes before or after it ("sunset+30"). "start" and "end" are then the
+# hours it had on the day they were chosen. They say which way round it goes, and
+# hold on a day without a sunrise or a sunset.
 # The timer only acts once per boundary (stored in $BOUNDARY), so a manual
 # theme picked at night holds until the next boundary.
 SCHED_MOST=6
 # shellcheck disable=SC2016 # jq, not shell
 TIMES_JQ='
+  def two: tostring | if length < 2 then "0" + . else . end;
+  def hhmm: (. + 2880) % 1440 | "\(. / 60 | floor | two):\(. % 60 | two)";
+  # Without regular expressions, here and in sun_rule: those take jq longer to load than all else does.
+  def time_mins: (strings | select(length == 5 or length == 4) | select(.[-3:-2] == ":") | [.[:-3], .[-2:]] | map(tonumber? // -1)
+    | select(.[0] >= 0 and .[0] < 24 and .[1] >= 0 and .[1] < 60) | .[0] * 60 + .[1]) // -1;
+  # The place is the one that was given here, or the one that was found (place_find).
+  def place: (.place | objects | select((.lat | type) == "number" and (.lon | type) == "number") | {name: (.name // "" | tostring), lat, lon, from: "own"})
+    // (env.PCL_PLACE // "" | fromjson? | objects) // null;
+  # A day as a number, from 1970: today where this PC is. PCL_NOW is for the tests.
+  def day_now: ((env.PCL_NOW // "" | tonumber?) // now) | localtime | [.[0], .[1], .[2], 12, 0, 0, 0, 0] | mktime / 86400 | floor;
+  # From a place, when the sun rises and sets on such a day, in minutes of its clock; null when it does not.
+  # The usual formula, good to a minute or two: its upper edge on a level horizon, bent by the air.
+  def sun($n): def rad: . * 0.017453292519943295;
+    if . == null then null else .lon as $lon | (.lat | rad) as $lat
+      | ($n - 10957 - $lon / 360) as $d | (357.5291 + 0.98560028 * $d | rad) as $m
+      | ($m + (282.9372 + 1.9148 * ($m | sin) + 0.02 * (2 * $m | sin) + 0.0003 * (3 * $m | sin) | rad)) as $l
+      | (($l | sin) * 0.3977885) as $tilt
+      | (((-0.833 | rad | sin) - ($lat | sin) * $tilt) / (($lat | cos) * (1 - $tilt * $tilt | sqrt))) as $w
+      | if $w > 1 or $w < -1 then null else
+          ($d + 0.0053 * ($m | sin) - 0.0069 * (2 * $l | sin)) as $noon | ($w | acos / 6.283185307179586) as $half
+          | {sunrise: ($noon - $half), sunset: ($noon + $half)} | map_values(946728000 + . * 86400 + 30 | floor | localtime | .[3] * 60 + .[4])
+        end end;
+  # "sunset+30" as {what: "sunset", by: 30}, and back. Anything else is null.
+  def sun_rule: . as $t | first(("sunrise", "sunset") as $w | $t | strings | select(startswith($w)) | .[$w | length:]
+      | (if . == "" then 0 elif .[:1] == "+" or .[:1] == "-" then (.[1:] | tonumber? | floor) * (if .[:1] == "-" then -1 else 1 end) else empty end)
+      | select(. >= -720 and . <= 720) | {what: $w, by: .}) // null;
+  def rule_text: "\(.what)\(if .by > 0 then "+\(.by)" elif .by < 0 then "\(.by)" else "" end)";
+  # When that is with such a sun. Without one it is six o clock, more or less.
+  def rule_mins($sun): (($sun // {sunrise: 360, sunset: 1080})[.what] + .by + 2880) % 1440;
   def presets: [{id: "morning", name: "Morning", start: "07:00", end: "09:00", wake: true},
     {id: "midday", name: "Midday", start: "11:00", end: "14:00"}, {id: "afternoon", name: "Afternoon", start: "14:00", end: "17:00"},
-    {id: "twilight", name: "Twilight", start: "18:00", end: "20:00"}, {id: "night", name: "Night", start: "23:00", end: "07:00"}]
+    {id: "twilight", name: "Twilight", start: "18:00", end: "20:00", start_sun: "sunset", end_sun: "sunset+120"}, {id: "night", name: "Night", start: "23:00", end: "07:00"}]
     | map(. + {icon: .id, wake: (.wake == true)});
   def time_icons: [presets[].id] + ["clock", "game", "film", "work"];
-  def times: (presets | map({(.id): .}) | add) as $P
+  # As the file has them.
+  def times_kept: (presets | map({(.id): .}) | add) as $P
     | (if (.times | type) == "array" then .times else
          [{id: "night", theme: .night_theme, start: (.night_start // "00:00"), end: (.night_end // "07:00"), enabled, wake: false},
           {id: "morning", theme: .morning_theme, start: .morning_start, end: .morning_end, enabled: .morning_enabled, wake: (.morning_wake != false)}] end)
     | map(objects | select(all(.id, .theme; type == "string" and . != "")) | ($P[.id] // {}) as $p
+      # A rule that somebody wrote in the place of the hour is one too.
+      | (.start_sun // .start | sun_rule) as $from | (.end_sun // .end | sun_rule) as $to
+      | (if .start | sun_rule then .start = ($from | rule_mins(null) | hhmm) else . end) | (if .end | sun_rule then .end = ($to | rule_mins(null) | hhmm) else . end)
       | {id, name: (.name // $p.name // .id | tostring), icon: (.icon // $p.icon // "clock" | tostring), theme,
-         start: (.start // $p.start // "" | tostring), end: (.end // $p.end // "" | tostring), enabled: (.enabled == true), wake: (.wake == true)})
+         start: (.start // $p.start // "" | tostring), end: (.end // $p.end // "" | tostring), enabled: (.enabled == true), wake: (.wake == true)}
+        + (if $from then {start_sun: ($from | rule_text)} else {} end) + (if $to then {end_sun: ($to | rule_text)} else {} end))
     | reduce .[] as $t ([]; if any(.[]; .id == $t.id) then . else . + [$t] end);
+  # One of them on a day with such a sun. "today" is false when it has no hours then: the sun was
+  # past its other end, which goes by the clock.
+  def with_sun($sun): if (.start_sun or .end_sun) | not then . else
+      (.start | time_mins) as $a | (.end | time_mins) as $b
+      | (if .start_sun and $sun then .start_sun | sun_rule | rule_mins($sun) else $a end) as $x | (if .end_sun and $sun then .end_sun | sun_rule | rule_mins($sun) else $b end) as $y
+      | def turn: (. + 2160) % 1440 - 720;
+        (($b - $a + 1440) % 1440 + ($y - $b | turn) - ($x - $a | turn)) as $long
+      | . + {start: ($x | hhmm), end: (if $long > 0 then $x + ([$long, 1439] | min) else $y end | hhmm), today: ($long > 0)}
+    end;
+  # As they are today.
+  def times: . as $c | times_kept | if any(.[]; .start_sun or .end_sun) then ($c | place | sun($c | day_now)) as $sun | map(with_sun($sun)) else . end;
   def times_put($t): del(.enabled, .night_theme, .night_start, .night_end, .morning_enabled, .morning_theme, .morning_start, .morning_end, .morning_wake)
     | {v: 2} + . + {v: 2, times: $t};
-  def time_mins: (try capture("^(?<h>[0-9]{1,2}):(?<m>[0-9]{2})$") catch null) // null
-    | if . == null then -1 else (.h | tonumber) * 60 + (.m | tonumber) | if . < 1440 then . else -1 end end;
-  def morning: first(.[] | select(.id == "morning") | {enabled, theme, start, end, wake}) // null;
 '
 sched() { jq -r "$TIMES_JQ$1" "${@:2}" "$SCHED" 2>/dev/null; }
 sched_enabled() { [[ $(sched 'any(times[]; .enabled)') == true ]]; }
@@ -434,12 +487,13 @@ sched_keep() { put_json "$SCHED" <"$TMP/sched.json"; mark_boundary; }
 # stays until the next boundary, also when the new hours put it on the other side
 # of one. "add" makes one, and it is on; "set" changes one, and makes a preset that
 # isn't there yet, switched off. --from alone moves the end along, as a later start
-# is no wish for a longer one; only a night keeps its end. A first morning begins
-# where the night ends.
+# is no wish for a longer one; only a night keeps its end, and one that ends with
+# the sun by a rule of its own. A first morning begins where the night ends.
+an_hour() { [[ $1 =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || { [[ $1 =~ ^(sunrise|sunset)([+-]([0-9]{1,3}))?$ ]] && (( 10#${BASH_REMATCH[3]:-0} <= 720 )); }; }   # an_hour <word>
 time_put() {   # time_put <add|set> <id, or the name of a new one> [options]
   local verb=$1 who=${2:-} json='' off='' k opts='{}' usage="${2:-} set"
   if [[ $verb == add ]]; then usage='add <morning|midday|afternoon|twilight|night|a name>'; fi
-  usage="usage: pc-lights schedule $usage [--theme <theme>] [--from <HH:MM>] [--to <HH:MM>] [--wake on|off] [--name <name>] [--icon <icon>]$([[ $verb != add ]] || echo ' [--off]') [--json]"
+  usage="usage: pc-lights schedule $usage [--theme <theme>] [--from <HH:MM|sunrise|sunset[+-minutes]>] [--to <the same>] [--wake on|off] [--name <name>] [--icon <icon>]$([[ $verb != add ]] || echo ' [--off]') [--json]"
   [[ -n $who && $who != -* ]] || die "$usage"
   shift 2
   while (( $# )); do
@@ -452,7 +506,7 @@ time_put() {   # time_put <add|set> <id, or the name of a new one> [options]
     esac
     case $k in
       --theme) [[ -z $2 ]] || theme_exists "$2" || die "theme '$2' not found in $THEME_DIR" ;;
-      --from | --to) [[ -z $2 || $2 =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || die "'$2' is not a time: write it as HH:MM, such as 07:00" ;;
+      --from | --to) [[ -z $2 ]] || an_hour "$2" || die "'$2' is not a time: write it as HH:MM, such as 07:00, or by the sun: sunrise, sunset+30, sunrise-15 (minutes, up to 720)" ;;
       --wake) [[ $2 =~ ^(on|off|)$ ]] || die "--wake is on (lights that are off come on for it) or off" ;;
       --name) [[ -n $2 ]] || die "a time of the day needs a name" ;;
     esac
@@ -460,34 +514,47 @@ time_put() {   # time_put <add|set> <id, or the name of a new one> [options]
     shift 2
   done
   [[ $verb == add || $opts != '{}' ]] || die "nothing to set: give --theme, --from, --to, --wake, --name or --icon"
+  place_refresh   # it may be sooner than the timer's first look, or another town
   # shellcheck disable=SC2016 # jq, not shell
   sched_change --arg verb "$verb" --arg who "$who" --argjson o "$opts" --arg off "$off" --argjson most "$SCHED_MOST" '
-    def two: tostring | if length < 2 then "0" + . else . end;
-    def hhmm: (. + 1440) % 1440 | "\(. / 60 | floor | two):\(. % 60 | two)";
     def refuse($m): {error: $m};
     def neat: gsub("[[:space:][:cntrl:]]+"; " ") | sub("^ "; "") | sub(" $"; "");
-    ($c | times) as $ts | ($who | neat) as $name
+    # An end of one: when it is today, and the rule it goes by. "after" is one that comes so many minutes later.
+    ($c | place) as $place | ($place | sun($c | day_now)) as $sun
+    | def edge: . as $v | (sun_rule // null) as $r | if $r then {at: ($r | rule_mins($sun) | hhmm), sun: ($r | rule_text)} else {at: $v, sun: null} end;
+      def after($by): (.sun // null | sun_rule) as $r | {at: (.at | time_mins + $by | hhmm), sun: (if $r then $r | .by += $by | if .by > 720 then .by -= 1440 else . end | rule_text else null end)};
+      def starts: {at: .start, sun: .start_sun}; def ends: {at: .end, sun: .end_sun};
+    ($c | times_kept) as $kept | ($c | times) as $ts | ($who | neat) as $name
     | first(presets[] | select(.id == ($name | ascii_downcase))) // null | . as $p
     | (if $verb == "set" then $who elif $p then $p.id else
          ($name | ascii_downcase | gsub("[^a-z0-9]+"; "-") | .[:24] | gsub("^-|-$"; "") | if . == "" then "time" else . end) as $s
          | first($s, (range(2; 99) | "\($s)-\(.)")
-             | select(IN($ts[].id, presets[].id, "day", "status", "on", "off", "set", "add", "remove", "tick") | not)) end) as $id
+             | select(IN($ts[].id, presets[].id, "day", "status", "on", "off", "set", "add", "remove", "tick", "place") | not)) end) as $id
     | (first($ts[] | select(.id == $id)) // null) as $old
-    | ($old // $p // {id: $id, name: $name, icon: "clock", start: "20:00", end: "22:00", wake: false}) as $was
-    | (if $old == null and $id == "morning" then first($ts[] | select(.id == "night") | .end) // $was.start else $was.start end) as $start
+    | ($old // ($p // {id: $id, name: $name, icon: "clock", start: "20:00", end: "22:00", wake: false}
+        # A new twilight goes by the sun, where it is known.
+        | if $place then with_sun($sun) else del(.start_sun, .end_sun) end)) as $was
+    | (if $old == null and $id == "morning" then first($ts[] | select(.id == "night") | ends) // ($was | starts) else $was | starts end) as $start
     | (if $old == null and $id == "morning" then 120 else (($was.end | time_mins) - ($was.start | time_mins) + 1440) % 1440 end) as $long
-    | ($o.from // $start) as $from
-    | {id: $id, name: ($o.name // $was.name | neat), icon: ($o.icon // $was.icon), theme: ($o.theme // $old.theme),
-       start: $from, end: ($o.to // (if $o.from and $old and $id == "night" or $o.from == null and $old then $was.end else $from | time_mins + $long | hhmm end)),
-       enabled: (if $old then $old.enabled else $verb == "add" and $off == "" end), wake: (if $o.wake then $o.wake == "on" else $was.wake end)} as $new
+    # A rule that it has already is no new one: that is told again along with the other end.
+    | (if $o.from and $o.from != $was.start_sun then $o.from | edge else $start end) as $from
+    # An end that goes by the sun while the beginning does not, or by the other end of its day, is a choice of its own.
+    | ($was | (.end_sun // null | sun_rule) as $e | $e != null and $e.what != (.start_sun // null | sun_rule // {what: ""}).what) as $stays
+    | (if $o.to and $o.to == $was.end_sun then $was | ends elif $o.to then $o.to | edge elif $old and ($o.from == null or $id == "night" or $stays) then $was | ends else $from | after($long) end) as $to
+    # What it had when its hours were chosen stays with it until they are chosen again.
+    | (if $old and $o.from == null and $o.to == null then first($kept[] | select(.id == $id)) | {start, end} else {start: $from.at, end: $to.at} end) as $at
+    | {id: $id, name: ($o.name // $was.name | neat), icon: ($o.icon // $was.icon), theme: ($o.theme // $old.theme)} + $at
+      + {enabled: (if $old then $old.enabled else $verb == "add" and $off == "" end), wake: (if $o.wake then $o.wake == "on" else $was.wake end)}
+      + (if $from.sun then {start_sun: $from.sun} else {} end) + (if $to.sun then {end_sun: $to.sun} else {} end) as $new
     | if $verb == "add" and $old then refuse("there is a \($old.name) already: pc-lights schedule \($id) set changes it")
       elif $old == null and ($ts | length) >= $most then refuse("\($most) times of the day is the most; remove one first, such as: pc-lights schedule \($ts[-1].id) remove")
       elif $new.theme == null then refuse("which theme for the \($id)? Give --theme <theme>")
       elif $new.name == "" or ($new.name | length) > 24 then refuse("a name has 1 to 24 characters")
       elif any($ts[]; .id != $id and (.name | ascii_downcase) == ($new.name | ascii_downcase)) then refuse("there is a \($new.name) already; choose another name")
       elif $new.icon | IN(time_icons[]) | not then refuse("no such icon: choose one of \(time_icons | join(", "))")
+      elif $place == null and any([$o.from, $was.start_sun], [$o.to, $was.end_sun]; .[0] != null and .[0] != .[1] and (.[0] | sun_rule) != null) then refuse("the sun is not the same everywhere: say where you are first, such as: pc-lights schedule place 59.91,10.75")
       elif $new.start == $new.end then refuse("\($new.name) can'\''t start and end at the same time")
-      else ($c | times_put(if $old then $ts | map(if .id == $id then $new else . end) else $ts + [$new] end)) + {changed: $id} end'
+      else ($c | times_put(if $old then $kept | map(if .id == $id then $new else . end) else $kept + [$new] end)) + {changed: $id} end'
   sched_answer "$json"
 }
 # What sched_change made is put down, or its reason is told.
@@ -549,11 +616,29 @@ time_remove() {   # time_remove <id> [--json]
   has_time "$id" || die "$(sched_missing "$id")"
   time_of "$id" . >"$TMP/gone.json"
   # shellcheck disable=SC2016 # jq, not shell
-  sched_change --arg id "$id" '$c | times_put(times | map(select(.id != $id)))'
+  sched_change --arg id "$id" '$c | times_put(times_kept | map(select(.id != $id)))'
   sched_keep
   if [[ -n $json ]]; then jq -c '{v: 1, removed: .}' "$TMP/gone.json"; else schedule_status; fi
 }
 
+# What they come to, a line each: all the times as they are today, with the sun;
+# then every boundary of yesterday, today and tomorrow, "<day> <HH:MM> <kind>".
+# A time is a boundary when it is someone else's a minute earlier. Each day has
+# hours of its own, as the sun has: what began yesterday must stay where it was,
+# or the timer would take it for another boundary at midnight.
+# shellcheck disable=SC2016 # jq, not shell
+HOURS_JQ='place as $place | times_kept as $kept | day_now as $today | ($place | sun($today)) as $sun
+    | (if any($kept[]; .start_sun or .end_sun) then $today else null end) as $n
+    | ({times: ($kept | map(with_sun($sun))), sun: (if $place then {place: ($place | {name, from})} + ($sun // {sunrise: null, sunset: null} | map_values(if . then hhmm else null end)) else null end)} | tojson),
+    (($kept | if any(.[]; .enabled) then map(select(.enabled)) else map(select(.id == "night")) end) as $ts
+    | def hours($d): [$ts[] | with_sun(if $n then $place | sun($n + $d) else null end) | select(.today != false)
+        | {id, s: (.start | time_mins), e: (.end | time_mins)} | select(.s >= 0 and .e >= 0 and .s != .e) | .long = (.e - .s + 1440) % 1440]
+      | (map(select(.id == "morning")) | first) as $m
+      | map(if .id == "night" and $m and ($m.s - .s + 1440) % 1440 < .long then .e = $m.s | .long = (.e - .s + 1440) % 1440 else . end | select(.long > 0));
+      def whose($on; $t): [$on[] | {id, long, ago: (($t - .s + 1440) % 1440)} | select(.ago < .long)] | if . == [] then "day" else min_by([.ago, .long]).id end;
+    (if $n then [range(-2; 2) | hours(.)] else hours(0) | [., ., ., .] end) as $on
+    | range(1; 4) as $d | ([0, ($on[$d][] | .s, .e)] | unique[]) as $t | whose($on[$d]; $t) as $k
+    | select(whose($on[if $t == 0 then $d - 1 else $d end]; ($t + 1439) % 1440) != $k) | "\($d) \($t | hhmm) \($k)")'
 # sched_read: whose hours these are, into SP_KIND (the id of a time, or day), and
 # when they began and end, into SP_LAST and SP_NEXT (epoch; 0: there are none).
 # Where two overlap, the one that began last has the hour, and of two that begin
@@ -561,24 +646,17 @@ time_remove() {   # time_remove <id> [--json]
 # morning that begins before it is over ends it, so that nothing goes back to the
 # night after a good morning. With all of them switched off it tells the night's
 # hours all the same; the callers ask sched_enabled first.
-SP_KIND=day SP_LAST=0 SP_NEXT=0
+# SP_ALL has them all as they are today, and the sun, for status --json: worked
+# out once, as each look at the state pays for it.
+SP_KIND=day SP_LAST=0 SP_NEXT=0 SP_ALL='{}'
 sched_read() {
-  local h m kind d at i now=$EPOCHSECONDS ask=() kinds=() epochs=()
-  SP_KIND=day SP_LAST=0 SP_NEXT=0
-  # A time is a boundary when it is someone else's a minute earlier.
-  # shellcheck disable=SC2016 # jq, not shell
-  while read -r h m kind; do
-    for d in yesterday today tomorrow; do
-      printf -v d '%s %02d:%02d' "$d" "$h" "$m"
-      ask+=("$d") kinds+=("$kind")
-    done
-  done < <(sched 'times | (if any(.[]; .enabled) then map(select(.enabled)) else map(select(.id == "night")) end)
-    | map({id, s: (.start | time_mins), e: (.end | time_mins)} | select(.s >= 0 and .e >= 0 and .s != .e) | .long = (.e - .s + 1440) % 1440)
-    | (map(select(.id == "morning")) | first) as $m
-    | map(if .id == "night" and $m and ($m.s - .s + 1440) % 1440 < .long then .e = $m.s | .long = (.e - .s + 1440) % 1440 else . end | select(.long > 0))
-    | . as $on
-    | def whose($t): [$on[] | {id, long, ago: (($t - .s + 1440) % 1440)} | select(.ago < .long)] | if . == [] then "day" else min_by([.ago, .long]).id end;
-      [$on[] | .s, .e] | unique[] | whose(.) as $k | select(whose((. + 1439) % 1440) != $k) | "\(. / 60 | floor) \(. % 60) \($k)"' || true)
+  local line d at i now=$EPOCHSECONDS ask=() kinds=() epochs=() days=(- yesterday today tomorrow)
+  SP_KIND=day SP_LAST=0 SP_NEXT=0 SP_ALL='{}'
+  while IFS= read -r line; do
+    if [[ $line == \{* ]]; then SP_ALL=$line; continue; fi
+    read -r d at line <<<"$line"
+    ask+=("${days[d]} $at") kinds+=("$line")
+  done < <(if [[ -r $SCHED ]]; then sched "$HOURS_JQ"; else jq -r "$TIMES_JQ$HOURS_JQ" <<<"{}"; fi 2>/dev/null || true)
   (( ${#ask[@]} )) || return 0
   mapfile -t epochs < <(printf '%s\n' "${ask[@]}" | date -f - +%s 2>/dev/null || true)
   # A time in the hour that the clocks skip has no answer: it is an hour later
@@ -750,6 +828,7 @@ schedule_tick() {
   lianli_loops_tick || true   # moving light the daemon has dropped (none: no-op)
   lianli_screens_tick || true   # a screen whose video the daemon has stopped
   notices_tick || true   # what the person should hear about with the app closed
+  place_refresh || true   # another time zone has another sun
   sched_enabled || return 0
   local b want wake=
   b=$(last_boundary)
@@ -792,7 +871,9 @@ schedule_status() {
   sched 'if times == [] then "schedule: no times of the day; the day theme has all of it" else empty end, (times[]
     | (if .id == "night" then "schedule" else .id end) as $who | (if .enabled then "enabled" else "disabled" end) as $on
     | (if (.name | ascii_downcase) == .id then "" else " \"\(.name)\"" end) as $name
-    | "\($who)\(if .id == "night" then "" else $name end): \($on), \(if .id == "night" then "night\($name) " else "" end)\(.start)-\(.end) -> \(.theme)\(if .wake then ", and turns the lights on" else "" end)")'
+    | (if .today == null then "" else " (\(.start_sun // .start) to \(.end_sun // .end)\(if .today then "" else ": no hours today" end))" end) as $sun
+    | "\($who)\(if .id == "night" then "" else $name end): \($on), \(if .id == "night" then "night\($name) " else "" end)\(.start)-\(.end)\($sun) -> \(.theme)\(if .wake then ", and turns the lights on" else "" end)")'
+  if [[ $(sched 'any(times[]; .today != null)') == true ]]; then place_status; fi
   sched_read
   echo "now: $SP_KIND (last boundary $(last_boundary | awk '{print $1}'), handled: $(cat "$BOUNDARY" 2>/dev/null || echo none))"
   if (( SP_NEXT )); then printf 'next boundary: %(%F %H:%M)T\n' "$SP_NEXT"; fi
@@ -804,7 +885,7 @@ schedule_status() {
 schedule_switch() {   # schedule_switch <id> <on|off>; the lock must be held
   # shellcheck disable=SC2016 # jq, not shell
   jq --arg id "$1" --argjson e "$([[ $2 == on ]] && echo true || echo false)" \
-    "$TIMES_JQ"'times_put(times | map(if .id == $id then .enabled = $e else . end))' "$SCHED" >"$TMP/sched.json"
+    "$TIMES_JQ"'times_put(times_kept | map(if .id == $id then .enabled = $e else . end))' "$SCHED" >"$TMP/sched.json"
   sched_keep
   schedule_status
 }
@@ -1145,6 +1226,7 @@ case $cmd in
       set) shift 2; schedule_set "$@" ;;
       add) shift 2; time_put add "$@" ;;
       tick) take_lock; schedule_tick ;;
+      place) shift 2; place_cmd "$@" ;;
       day)
         case ${3:-status} in
           status) echo "day theme: $(day_scheme)" ;;
@@ -1157,7 +1239,7 @@ case $cmd in
         set -- "$1" "$(time_named "$2")" "${@:3}"
         if [[ ! $2 =~ ^(morning|midday|afternoon|twilight|night)$ ]] && ! { [[ $2 =~ ^[a-z0-9][a-z0-9-]*$ ]] && has_time "$2"; }; then
           sched_missing "$2" >&2
-          die "usage: pc-lights schedule [status|on|off|set ...|add <morning|midday|afternoon|twilight|night|a name> ...|<time> [status|on|off|set ...|remove]|day [status|set --theme <theme>]|tick]"
+          die "usage: pc-lights schedule [status|on|off|set ...|add <morning|midday|afternoon|twilight|night|a name> ...|<time> [status|on|off|set ...|remove]|day [status|set --theme <theme>]|place [auto|<city>|<lat>,<lon>]|tick]"
         fi
         case ${3:-status} in
           set) who=$2; shift 3; time_put set "$who" "$@" ;;
@@ -1281,5 +1363,5 @@ case $cmd in
       editor_cmd "$@"
     fi
     ;;
-  *) die "usage: pc-lights on|off|toggle [lights|screens|all] | scheme [name] | pick <name> | undo | render [name] | schedule [status|on|off|set|add <name>|<time> ...|tick] | clips [status|on|off|pause|resume|next [--nowait]] | omarchy [status|list|map|unmap|pair|build|scene|brief|bundle|unbundle|design] ... | status [--json] | themes --json | previews [--force] [name...] | detect | profile | sensors --json | explain <theme> | effects [--json] | migrate | install | update | uninstall | app [--url|--stop] | notices [--json|on|off|coolant <30-60>|off] | theme <verb> ... | media <verb> ... | desktop ... | ram-drift [status|run] | --detach <cmd...>" ;;
+  *) die "usage: pc-lights on|off|toggle [lights|screens|all] | scheme [name] | pick <name> | undo | render [name] | schedule [status|on|off|set|add <name>|<time> ...|place|tick] | clips [status|on|off|pause|resume|next [--nowait]] | omarchy [status|list|map|unmap|pair|build|scene|brief|bundle|unbundle|design] ... | status [--json] | themes --json | previews [--force] [name...] | detect | profile | sensors --json | explain <theme> | effects [--json] | migrate | install | update | uninstall | app [--url|--stop] | notices [--json|on|off|coolant <30-60>|off] | theme <verb> ... | media <verb> ... | desktop ... | ram-drift [status|run] | --detach <cmd...>" ;;
 esac
